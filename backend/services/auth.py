@@ -430,6 +430,68 @@ def decode_session(token: str | None, secret: str, *, now: datetime | None = Non
 
 
 # --------------------------------------------------------------------------- #
+# Bearer JWT（资金接口使用；与现有 Cookie 会话并存）
+# --------------------------------------------------------------------------- #
+DEFAULT_JWT_EXPIRE_HOURS = 24
+
+
+def jwt_secret() -> str:
+    return (os.getenv("JWT_SECRET") or "").strip() or session_secret()
+
+
+def jwt_expires_seconds() -> int:
+    raw = (os.getenv("JWT_EXPIRE_HOURS") or "").strip()
+    if not raw:
+        return DEFAULT_JWT_EXPIRE_HOURS * 3600
+    try:
+        hours = int(raw)
+    except ValueError:
+        logger.warning("JWT_EXPIRE_HOURS=%r 非法，回退默认值", raw)
+        return DEFAULT_JWT_EXPIRE_HOURS * 3600
+    if hours <= 0:
+        logger.warning("JWT_EXPIRE_HOURS=%r 非法，回退默认值", raw)
+        return DEFAULT_JWT_EXPIRE_HOURS * 3600
+    return hours * 3600
+
+
+def build_jwt(user_id: int, *, ttl: int | None = None) -> str:
+    now = int(datetime.now(timezone.utc).timestamp())
+    header = _b64e(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
+    body = _b64e(
+        json.dumps(
+            {"sub": str(user_id), "iat": now, "exp": now + (jwt_expires_seconds() if ttl is None else ttl)},
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode()
+    )
+    signed = f"{header}.{body}"
+    return f"{signed}.{_sign(signed, jwt_secret())}"
+
+
+def decode_jwt(token: str | None) -> dict[str, Any] | None:
+    if not token or not isinstance(token, str):
+        return None
+    try:
+        header, body, signature = token.split(".")
+        expected = _sign(f"{header}.{body}", jwt_secret())
+        if not hmac.compare_digest(expected, signature):
+            return None
+        header_data = json.loads(_b64d(header))
+        payload = json.loads(_b64d(body))
+        if header_data != {"alg": "HS256", "typ": "JWT"}:
+            return None
+        user_id = int(payload["sub"])
+        expires_at = payload["exp"]
+        if user_id <= 0 or not isinstance(expires_at, int) or isinstance(expires_at, bool):
+            return None
+        if expires_at <= int(datetime.now(timezone.utc).timestamp()):
+            return None
+        return {"uid": user_id, **payload}
+    except (ValueError, TypeError, KeyError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+
+
+# --------------------------------------------------------------------------- #
 # 角色判定
 # --------------------------------------------------------------------------- #
 def has_role(role: str | None, minimum: str) -> bool:

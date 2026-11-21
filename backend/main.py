@@ -4,8 +4,10 @@ import re
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 
 from db import close_pool, init_pool
 from repository import get_store, reset_store
@@ -13,13 +15,23 @@ from routers import (
     admin_router,
     api_router,
     auth_router,
+    bankroll_router,
     draws_router,
     lottery_router,
     pick_router,
     stats_router,
     zodiac_router,
 )
-from services.auth import SESSION_SECRET_ENV, auth_enforced, is_production
+from services.auth import (
+    ROLE_ADMIN,
+    SESSION_SECRET_ENV,
+    STATUS_APPROVED,
+    auth_enforced,
+    hash_password,
+    is_production,
+    mask_phone,
+)
+from services.bankroll import BankrollError
 
 load_dotenv()
 
@@ -58,6 +70,28 @@ def _cors_config() -> tuple[list[str], str | None, bool]:
 _cors_origins, _cors_origin_regex, _cors_credentials = _cors_config()
 
 
+async def seed_admin_if_configured(store) -> None:
+    """仅为持久化数据库幂等播种，不覆盖已有账号，也不输出密码。"""
+    phone = (os.getenv("SEED_ADMIN_PHONE") or "").strip()
+    password = os.getenv("SEED_ADMIN_PASSWORD") or ""
+    if store.backend != "postgres" or not phone or not password:
+        return
+    if await store.get_user_by_phone(phone) is not None:
+        logger.info("[SEED] 管理员账号已存在：%s", mask_phone(phone))
+        return
+    password_hash, password_salt = hash_password(password)
+    user = await store.create_user(
+        phone,
+        password_hash,
+        password_salt,
+        role=ROLE_ADMIN,
+        status=STATUS_APPROVED,
+    )
+    if user is not None:
+        await store.get_bankroll_summary(int(user["id"]))
+        logger.info("[SEED] 已创建已审批管理员：%s", mask_phone(phone))
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # 认证灰度开关必须在启动日志里显眼可见（README / .env.example 同步说明）
@@ -89,6 +123,7 @@ async def lifespan(_app: FastAPI):
 
     store = await get_store()
     logger.info("Active storage backend: %s", store.backend)
+    await seed_admin_if_configured(store)
 
     yield
 
@@ -102,6 +137,23 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+@app.exception_handler(BankrollError)
+async def bankroll_error_handler(_request: Request, exc: BankrollError):
+    return JSONResponse(
+        status_code=exc.status_code,
+        headers={"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None,
+        content=jsonable_encoder(
+            {
+                "error": {
+                    "code": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                }
+            }
+        ),
+    )
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
@@ -113,6 +165,7 @@ app.add_middleware(
 
 app.include_router(api_router)
 app.include_router(auth_router)
+app.include_router(bankroll_router)
 app.include_router(admin_router)
 app.include_router(lottery_router)
 app.include_router(pick_router)

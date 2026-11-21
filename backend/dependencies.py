@@ -22,12 +22,14 @@ from __future__ import annotations
 from fastapi import HTTPException, Request
 
 from repository import get_store
+from services.bankroll import BankrollAuthenticationError
 from services.auth import (
     ROLE_ADMIN,
     ROLE_VIP,
     SESSION_COOKIE_NAME,
     STATUS_APPROVED,
     auth_enforced,
+    decode_jwt,
     decode_session,
     has_role,
     required_role_label,
@@ -54,6 +56,20 @@ async def current_user_optional(request: Request) -> dict | None:
     if user.get("status") != STATUS_APPROVED:
         # 审批被撤销 / 账号被停用 → 会话立即失效（无需等 Cookie 过期）
         return None
+    return user
+
+
+async def require_bearer_user(request: Request) -> dict:
+    """资金接口的强制 Bearer JWT 门禁，不受开发角色旁路影响。"""
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    payload = decode_jwt(token) if scheme.lower() == "bearer" else None
+    user = (
+        await (await get_store()).get_user_by_id(int(payload["uid"]))
+        if payload is not None
+        else None
+    )
+    if user is None or user.get("status") != STATUS_APPROVED:
+        raise BankrollAuthenticationError("未登录或登录已失效，请重新登录")
     return user
 
 

@@ -324,3 +324,9 @@ class RecommendRequest(BaseModel):
     stake_top: int | None = Field(
         default=None, description="临场尖刀金额，只允许 10 / 15 / 20；不落库"
     )
+    # 回测阵型：6码模式 / 8码模式 / 12码模式 / 16码模式（不落库）
+    pattern_mode: str | None = Field(
+        default=None,
+        pattern=r"^(6|8|12|16)(码(模式)?)?$",
+        description="回测阵型：6码模式/8码模式/12码模式/16码模式",
+    )

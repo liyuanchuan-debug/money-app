@@ -32,10 +32,12 @@ from services.auth import (
     STATUS_PENDING,
     STATUS_REJECTED,
     auth_enforced,
+    build_jwt,
     build_session_token,
     clear_session_cookie,
     hash_password,
     is_valid_phone,
+    jwt_expires_seconds,
     mask_phone,
     normalize_phone,
     session_secret,
@@ -137,7 +139,13 @@ async def login(payload: LoginIn, request: Request, response: Response) -> dict:
     logger.info("[AUTH] 登录成功：%s", mask_phone(phone))
 
     user = await store.get_user_by_phone(phone) or credentials
-    return {"ok": True, "user": public_user(user)}
+    return {
+        "ok": True,
+        "user": public_user(user),
+        "access_token": build_jwt(int(credentials["id"])),
+        "token_type": "bearer",
+        "expires_in": jwt_expires_seconds(),
+    }
 
 
 @router.get("/me", response_model=MeOut)

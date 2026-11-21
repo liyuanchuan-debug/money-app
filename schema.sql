@@ -75,6 +75,31 @@ CREATE INDEX IF NOT EXISTS idx_users_status ON users (status, created_at DESC);
 --     backend\.venv\Scripts\python.exe backend\scripts\create_admin.py
 
 -- ---------------------------------------------------------------------------
+-- 用户资金账户与不可变交易流水
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS bankrolls (
+    user_id    BIGINT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+    balance    NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (balance >= 0),
+    version    BIGINT NOT NULL DEFAULT 0 CHECK (version >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS bankroll_transactions (
+    id             BIGSERIAL PRIMARY KEY,
+    user_id        BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    type           TEXT NOT NULL CHECK (type IN ('deposit', 'withdraw', 'bet', 'win')),
+    amount         NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
+    balance_before NUMERIC(14, 2) NOT NULL,
+    balance_after  NUMERIC(14, 2) NOT NULL CHECK (balance_after >= 0),
+    note           TEXT,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_bankroll_transactions_user_created
+    ON bankroll_transactions (user_id, created_at DESC, id DESC);
+
+-- ---------------------------------------------------------------------------
 -- 六合彩开奖记录（与 backend/repository.py 的 SCHEMA_STATEMENTS 保持同步）
 -- 数据模型：每期只存一个特码；正码 / 波色 / 五行 / 河合码 均已移除。
 -- ---------------------------------------------------------------------------
@@ -90,7 +115,7 @@ CREATE TABLE IF NOT EXISTS draws (
 CREATE INDEX IF NOT EXISTS idx_draws_draw_date ON draws (draw_date DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_draws_period ON draws (period);
 
--- 财富密码采用快照：每用户每目标期一条；开奖后回填 hit / 兑付 / 盈亏
+-- 财富密码采用快照：每用户每目标期每种阵型一条；开奖后回填 hit / 兑付 / 盈亏
 -- stake_mode：SIMULATED（模拟买入，默认）| REAL（真实买入）| SKIPPED（未买）
 -- 后期可标记真实买入与逐期修正；当前收益均为模拟试算
 CREATE TABLE IF NOT EXISTS recommend_rounds (
@@ -111,9 +136,11 @@ CREATE TABLE IF NOT EXISTS recommend_rounds (
     picks_json      TEXT NOT NULL DEFAULT '[]',
     status          TEXT NOT NULL DEFAULT 'PENDING',
     stake_mode      TEXT NOT NULL DEFAULT 'SIMULATED',
+    pattern_mode    TEXT NOT NULL DEFAULT '6',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     settled_at      TIMESTAMPTZ,
-    CONSTRAINT uq_recommend_rounds_user_period UNIQUE (user_id, period),
+    CONSTRAINT uq_recommend_rounds_user_period_pattern
+        UNIQUE (user_id, period, pattern_mode),
     CONSTRAINT ck_recommend_rounds_status CHECK (status IN ('PENDING', 'SETTLED')),
     CONSTRAINT ck_recommend_rounds_stake_mode
         CHECK (stake_mode IN ('SIMULATED', 'REAL', 'SKIPPED'))
@@ -121,6 +148,8 @@ CREATE TABLE IF NOT EXISTS recommend_rounds (
 
 CREATE INDEX IF NOT EXISTS idx_recommend_rounds_user_period
     ON recommend_rounds (user_id, period DESC);
+CREATE INDEX IF NOT EXISTS idx_recommend_rounds_user_pattern_period
+    ON recommend_rounds (user_id, pattern_mode, period DESC);
 CREATE INDEX IF NOT EXISTS idx_recommend_rounds_status
     ON recommend_rounds (status, period DESC);
 

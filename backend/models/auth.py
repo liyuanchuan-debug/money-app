@@ -88,6 +88,9 @@ class RegisterOut(BaseModel):
 class LoginOut(BaseModel):
     ok: bool = True
     user: UserOut
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
 
 
 class AuthConfigOut(BaseModel):

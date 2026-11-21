@@ -307,6 +307,16 @@ export interface RecommendResult {
   settings: LotterySettings
   mode: string
   mode_label: string
+  /** 回测阵型：6码模式 / 8码模式 / 12码模式 / 16码模式（老后端可能缺该字段） */
+  pattern_mode?: string
+  /** 阵型短标签：6码 / 8码 / 12码 / 16码 */
+  pattern_label?: string
+  /** 本期阵型及各档位号码（老后端可能缺该字段） */
+  formation?: {
+    pattern_mode: string
+    pattern: string
+    tiers: Record<string, { amount: number; count: number; numbers: number[] }>
+  }
   /** 选号策略（英文枚举 `wave_round` | `score_top`）；只增不改，老后端可能缺该字段 */
   pick_strategy?: string
   /** `pick_strategy` 的中文名（如「波动轮取（旧）」） */
@@ -520,6 +530,8 @@ export interface RecommendResult {
   adopted_round?: {
     id?: number
     period: number
+    pattern_mode?: string
+    pattern_label?: string
     status: string
     /** 英文枚举：SIMULATED | REAL | SKIPPED（当前默认 SIMULATED） */
     stake_mode?: string
@@ -1139,7 +1151,44 @@ export interface LatticeHitRate extends LatticeBandHitStatsPayload {
   message: string
 }
 
-/** GET /api/lattice/replay：回放某一期「当时」的预测波动带 */
+/** GET /api/stats/pnl：已采用推荐快照的逐期明细（picks 即该期生成的号码） */
+export interface PnlPickSnapshot {
+  number: number
+  amount?: number
+  role?: string
+  [key: string]: unknown
+}
+
+export interface PnlRoundRow {
+  period: number
+  pattern_mode?: string
+  pattern_label?: string
+  picks?: PnlPickSnapshot[]
+  hit?: boolean | null
+  [key: string]: unknown
+}
+
+export interface PnlSummary {
+  recent?: PnlRoundRow[]
+  pattern_mode?: string | null
+  pattern_label?: string
+  patterns?: Array<{
+    pattern_mode: string
+    pattern_label: string
+    total_cost: number
+    total_payout: number
+    total_profit: number
+    settled_rounds: number
+    hit_rounds: number
+    miss_rounds: number
+    hit_rate: number | null
+    pending_rounds: number
+  }>
+  [key: string]: unknown
+}
+
+/**
+ * GET /api/lattice/replay：回放某一期「当时」的预测波动带 */
 export interface LatticeReplay {
   ok: boolean
   code: string
@@ -1434,6 +1483,8 @@ export function useApi() {
         trend_bias?: TrendBias
         trend_window?: number
         stake_top?: number
+        /** 回测阵型：6 / 8 / 12 / 16（也接受「6码模式」写法） */
+        pattern_mode?: string
       } = {},
     ) =>
       apiFetch<RecommendResult>('/api/recommend', {
@@ -1456,6 +1507,12 @@ export function useApi() {
     latticeHitRate: (recentLimit = 20) =>
       apiFetch<LatticeHitRate>('/api/lattice/hit-rate', {
         query: { recent_limit: recentLimit },
+      }),
+
+    /** 收益仪表：可按阵型筛选，响应同时包含四阵型对比 */
+    pnl: (recent = 100, pattern?: string | null) =>
+      apiFetch<PnlSummary>('/api/stats/pnl', {
+        query: { recent, ...(pattern ? { pattern } : {}) },
       }),
 
     /* ---------------- 出票单（选号工具） ---------------- */

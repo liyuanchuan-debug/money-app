@@ -113,6 +113,10 @@ interface ColumnCandidate {
    */
   selected?: boolean
   /**
+   * 选中但不画连线（如回放「带宽内」号码：要高亮号码，但避免几十条扇形线糊满图）。
+   */
+  noLink?: boolean
+  /**
    * 强制出号码标签并后绘置顶（如回放「实开号」）。
    * 不受整列标签间距降级影响，避免 01/02/03 等边缘号被挤没。
    */
@@ -1256,6 +1260,7 @@ const columnGeometry = computed(() => {
       zodiac: item.zodiac ? String(item.zodiac) : '',
       tone: item.tone ? chartTone(item.tone) : chartTone(props.candidateTone),
       selected,
+      noLink: item.noLink === true,
       pinLabel,
       /** 标签基线 y：等距模式沿用改造前的「圆点右侧、纵向居中」（下方赋值）；
        *  真实值模式由下方确定性错开给出；错不开 / 步长过小则整列隐藏标签。 */
@@ -1348,9 +1353,10 @@ const columnGeometry = computed(() => {
   }
 
   // 每个**选中**候选点各画一条折线接回最新一期；线色跟该点 tone（预测绿 / 自选紫）
+  // noLink 的点（回放带宽内的号）只高亮、不连线，避免几十条扇形线糊满图
   const lines = from
     ? points
-      .filter((point) => point.selected)
+      .filter((point) => point.selected && !point.noLink)
       .map((point) => ({
         key: `col-line-${point.key}`,
         d: linePath([

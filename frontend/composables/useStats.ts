@@ -429,6 +429,8 @@ export interface PnlRound {
   profit: number | null
   hit: boolean | null
   mode?: string
+  pattern_mode?: string
+  pattern_label?: string
   picks: PnlPick[]
   status: string
   status_label: string
@@ -441,6 +443,7 @@ export interface PnlRound {
 
 export interface PnlSeriesPoint {
   period: number
+  pattern_mode?: string
   profit: number
   cumulative_profit: number
   hit: boolean
@@ -457,9 +460,17 @@ export interface PnlSummary {
   pending_rounds: number
 }
 
+export interface PnlPatternSummary extends PnlSummary {
+  pattern_mode: string
+  pattern_label: string
+}
+
 export interface PnlStats extends StatsEnvelope {
   odds: number
   odds_note?: string
+  pattern_mode?: string | null
+  pattern_label?: string
+  patterns?: PnlPatternSummary[]
   summary: PnlSummary
   series: PnlSeriesPoint[]
   recent: PnlRound[]
@@ -686,10 +697,10 @@ export function useStats() {
         body: payload,
       }),
 
-    /** 模拟收益仪表：采用快照的累计模拟成本 / 兑付 / 盈亏 */
-    pnl: (recent = 20) =>
+    /** 模拟收益仪表：按阵型筛选明细，同时返回四阵型收益对比 */
+    pnl: (recent = 20, pattern?: string | null) =>
       statsFetch<PnlStats>('/api/stats/pnl', {
-        query: { recent },
+        query: { recent, ...(pattern ? { pattern } : {}) },
       }),
   }
 }

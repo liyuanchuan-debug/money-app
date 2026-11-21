@@ -18,16 +18,28 @@ import {
 
 const api = useStats()
 
+const patternOptions = [
+  { value: 'all', label: '全部阵型' },
+  { value: '6', label: '6码' },
+  { value: '8', label: '8码' },
+  { value: '12', label: '12码' },
+  { value: '16', label: '16码' },
+]
+const selectedPattern = ref('all')
+
 const { data, pending, error, refresh } = await useAsyncData<PnlStats>(
   'stats-pnl',
-  () => api.pnl(20),
+  () => api.pnl(20, selectedPattern.value === 'all' ? null : selectedPattern.value),
 )
+
+watch(selectedPattern, () => refresh())
 
 useHead({ title: '模拟收益仪表 · 四叶沙盘' })
 
 const summary = computed(() => data.value?.summary ?? null)
 const series = computed(() => data.value?.series ?? [])
 const recent = computed(() => data.value?.recent ?? [])
+const patternComparisons = computed(() => data.value?.patterns ?? [])
 const odds = computed(() => data.value?.odds ?? 47)
 const insufficient = computed(() => isInsufficient(data.value))
 
@@ -94,6 +106,30 @@ const cumulativeLabels = computed(() => series.value.map(p => String(p.period)))
           </div>
         </div>
         <AppNav />
+      </MotionReveal>
+
+      <MotionReveal :index="1">
+        <GlassPanel padding="md" rounded="2xl">
+          <div class="flex items-center justify-between gap-3">
+            <h2 class="text-sm font-medium text-slate-200">阵型筛选</h2>
+            <span v-if="pending" class="text-xs text-slate-500">更新中…</span>
+          </div>
+          <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="按阵型筛选收益">
+            <button
+              v-for="option in patternOptions"
+              :key="option.value"
+              type="button"
+              class="min-h-[40px] rounded-full border px-4 text-sm transition"
+              :class="selectedPattern === option.value
+                ? 'border-aqua-300/60 bg-aqua-400/15 text-aqua-100'
+                : 'border-white/10 bg-white/[0.03] text-slate-400 hover:border-white/25 hover:text-slate-200'"
+              :aria-pressed="selectedPattern === option.value"
+              @click="selectedPattern = option.value"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </GlassPanel>
       </MotionReveal>
 
       <p v-if="pending && !data" class="text-sm text-slate-400">加载中…</p>
@@ -164,6 +200,53 @@ const cumulativeLabels = computed(() => series.value.map(p => String(p.period)))
           </GlassPanel>
         </MotionReveal>
 
+        <!-- 四阵型命中与收益对比 -->
+        <MotionReveal :index="2">
+          <GlassPanel padding="lg" rounded="3xl">
+            <h2 class="text-sm font-medium text-slate-200">四阵型命中与收益对比</h2>
+            <p class="mt-1 text-xs text-slate-500">
+              对比不受上方筛选影响；累计与命中率只统计已结算期，0 期阵型不做命中率推断。
+            </p>
+            <div class="mt-4 overflow-x-auto">
+              <table class="w-full min-w-[760px] border-collapse text-left text-xs">
+                <thead>
+                  <tr class="border-b border-white/10 text-slate-500">
+                    <th class="px-3 py-2 font-medium">阵型</th>
+                    <th class="px-3 py-2 font-medium">已结算</th>
+                    <th class="px-3 py-2 font-medium">命中 / 未中</th>
+                    <th class="px-3 py-2 font-medium">命中率</th>
+                    <th class="px-3 py-2 text-right font-medium">模拟成本</th>
+                    <th class="px-3 py-2 text-right font-medium">模拟兑付</th>
+                    <th class="px-3 py-2 text-right font-medium">模拟盈亏</th>
+                    <th class="px-3 py-2 text-right font-medium">待开奖</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="row in patternComparisons"
+                    :key="row.pattern_mode"
+                    class="border-b border-white/5 last:border-0"
+                    :class="selectedPattern !== 'all' && row.pattern_mode === `${selectedPattern}码模式`
+                      ? 'bg-aqua-400/[0.06]'
+                      : ''"
+                  >
+                    <td class="px-3 py-3 font-medium text-white">{{ row.pattern_label }}</td>
+                    <td class="num px-3 py-3 text-slate-300">{{ row.settled_rounds }}</td>
+                    <td class="num px-3 py-3 text-slate-300">{{ row.hit_rounds }} / {{ row.miss_rounds }}</td>
+                    <td class="num px-3 py-3 text-slate-300">{{ formatRate(row.hit_rate) }}</td>
+                    <td class="num px-3 py-3 text-right text-slate-300">{{ moneyText(row.total_cost).replace(/^\+/, '') }}</td>
+                    <td class="num px-3 py-3 text-right text-aqua-200">{{ moneyText(row.total_payout).replace(/^\+/, '') }}</td>
+                    <td class="num px-3 py-3 text-right font-medium" :class="profitTone(row.total_profit)">
+                      {{ moneyText(row.total_profit) }}
+                    </td>
+                    <td class="num px-3 py-3 text-right text-slate-400">{{ row.pending_rounds }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </GlassPanel>
+        </MotionReveal>
+
         <!-- 累计模拟盈亏走势 -->
         <MotionReveal v-if="series.length >= 1" :index="2">
           <GlassPanel padding="lg" rounded="3xl">
@@ -200,6 +283,9 @@ const cumulativeLabels = computed(() => series.value.map(p => String(p.period)))
                       :tone="row.status === 'PENDING' ? 'neutral' : row.hit ? 'emerald' : 'bloom'"
                     >
                       {{ row.status === 'PENDING' ? '待开奖' : row.hit ? '命中' : '未命中' }}
+                    </StatChip>
+                    <StatChip size="xs" tone="aqua">
+                      {{ row.pattern_label || '6码' }}
                     </StatChip>
                     <StatChip size="xs" tone="amber">
                       {{ row.stake_mode_label || '模拟买入' }}
@@ -244,7 +330,7 @@ const cumulativeLabels = computed(() => series.value.map(p => String(p.period)))
               </li>
             </ul>
             <p v-else class="mt-4 text-sm text-slate-500">
-              暂无模拟采用记录。去「波浪买入法」生成一期即可按模拟买入自动采用。
+              当前筛选下暂无模拟采用记录。去「波浪买入法」生成对应阵型即可自动记录。
             </p>
           </GlassPanel>
         </MotionReveal>

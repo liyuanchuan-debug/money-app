@@ -5,13 +5,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from abc import ABC, abstractmethod
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any
 
 from db import database_url, init_pool
+from services.bankroll import (
+    BankrollVersionConflict,
+    InsufficientBankroll,
+    InvalidBankrollAmount,
+)
 from services.auth import (
     GLOBAL_SETTINGS_USER_ID,
     ROLE_ADMIN,
@@ -35,7 +42,9 @@ from services.pnl import (
     STATUS_PENDING,
     apply_settlement,
     money,
+    normalize_pattern_mode,
     normalize_stake_mode,
+    pattern_storage_code,
 )
 
 logger = logging.getLogger(__name__)
@@ -49,7 +58,7 @@ DRAW_COLUMNS = "id, draw_date, period, special_number, created_at"
 RECOMMEND_ROUND_COLUMNS = (
     "id, user_id, period, base_period, draw_date, special_number, "
     "odds, cost, payout, profit, hit, mode, picks_json, status, "
-    "stake_mode, created_at, settled_at"
+    "stake_mode, pattern_mode, created_at, settled_at"
 )
 
 # 用户表对外（可安全返回）的列；口令字段绝不出现在这里
@@ -58,6 +67,10 @@ USER_COLUMNS = (
 )
 # 仅登录校验需要的列（含口令散列），只在 get_user_credentials 里使用
 USER_CREDENTIAL_COLUMNS = "id, phone, role, status, password_hash, password_salt"
+BANKROLL_COLUMNS = "user_id, balance, version, created_at, updated_at"
+BANKROLL_TRANSACTION_COLUMNS = (
+    "id, user_id, type, amount, balance_before, balance_after, note, created_at"
+)
 
 # DDL 里的 CHECK 约束由常量拼出来，避免枚举值在多处手写导致漂移
 _ROLE_CHECK_SQL = ", ".join(f"'{role}'" for role in ROLES)
@@ -125,6 +138,30 @@ SCHEMA_STATEMENTS = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_users_status ON users (status, created_at DESC)",
+    # 每用户一个资金账户；version 用于乐观锁，数据库约束最后兜底非负余额。
+    """
+    CREATE TABLE IF NOT EXISTS bankrolls (
+        user_id    BIGINT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+        balance    NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (balance >= 0),
+        version    BIGINT NOT NULL DEFAULT 0 CHECK (version >= 0),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS bankroll_transactions (
+        id             BIGSERIAL PRIMARY KEY,
+        user_id        BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        type           TEXT NOT NULL CHECK (type IN ('deposit', 'withdraw', 'bet', 'win')),
+        amount         NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
+        balance_before NUMERIC(14, 2) NOT NULL,
+        balance_after  NUMERIC(14, 2) NOT NULL CHECK (balance_after >= 0),
+        note           TEXT,
+        created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_bankroll_transactions_user_created "
+    "ON bankroll_transactions (user_id, created_at DESC, id DESC)",
     # ---------------------------------------------------------------------- #
     # 六合彩开奖记录（schema.sql 与本处保持同步）
     # 数据模型：每期只存一个特码；正码 / 波色 / 五行 / 河合码 均已移除。
@@ -169,7 +206,7 @@ SCHEMA_STATEMENTS = (
     )
     """,
     # ---------------------------------------------------------------------- #
-    # 财富密码采用快照：每用户每目标期一条；开奖后回填 hit / 兑付 / 盈亏
+    # 财富密码采用快照：每用户每目标期每种阵型一条；开奖后回填 hit / 兑付 / 盈亏
     # status 英文枚举 PENDING|SETTLED；stake_mode 英文枚举 SIMULATED|REAL|SKIPPED
     # （默认 SIMULATED=模拟买入；后期可标真实买入 / 未买并逐期修正）
     # 金额与赔率为数字，禁止汉字落库
@@ -193,9 +230,11 @@ SCHEMA_STATEMENTS = (
         picks_json      TEXT NOT NULL DEFAULT '[]',
         status          TEXT NOT NULL DEFAULT 'PENDING',
         stake_mode      TEXT NOT NULL DEFAULT 'SIMULATED',
+        pattern_mode    TEXT NOT NULL DEFAULT '6',
         created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         settled_at      TIMESTAMPTZ,
-        CONSTRAINT uq_recommend_rounds_user_period UNIQUE (user_id, period),
+        CONSTRAINT uq_recommend_rounds_user_period_pattern
+            UNIQUE (user_id, period, pattern_mode),
         CONSTRAINT ck_recommend_rounds_status CHECK (status IN ('PENDING', 'SETTLED')),
         CONSTRAINT ck_recommend_rounds_stake_mode
             CHECK (stake_mode IN ('SIMULATED', 'REAL', 'SKIPPED'))
@@ -204,6 +243,29 @@ SCHEMA_STATEMENTS = (
     # 存量库幂等补列（新库 CREATE 已含；重复执行安全）
     "ALTER TABLE recommend_rounds ADD COLUMN IF NOT EXISTS "
     "stake_mode TEXT NOT NULL DEFAULT 'SIMULATED'",
+    "ALTER TABLE recommend_rounds ADD COLUMN IF NOT EXISTS "
+    "pattern_mode TEXT NOT NULL DEFAULT '6'",
+    # 兼容灰度期间曾写入的中文阵型名，统一收敛为数字枚举。
+    "UPDATE recommend_rounds "
+    "SET pattern_mode = regexp_replace(pattern_mode, '[^0-9]+', '', 'g') "
+    "WHERE pattern_mode ~ '[^0-9]'",
+    # 旧库同期仅一条，升级后同期可按四种阵型各留一条；旧行默认归入 6 码。
+    "ALTER TABLE recommend_rounds DROP CONSTRAINT IF EXISTS "
+    "uq_recommend_rounds_user_period",
+    """
+    DO $$
+    BEGIN
+        IF NOT EXISTS (
+            SELECT 1 FROM pg_constraint
+            WHERE conrelid = 'recommend_rounds'::regclass
+              AND conname = 'uq_recommend_rounds_user_period_pattern'
+        ) THEN
+            ALTER TABLE recommend_rounds
+                ADD CONSTRAINT uq_recommend_rounds_user_period_pattern
+                UNIQUE (user_id, period, pattern_mode);
+        END IF;
+    END $$
+    """,
     """
     DO $$
     BEGIN
@@ -219,6 +281,8 @@ SCHEMA_STATEMENTS = (
     """,
     "CREATE INDEX IF NOT EXISTS idx_recommend_rounds_user_period "
     "ON recommend_rounds (user_id, period DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_recommend_rounds_user_pattern_period "
+    "ON recommend_rounds (user_id, pattern_mode, period DESC)",
     "CREATE INDEX IF NOT EXISTS idx_recommend_rounds_status "
     "ON recommend_rounds (status, period DESC)",
     # ---------------------------------------------------------------------- #
@@ -417,13 +481,13 @@ class Store(ABC):
         ...
 
     # ----------------------------------------------------------------- #
-    # 财富密码采用快照（每用户每目标期一条）
+    # 财富密码采用快照（每用户每目标期每种阵型一条）
     # ----------------------------------------------------------------- #
     @abstractmethod
     async def upsert_recommend_round(
         self, round_row: dict[str, Any]
     ) -> dict[str, Any]:
-        """写入/覆盖一期采用快照（同一 user_id + period 唯一）。"""
+        """写入/覆盖一期采用快照（同一 user_id + period + pattern_mode 唯一）。"""
         ...
 
     @abstractmethod
@@ -445,6 +509,25 @@ class Store(ABC):
     ) -> int:
         """开奖入库后：按期号回填所有用户该期快照的 hit / 兑付 / 盈亏。返回结算条数。"""
         ...
+
+    # ----------------------------------------------------------------- #
+    # 资金账户（事务更新 + 乐观锁）
+    # ----------------------------------------------------------------- #
+    @abstractmethod
+    async def get_bankroll_summary(self, user_id: int) -> dict[str, Any]: ...
+
+    @abstractmethod
+    async def adjust_bankroll(
+        self, user_id: int, expected_version: int, amount: Decimal
+    ) -> dict[str, Any]: ...
+
+    @abstractmethod
+    async def list_bankroll_transactions(self, user_id: int) -> list[dict[str, Any]]: ...
+
+    @abstractmethod
+    async def create_bankroll_transaction(
+        self, user_id: int, transaction_type: str, delta: Decimal, note: str | None
+    ) -> dict[str, Any]: ...
 
     async def export_data(self, user_id: int | None = None) -> dict[str, Any]:
         """导出开奖总表 + 设置。
@@ -657,6 +740,7 @@ def row_to_recommend_round(row: dict[str, Any] | Any) -> dict[str, Any]:
     data["payout"] = money(data.get("payout", 0))
     data["profit"] = money(data.get("profit", 0))
     data["stake_mode"] = normalize_stake_mode(data.get("stake_mode"))
+    data["pattern_mode"] = normalize_pattern_mode(data.get("pattern_mode"))
     return data
 
 
@@ -1044,6 +1128,142 @@ class PostgresStore(Store):
         return int(value or 0)
 
     # ------------------------------------------------------------------ #
+    # 资金账户（所有写入都在同一个数据库事务里完成）
+    # ------------------------------------------------------------------ #
+    @staticmethod
+    async def _ensure_bankroll(conn: Any, user_id: int) -> None:
+        await conn.execute(
+            "INSERT INTO bankrolls (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+            user_id,
+        )
+
+    async def get_bankroll_summary(self, user_id: int) -> dict[str, Any]:
+        async with self._pool.acquire() as conn:
+            async with conn.transaction(isolation="repeatable_read"):
+                await self._ensure_bankroll(conn, user_id)
+                account = await conn.fetchrow(
+                    f"SELECT {BANKROLL_COLUMNS} FROM bankrolls WHERE user_id = $1",
+                    user_id,
+                )
+                totals = await conn.fetchrow(
+                    """
+                    SELECT
+                        COALESCE(SUM(amount) FILTER (WHERE type IN ('deposit', 'win')), 0) AS total_in,
+                        COALESCE(SUM(amount) FILTER (WHERE type IN ('withdraw', 'bet')), 0) AS total_out,
+                        MAX(created_at) AS last_transaction_at
+                    FROM bankroll_transactions WHERE user_id = $1
+                    """,
+                    user_id,
+                )
+                rows = await conn.fetch(
+                    f"SELECT {BANKROLL_TRANSACTION_COLUMNS} FROM bankroll_transactions "
+                    "WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 100",
+                    user_id,
+                )
+        return {
+            **dict(account),
+            **dict(totals),
+            "transactions": [dict(row) for row in rows],
+        }
+
+    async def adjust_bankroll(
+        self, user_id: int, expected_version: int, amount: Decimal
+    ) -> dict[str, Any]:
+        if amount == 0:
+            raise InvalidBankrollAmount("调整金额不能为 0", details={"field": "amount"})
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                await self._ensure_bankroll(conn, user_id)
+                row = await conn.fetchrow(
+                    f"""
+                    UPDATE bankrolls
+                       SET balance = balance + $3, version = version + 1, updated_at = NOW()
+                     WHERE user_id = $1 AND version = $2 AND balance + $3 >= 0
+                     RETURNING {BANKROLL_COLUMNS}
+                    """,
+                    user_id,
+                    expected_version,
+                    amount,
+                )
+                if row is None:
+                    current = await conn.fetchrow(
+                        f"SELECT {BANKROLL_COLUMNS} FROM bankrolls WHERE user_id = $1",
+                        user_id,
+                    )
+                    if int(current["version"]) != expected_version:
+                        raise BankrollVersionConflict(
+                            "资金账户已被其他请求更新，请刷新后重试",
+                            details={"current_version": int(current["version"])},
+                        )
+                    raise InsufficientBankroll(
+                        "资金余额不足",
+                        details={"balance": current["balance"], "requested": -amount},
+                    )
+                last_transaction_at = await conn.fetchval(
+                    "SELECT MAX(created_at) FROM bankroll_transactions WHERE user_id = $1",
+                    user_id,
+                )
+        return {**dict(row), "last_transaction_at": last_transaction_at}
+
+    async def list_bankroll_transactions(self, user_id: int) -> list[dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT {BANKROLL_TRANSACTION_COLUMNS} FROM bankroll_transactions "
+                "WHERE user_id = $1 ORDER BY created_at DESC, id DESC",
+                user_id,
+            )
+        return [dict(row) for row in rows]
+
+    async def create_bankroll_transaction(
+        self, user_id: int, transaction_type: str, delta: Decimal, note: str | None
+    ) -> dict[str, Any]:
+        if delta == 0:
+            raise InvalidBankrollAmount("交易金额必须大于 0", details={"field": "amount"})
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                await self._ensure_bankroll(conn, user_id)
+                account = await conn.fetchrow(
+                    f"SELECT {BANKROLL_COLUMNS} FROM bankrolls WHERE user_id = $1 FOR UPDATE",
+                    user_id,
+                )
+                before = account["balance"]
+                after = before + delta
+                if after < 0:
+                    raise InsufficientBankroll(
+                        "资金余额不足",
+                        details={"balance": before, "requested": -delta},
+                    )
+                updated = await conn.fetchrow(
+                    f"""
+                    UPDATE bankrolls
+                       SET balance = $2, version = version + 1, updated_at = NOW()
+                     WHERE user_id = $1
+                     RETURNING {BANKROLL_COLUMNS}
+                    """,
+                    user_id,
+                    after,
+                )
+                transaction = await conn.fetchrow(
+                    f"""
+                    INSERT INTO bankroll_transactions (
+                        user_id, type, amount, balance_before, balance_after, note
+                    ) VALUES ($1, $2, $3, $4, $5, $6)
+                    RETURNING {BANKROLL_TRANSACTION_COLUMNS}
+                    """,
+                    user_id,
+                    transaction_type,
+                    abs(delta),
+                    before,
+                    after,
+                    note,
+                )
+        return {
+            "transaction": dict(transaction),
+            **dict(updated),
+            "last_transaction_at": transaction["created_at"],
+        }
+
+    # ------------------------------------------------------------------ #
     # 用户配置（按 user_id 隔离；0 = 全局模板）
     # ------------------------------------------------------------------ #
     async def _raw_settings(self, user_id: int) -> dict[str, str]:
@@ -1102,13 +1322,13 @@ class PostgresStore(Store):
                 INSERT INTO recommend_rounds (
                     user_id, period, base_period, draw_date, special_number,
                     odds, cost, payout, profit, hit, mode, picks_json, status,
-                    stake_mode, settled_at
+                    stake_mode, pattern_mode, settled_at
                 ) VALUES (
                     $1, $2, $3, $4, $5,
                     $6, $7, $8, $9, $10, $11, $12, $13,
-                    $14, $15
+                    $14, $15, $16
                 )
-                ON CONFLICT (user_id, period) DO UPDATE SET
+                ON CONFLICT (user_id, period, pattern_mode) DO UPDATE SET
                     base_period = EXCLUDED.base_period,
                     draw_date = EXCLUDED.draw_date,
                     special_number = EXCLUDED.special_number,
@@ -1138,6 +1358,7 @@ class PostgresStore(Store):
                 picks_json,
                 str(round_row.get("status") or STATUS_PENDING),
                 normalize_stake_mode(round_row.get("stake_mode")),
+                pattern_storage_code(round_row.get("pattern_mode")),
                 round_row.get("settled_at"),
             )
         return row_to_recommend_round(row)
@@ -1228,6 +1449,10 @@ class MemoryStore(Store):
         # 用户表：phone 唯一，行内含口令字段（对外一律过 public_user_row）
         self._users: dict[str, dict[str, Any]] = {}
         self._next_user_id = 1
+        self._bankrolls: dict[int, dict[str, Any]] = {}
+        self._bankroll_transactions: list[dict[str, Any]] = []
+        self._next_bankroll_transaction_id = 1
+        self._bankroll_lock = asyncio.Lock()
         # 六合彩开奖记录（每期只有特码）—— 特码的唯一事实来源
         self._draws: list[dict[str, Any]] = []
         self._next_draw_id = 1
@@ -1536,6 +1761,121 @@ class MemoryStore(Store):
         )
 
     # ------------------------------------------------------------------ #
+    # 资金账户（内存实现同样串行化，防止并发扣款产生负余额）
+    # ------------------------------------------------------------------ #
+    def _ensure_memory_bankroll(self, user_id: int) -> dict[str, Any]:
+        account = self._bankrolls.get(user_id)
+        if account is None:
+            now = datetime.now(timezone.utc)
+            account = {
+                "user_id": user_id,
+                "balance": Decimal("0.00"),
+                "version": 0,
+                "created_at": now,
+                "updated_at": now,
+            }
+            self._bankrolls[user_id] = account
+        return account
+
+    def _memory_bankroll_summary(self, user_id: int) -> dict[str, Any]:
+        account = self._ensure_memory_bankroll(user_id)
+        rows = [
+            row for row in self._bankroll_transactions if row["user_id"] == user_id
+        ]
+        rows.sort(key=lambda row: (row["created_at"], row["id"]), reverse=True)
+        total_in = sum(
+            (row["amount"] for row in rows if row["type"] in {"deposit", "win"}),
+            Decimal("0.00"),
+        )
+        total_out = sum(
+            (row["amount"] for row in rows if row["type"] in {"withdraw", "bet"}),
+            Decimal("0.00"),
+        )
+        return {
+            **dict(account),
+            "total_in": total_in,
+            "total_out": total_out,
+            "last_transaction_at": rows[0]["created_at"] if rows else None,
+            "transactions": [dict(row) for row in rows[:100]],
+        }
+
+    async def get_bankroll_summary(self, user_id: int) -> dict[str, Any]:
+        async with self._bankroll_lock:
+            return self._memory_bankroll_summary(user_id)
+
+    async def adjust_bankroll(
+        self, user_id: int, expected_version: int, amount: Decimal
+    ) -> dict[str, Any]:
+        if amount == 0:
+            raise InvalidBankrollAmount("调整金额不能为 0", details={"field": "amount"})
+        async with self._bankroll_lock:
+            account = self._ensure_memory_bankroll(user_id)
+            if account["version"] != expected_version:
+                raise BankrollVersionConflict(
+                    "资金账户已被其他请求更新，请刷新后重试",
+                    details={"current_version": account["version"]},
+                )
+            after = account["balance"] + amount
+            if after < 0:
+                raise InsufficientBankroll(
+                    "资金余额不足",
+                    details={"balance": account["balance"], "requested": -amount},
+                )
+            account["balance"] = after
+            account["version"] += 1
+            account["updated_at"] = datetime.now(timezone.utc)
+            summary = self._memory_bankroll_summary(user_id)
+        summary.pop("total_in")
+        summary.pop("total_out")
+        summary.pop("transactions")
+        return summary
+
+    async def list_bankroll_transactions(self, user_id: int) -> list[dict[str, Any]]:
+        async with self._bankroll_lock:
+            rows = [
+                dict(row)
+                for row in self._bankroll_transactions
+                if row["user_id"] == user_id
+            ]
+        rows.sort(key=lambda row: (row["created_at"], row["id"]), reverse=True)
+        return rows
+
+    async def create_bankroll_transaction(
+        self, user_id: int, transaction_type: str, delta: Decimal, note: str | None
+    ) -> dict[str, Any]:
+        if delta == 0:
+            raise InvalidBankrollAmount("交易金额必须大于 0", details={"field": "amount"})
+        async with self._bankroll_lock:
+            account = self._ensure_memory_bankroll(user_id)
+            before = account["balance"]
+            after = before + delta
+            if after < 0:
+                raise InsufficientBankroll(
+                    "资金余额不足",
+                    details={"balance": before, "requested": -delta},
+                )
+            account["balance"] = after
+            account["version"] += 1
+            account["updated_at"] = datetime.now(timezone.utc)
+            transaction = {
+                "id": self._next_bankroll_transaction_id,
+                "user_id": user_id,
+                "type": transaction_type,
+                "amount": abs(delta),
+                "balance_before": before,
+                "balance_after": after,
+                "note": note,
+                "created_at": account["updated_at"],
+            }
+            self._next_bankroll_transaction_id += 1
+            self._bankroll_transactions.append(transaction)
+            return {
+                "transaction": dict(transaction),
+                **dict(account),
+                "last_transaction_at": transaction["created_at"],
+            }
+
+    # ------------------------------------------------------------------ #
     # 用户配置（按 user_id 隔离；0 = 全局模板）
     # ------------------------------------------------------------------ #
     def _bucket(self, user_id: int) -> dict[str, Any]:
@@ -1567,11 +1907,14 @@ class MemoryStore(Store):
     ) -> dict[str, Any]:
         user_id = int(round_row["user_id"])
         period = int(round_row["period"])
+        pattern_mode = normalize_pattern_mode(round_row.get("pattern_mode"))
         existing = next(
             (
                 row
                 for row in self._recommend_rounds
-                if int(row["user_id"]) == user_id and int(row["period"]) == period
+                if int(row["user_id"]) == user_id
+                and int(row["period"]) == period
+                and normalize_pattern_mode(row.get("pattern_mode")) == pattern_mode
             ),
             None,
         )
@@ -1592,6 +1935,7 @@ class MemoryStore(Store):
             "stake_mode": normalize_stake_mode(
                 round_row.get("stake_mode", STAKE_MODE_SIMULATED)
             ),
+            "pattern_mode": pattern_storage_code(pattern_mode),
             "settled_at": round_row.get("settled_at"),
         }
         if existing is None:
@@ -1599,13 +1943,13 @@ class MemoryStore(Store):
             payload["created_at"] = datetime.now(timezone.utc)
             self._next_recommend_round_id += 1
             self._recommend_rounds.append(payload)
-            return dict(payload)
+            return {**dict(payload), "pattern_mode": pattern_mode}
 
         payload["id"] = existing["id"]
         payload["created_at"] = existing.get("created_at") or datetime.now(timezone.utc)
         existing.clear()
         existing.update(payload)
-        return dict(existing)
+        return {**dict(existing), "pattern_mode": pattern_mode}
 
     async def list_recommend_rounds(
         self,
@@ -1618,6 +1962,7 @@ class MemoryStore(Store):
             {
                 **dict(row),
                 "stake_mode": normalize_stake_mode(row.get("stake_mode")),
+                "pattern_mode": normalize_pattern_mode(row.get("pattern_mode")),
             }
             for row in self._recommend_rounds
             if int(row["user_id"]) == target

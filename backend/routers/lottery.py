@@ -20,6 +20,7 @@
 落到 ``user_id = 0`` 的全局模板，行为与改造前完全一致。
 """
 
+import logging
 from datetime import date
 from typing import Any
 
@@ -50,7 +51,9 @@ from services.lottery import (
     replay_predict_wave_band,
     with_derived_settings,
 )
-from services.pnl import apply_settlement, build_pending_round
+from services.pnl import PATTERN_MODES, apply_settlement, build_pending_round
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["lottery"])
 
@@ -253,7 +256,11 @@ async def post_recommend(
     """
     from datetime import timedelta, date as date_cls
 
-    from services.deepseek import call_deepseek
+    from services.deepseek import (
+        build_pattern_payload,
+        call_deepseek,
+        normalize_pattern_mode,
+    )
     from services.mark_six import (
         zodiac_of,
         zodiac_numbers,
@@ -299,7 +306,13 @@ async def post_recommend(
     # --- 连黑提醒：超过 3 把只告警，不限制任何功能 ---
     from datetime import datetime as _dt, timedelta as _td, timezone as _tz
 
-    _rounds = await store.list_recommend_rounds(actor_user_id(actor), limit=12)
+    _requested_pattern = normalize_pattern_mode(payload.pattern_mode)
+    _all_rounds = await store.list_recommend_rounds(actor_user_id(actor))
+    _rounds = [
+        row
+        for row in _all_rounds
+        if normalize_pattern_mode(row.get("pattern_mode")) == _requested_pattern
+    ][:12]
     _loss_streak = 0
     _last_loss_at = None
     for _r in _rounds:
@@ -644,6 +657,72 @@ async def post_recommend(
     sort_base = 5 if lianzhuang else 25
     primary_zodiac_required = last_zodiac_name if (lianzhuang and last_zodiac_name) else None
 
+    # --- 回头肖反扑（最高优先级）：上上期 + 上上上期连开生肖 X，上期切到完全不同的生肖 Y ---
+    return_zodiac: str | None = None
+    return_mid_zodiac = ""
+    if len(draws) >= 3 and zodiac_map:
+        _z_shang_shang = zodiac_map.get(int(draws[1]["special_number"]), "")   # 上上期
+        _z_shang_shang_shang = zodiac_map.get(int(draws[2]["special_number"]), "")  # 上上上期
+        _z_shang = zodiac_map.get(int(latest), "")                              # 上期（最新一期）
+        # 回头肖 A-B-A：上期 = 上上上期（同生肖 A），中间上上期是别的生肖 B
+        if (
+            _z_shang
+            and _z_shang_shang_shang
+            and _z_shang == _z_shang_shang_shang
+            and _z_shang_shang
+            and _z_shang_shang != _z_shang
+        ):
+            return_zodiac = _z_shang
+            return_mid_zodiac = _z_shang_shang
+    if return_zodiac:
+        # 回头肖优先级高于一切：主攻必须抓 A
+        primary_zodiac_required = return_zodiac
+        streak_stats["回头肖判定"] = (
+            f"是（近3期生肖 A-B-A：{return_zodiac} → {return_mid_zodiac} → {return_zodiac}"
+            f"，锁定回头「{return_zodiac}」）"
+        )
+    else:
+        _seq3 = " → ".join(
+            zodiac_map.get(int(draws[i]["special_number"]), "?")
+            for i in (2, 1, 0)
+            if i < len(draws)
+        )
+        streak_stats["回头肖判定"] = f"否（近3期生肖：{_seq3}，无 A-B-A 形态）"
+
+    # --- ABA 规律熔断（防庄家杀规律）：近6期出现 ≥2 次 A-B-A → 杀规律期 ---
+    aba_zodiacs: set[str] = set()
+    _aba_hits: list[tuple[str, str]] = []
+    _z6_seq = [zodiac_map.get(int(d["special_number"]), "") for d in draws[:6]]  # 最新在前
+    for _i in range(len(_z6_seq) - 2):
+        _a, _b, _c = _z6_seq[_i], _z6_seq[_i + 1], _z6_seq[_i + 2]
+        if _a and _b and _c and _a == _c and _b != _a:
+            _aba_hits.append((_a, _b))
+            aba_zodiacs.update({_a, _b})
+    aba_fuse = len(_aba_hits) >= 2
+    if aba_fuse:
+        # 杀规律期：回头肖套路作废，A-B-A 涉及生肖一律不许做主攻
+        return_zodiac = None
+        primary_zodiac_required = None
+        streak_stats["ABA规律熔断"] = (
+            f"是（近6期 A-B-A 出现 {len(_aba_hits)} 次 → 杀规律期，"
+            f"{sorted(aba_zodiacs)} 禁做1档主攻，转向 >80 极寒 / 深水盲区冷号）"
+        )
+        streak_stats["主攻阵营要求"] = (
+            "杀规律期：极品极寒（>80天）或深水盲区冷号（无则退 >60 天），"
+            f"{sorted(aba_zodiacs)} 禁做主攻"
+        )
+    else:
+        streak_stats["ABA规律熔断"] = f"否（近6期 A-B-A 出现 {len(_aba_hits)} 次）"
+
+    # 极寒破冰：上期开的是极寒号 → 本期优先回补该生肖的浅温号（10-20 天）
+    if pb_hit and not return_zodiac and not aba_fuse and last_zodiac_name:
+        primary_zodiac_required = last_zodiac_name
+        streak_stats["极寒破冰回补"] = (
+            f"是（上期「{last_zodiac_name}」开的是极寒号 → 主攻优先回补该生肖 10-20 天浅温号）"
+        )
+    else:
+        streak_stats["极寒破冰回补"] = "否"
+
     if lianzhuang:
         streak_stats["主攻阵营要求"] = (
             f"最新6肖，且必须是上期生肖「{last_zodiac_name}」、遗漏1-7天的极热号（顺热连庄特权）"
@@ -655,6 +734,10 @@ async def post_recommend(
     else:
         streak_stats["主攻阵营要求"] = (
             "非最新6肖" if camp_direction == "cold" else "最新6肖"
+        )
+    if return_zodiac:
+        streak_stats["主攻阵营要求"] = (
+            f"回头肖「{return_zodiac}」（最高优先级：跨阵营，1 档不受大盘方向限制）"
         )
     streak_stats["唯一解排序基准"] = (
         "距5天最近优先（连庄特权）" if lianzhuang else "距25天最近优先"
@@ -677,9 +760,10 @@ async def post_recommend(
             break
         warm_miss_streak += 1
     cold_defense_hit = warm_miss_streak >= 2  # 连续两期未出温号
+    # 3 档兜底：不论是否触发极寒防守，都取最冷极寒号（>80 天）兜底
     cold_defense_num = (
         max(extreme_cold_numbers, key=lambda n: missing_days.get(n, 0))
-        if (cold_defense_hit and extreme_cold_numbers)
+        if extreme_cold_numbers
         else None
     )
 
@@ -727,16 +811,17 @@ async def post_recommend(
     hot_first = False
     # 防回马枪彻底废除：不再强制塞上期生肖
     horse_guard = False
-    # 上期生肖默认全档禁买；仅上期开出时遗漏 >80 天（极品极寒）才允许 1 个 10-15 天暗箭
-    ban_last_zodiac = True
+    # 新 Prompt 不再禁买上期生肖（极寒破冰还要回补上期生肖的浅温号）
+    ban_last_zodiac = False
     latest_gap = recent_gap_days[0] if recent_gap_days else None
-    allow_last_zodiac_weak = latest_gap is not None and latest_gap > COLD_THRESHOLD_DAYS
+    allow_last_zodiac_weak = False
 
-    streak_stats["连续未出温号期数"] = warm_miss_streak
-    streak_stats["极寒防守是否触发"] = "是" if cold_defense_hit else "否"
+    # 新 Prompt：3 档保留「1 个最冷极寒号兜底」；2 档不要再硬塞极热防守
+    streak_stats["极寒防守是否触发"] = "是（3档极寒兜底）" if cold_defense_num is not None else "否（本期无极寒号）"
     streak_stats["最冷极寒号"] = cold_defense_num
-    streak_stats["极热防守是否触发"] = "是" if hot_defense_num is not None else "否"
-    streak_stats["极热防守号"] = hot_defense_num
+    streak_stats["极热防守是否触发"] = "否（新规则：2/3档只留 10-15 / 36-50 / 40-60）"
+    streak_stats["极热防守号"] = None
+    hot_defense_num = None
     streak_stats["放弃中庸是否触发"] = "是" if polar_mode else "否"
     streak_stats["温号熔断是否触发"] = "是" if warm_fuse else "否"
     streak_stats["允许极寒进主攻"] = "是" if allow_extreme_primary else "否"
@@ -778,6 +863,9 @@ async def post_recommend(
             allow_last_zodiac_weak=allow_last_zodiac_weak,
             target_period=ai_target_period,
             latest_gap=recent_gap_days[0] if recent_gap_days else None,
+            return_zodiac=return_zodiac,
+            aba_zodiacs=sorted(aba_zodiacs) if aba_fuse else None,
+            pattern_mode=payload.pattern_mode,
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -789,6 +877,7 @@ async def post_recommend(
     market_judgment = ai_result.get("market_judgment", "")
     ai_attempts = int(ai_result.get("attempts", 1))
     ai_violations = list(ai_result.get("violations", []))
+    pattern_mode_out = str(ai_result.get("pattern_mode") or "6码模式")
 
     # --- 补齐前端需要的元信息 ---
     small_max = int(settings["small_max"])
@@ -890,7 +979,7 @@ async def post_recommend(
             return "浅温号"
         if 20 <= days <= 35:
             return "温号雷区"
-        if 36 <= days <= 60:
+        if 36 <= days <= 50:
             return "深水号"
         if days > COLD_THRESHOLD_DAYS:
             return "极寒号"
@@ -902,20 +991,28 @@ async def post_recommend(
             return 0
         if 10 <= days <= 15:
             return 1
-        if 40 <= days <= 60:
+        if 36 <= days <= 50:
             return 2
-        if 36 <= days < 40:
-            return 3
         if days > COLD_THRESHOLD_DAYS:
-            return 4
+            return 3
         if 20 <= days <= 35:
-            return 6
-        return 5
+            return 5
+        return 4
 
     primary_tier = _tier_label(missing_days.get(primary_num, 0))
 
     # logic_brief：阵营优先 + 定盘法则补充
-    if cb == "是":
+    if aba_fuse:
+        logic_brief = (
+            f"杀规律期（近6期 A-B-A 出现 {len(_aba_hits)} 次，{sorted(aba_zodiacs)} 禁做主攻）"
+            f"·资金转向极品极寒 {primary_num}（{primary_tier}）"
+        )
+    elif return_zodiac:
+        logic_brief = (
+            f"{camp_label}·回头肖 A-B-A（{return_zodiac}→{return_mid_zodiac}→{return_zodiac}）"
+            f"，1档跨阵营强抓{return_zodiac}·{primary_num}（{primary_tier}）"
+        )
+    elif cb == "是":
         logic_brief = f"{camp_label}·极寒连三变盘，主攻切回{primary_tier}{primary_num}（{primary_z}）"
     elif pb == "是":
         _pb_same = bool(last_zodiac_name and primary_z == last_zodiac_name)
@@ -950,7 +1047,17 @@ async def post_recommend(
     _lianzhuang_ok = bool(
         lianzhuang and last_zodiac_name and primary_z_str == last_zodiac_name
     )
-    if polar_mode:
+    if aba_fuse:
+        _p_reason = (
+            f"杀规律期·近6期 A-B-A 反复出现 {len(_aba_hits)} 次，"
+            f"{sorted(aba_zodiacs)} 全部禁做主攻 → 资金转向极品极寒（{_pg}），防庄家杀规律"
+        )
+    elif return_zodiac:
+        _p_reason = (
+            f"回头肖 A-B-A·近3期「{return_zodiac}→{return_mid_zodiac}→{return_zodiac}」"
+            f"→ 1档跨阵营强抓回头「{return_zodiac}」（{_pg}），最高优先级成立"
+        )
+    elif polar_mode:
         _p_reason = (
             f"放弃中庸·近3期全走极端，主攻抓极热/极寒两极号（{_pg}），"
             f"不按距25天中庸排序，主攻成立"
@@ -1034,8 +1141,7 @@ async def post_recommend(
 
         if _n == cold_defense_num:
             _p["reason"] = (
-                f"极寒防守·连续{warm_miss_streak}期未出温号，"
-                f"塞最冷极寒号（遗漏{_days}天）防庄家极寒作妖"
+                f"极寒兜底·3档塞最冷极寒号（遗漏{_days}天），防庄家冷门作妖"
             )
         elif _n == hot_defense_num:
             _p["reason"] = (
@@ -1059,6 +1165,8 @@ async def post_recommend(
                 )
             else:
                 _p["reason"] = f"{_side}（遗漏{_days}天·{_tier_txt}），该生肖连爆可中双份"
+        elif _role == "primary":
+            _p["reason"] = f"{_z6_txt}{_tier_txt}·遗漏{_days}天，1档主攻并线（{pattern_mode_out}）"
         elif _role == "secondary":
             _p["reason"] = f"{_z6_txt}{_tier_txt}·遗漏{_days}天，三线并行下为主攻打掩护"
         else:
@@ -1112,6 +1220,14 @@ async def post_recommend(
 
     total_amount = sum(p["amount"] for p in picks_out)
 
+    # 回测阵型：把 6/8/12/16 码模式与各档实际注数写回结果
+    _tier_parts: list[str] = []
+    for _role, _label in (("primary", "1档"), ("secondary", "2档"), ("defense", "3档")):
+        _group = [p for p in picks_out if p.get("role") == _role]
+        if _group:
+            _tier_parts.append(f"{_label} {_group[0]['amount']}元×{len(_group)}")
+    _tier_text = " + ".join(_tier_parts)
+
     # --- 本地引擎算点阵 / 走势分布等纯统计展示字段 ---
     # AI 负责选号；本地引擎的 lattice / trend_distributions / wave_breakdown
     # 是纯统计（predict_wave_band / build_number_lattice 等不涉及选号），
@@ -1143,11 +1259,12 @@ async def post_recommend(
             local_history_dates.append(
                 dd if isinstance(dd, date_cls) else date_cls.fromisoformat(str(dd))
             )
+        local_settings = {**settings, "pick_count": len(picks_out)}
         local_outcome = local_recommend(
             latest=int(latest),
             previous=int(previous) if previous is not None else None,
             history_numbers=local_history,
-            settings=settings,
+            settings=local_settings,
             mode=local_mode,
             period=str(draws[0].get("period") or ""),
             history_dates=local_history_dates,
@@ -1179,6 +1296,9 @@ async def post_recommend(
         "extreme_cold": extreme_cold,
         "mode": str(settings.get("mode", "ladder")),
         "mode_label": MODE_LABELS.get(str(settings.get("mode", "ladder")), "档位"),
+        "pattern_mode": pattern_mode_out,
+        "pattern_label": pattern_mode_out.replace("模式", ""),
+        "formation": ai_result.get("formation") or build_pattern_payload(pattern_mode_out, picks_out),
         "picks": picks_out,
         "copy_text": copy_text,
         "staked_total": total_amount,
@@ -1202,7 +1322,7 @@ async def post_recommend(
         "notes": [
             "本期推荐由 DeepSeek AI 生成，不构成任何中奖保证。"
             "每个号码等概率，单期命中概率 = 选号数 / 49。",
-            f"资金阵型：1档 20元×1 + 2档 10元×2 + 3档 5元×3，共 6 注 {total_amount} 元。",
+            f"资金阵型（{pattern_mode_out}）：{_tier_text}，共 {len(picks_out)} 注 {total_amount} 元。",
         ],
     }
 
@@ -1220,6 +1340,7 @@ async def post_recommend(
             picks=picks_out,
             odds=float(settings.get("odds", 47)),
             mode=str(settings.get("mode", "ladder")),
+            pattern_mode=pattern_mode_out,
         )
         already = next(
             (d for d in draws if int(d["period"]) == int(target_period)), None
@@ -1234,6 +1355,8 @@ async def post_recommend(
         result["adopted_round"] = {
             "id": saved.get("id"),
             "period": saved.get("period"),
+            "pattern_mode": saved.get("pattern_mode"),
+            "pattern_label": str(saved.get("pattern_mode") or "6码模式").replace("模式", ""),
             "status": saved.get("status"),
             "stake_mode": saved.get("stake_mode"),
             "cost": saved.get("cost"),
@@ -1244,6 +1367,51 @@ async def post_recommend(
         }
 
     return result
+
+
+async def generate_all_pattern_recommendations(
+    actor: dict | None,
+    *,
+    base_period: int,
+) -> None:
+    """快捷录入后逐个生成下一期全部阵型；单阵型失败不阻断其他阵型。"""
+    store = await get_store()
+    user_id = actor_user_id(actor)
+    for pattern_mode in PATTERN_MODES:
+        latest = await store.get_latest_draw()
+        if latest is None or int(latest["period"]) != int(base_period):
+            logger.info(
+                "auto_recommend_stopped user_id=%s base_period=%s latest_period=%s",
+                user_id,
+                base_period,
+                latest.get("period") if latest else None,
+            )
+            return
+        try:
+            result = await post_recommend(
+                RecommendRequest(pattern_mode=pattern_mode), actor=actor
+            )
+        except Exception as exc:
+            reason = exc.detail if isinstance(exc, HTTPException) else str(exc)
+            logger.warning(
+                "auto_recommend_pattern_failed user_id=%s base_period=%s "
+                "pattern=%s reason=%s",
+                user_id,
+                base_period,
+                pattern_mode,
+                reason,
+            )
+            continue
+        adopted = result.get("adopted_round") or {}
+        logger.info(
+            "auto_recommend_pattern_succeeded user_id=%s base_period=%s "
+            "pattern=%s target_period=%s round_id=%s",
+            user_id,
+            base_period,
+            pattern_mode,
+            adopted.get("period"),
+            adopted.get("id"),
+        )
 
 
 @router.get("/export")

@@ -41,6 +41,24 @@ STAKE_MODE_LABELS = {
     STAKE_MODE_SKIPPED: "未买",
 }
 
+PATTERN_MODES = ("6码模式", "8码模式", "12码模式", "16码模式")
+DEFAULT_PATTERN_MODE = PATTERN_MODES[0]
+PATTERN_LABELS = {mode: mode.replace("模式", "") for mode in PATTERN_MODES}
+
+
+def normalize_pattern_mode(value: Any = None) -> str:
+    """把 6/8/12/16、「6码」「8码模式」等写法统一成「N码模式」。"""
+    text = str(value or "").strip()
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if digits in ("6", "8", "12", "16"):
+        return f"{digits}码模式"
+    return DEFAULT_PATTERN_MODE
+
+
+def pattern_storage_code(value: Any = None) -> str:
+    """数据库存英文/数字枚举；中文阵型名只在服务与展示层使用。"""
+    return normalize_pattern_mode(value).replace("码模式", "")
+
 
 def normalize_stake_mode(value: Any) -> str:
     """落库 / 出站统一为英文枚举；非法值回落 SIMULATED。"""
@@ -129,6 +147,7 @@ def build_pending_round(
     odds: float,
     mode: str,
     stake_mode: str = STAKE_MODE_SIMULATED,
+    pattern_mode: str = DEFAULT_PATTERN_MODE,
 ) -> dict[str, Any]:
     """构造待开奖的一期快照（尚未对奖；默认模拟买入）。"""
     snap = snapshot_picks(picks)
@@ -148,6 +167,7 @@ def build_pending_round(
         "picks": snap,
         "status": STATUS_PENDING,
         "stake_mode": normalize_stake_mode(stake_mode),
+        "pattern_mode": normalize_pattern_mode(pattern_mode),
         "settled_at": None,
     }
 
@@ -204,6 +224,7 @@ def summarize_rounds(
         series.append(
             {
                 "period": int(row["period"]),
+                "pattern_mode": normalize_pattern_mode(row.get("pattern_mode")),
                 "profit": profit,
                 "cumulative_profit": cumulative,
                 "hit": bool(row.get("hit")),
@@ -220,9 +241,12 @@ def summarize_rounds(
     def _public(row: dict[str, Any]) -> dict[str, Any]:
         status = row.get("status") or STATUS_PENDING
         stake_mode = normalize_stake_mode(row.get("stake_mode"))
+        pattern_mode = normalize_pattern_mode(row.get("pattern_mode"))
         return {
             "id": row.get("id"),
             "period": int(row["period"]),
+            "pattern_mode": pattern_mode,
+            "pattern_label": PATTERN_LABELS[pattern_mode],
             "base_period": row.get("base_period"),
             "draw_date": row.get("draw_date"),
             "special_number": row.get("special_number"),
@@ -280,3 +304,27 @@ def summarize_rounds(
         "recent": [_public(r) for r in recent_source],
         "notes": notes,
     }
+
+
+def summarize_pattern_rounds(rounds: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """固定返回四种阵型的收益汇总；没有快照的阵型保留全零行。"""
+    comparisons: list[dict[str, Any]] = []
+    for pattern_mode in PATTERN_MODES:
+        matched = [
+            row
+            for row in rounds
+            if normalize_pattern_mode(row.get("pattern_mode")) == pattern_mode
+        ]
+        summary = summarize_rounds(
+            matched,
+            current_odds=0,
+            recent_limit=1,
+        )["summary"]
+        comparisons.append(
+            {
+                "pattern_mode": pattern_mode,
+                "pattern_label": PATTERN_LABELS[pattern_mode],
+                **summary,
+            }
+        )
+    return comparisons

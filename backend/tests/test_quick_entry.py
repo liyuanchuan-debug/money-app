@@ -246,6 +246,120 @@ def test_quick_endpoint_autofills_and_decorates(client, monkeypatch):
     assert len(client.get("/api/draws").json()) == 2
 
 
+def test_quick_endpoint_queues_all_pattern_generation(client, monkeypatch):
+    from routers import draws as draws_router
+
+    calls: list[tuple[object, int]] = []
+
+    async def fake_generate(actor, *, base_period):
+        calls.append((actor, base_period))
+
+    monkeypatch.setattr(
+        draws_router, "generate_all_pattern_recommendations", fake_generate
+    )
+    response = client.post(
+        "/api/draws/quick",
+        json={"special_number": 7, "period": 100, "draw_date": "2026-09-26"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["auto_recommend"] == {
+        "status": "queued",
+        "base_period": 100,
+        "target_period": 101,
+        "patterns": [6, 8, 12, 16],
+    }
+    assert [base_period for _, base_period in calls] == [100]
+
+
+def test_auto_all_patterns_continues_after_single_failure(monkeypatch):
+    from routers import lottery as lottery_router
+
+    store = MemoryStore()
+    asyncio.run(
+        store.add_draw(special_number=7, period=100, draw_date=FIXED_TODAY)
+    )
+    calls: list[str] = []
+
+    async def fake_get_store():
+        return store
+
+    async def fake_recommend(payload, actor):
+        calls.append(payload.pattern_mode)
+        if payload.pattern_mode == "8码模式":
+            raise RuntimeError("模拟生成失败")
+        return {"adopted_round": {"period": 101, "id": len(calls)}}
+
+    monkeypatch.setattr(lottery_router, "get_store", fake_get_store)
+    monkeypatch.setattr(lottery_router, "post_recommend", fake_recommend)
+    asyncio.run(
+        lottery_router.generate_all_pattern_recommendations(None, base_period=100)
+    )
+
+    assert calls == ["6码模式", "8码模式", "12码模式", "16码模式"]
+
+
+def test_auto_all_patterns_stops_when_newer_draw_arrives(monkeypatch):
+    from routers import lottery as lottery_router
+
+    store = MemoryStore()
+    asyncio.run(
+        store.add_draw(special_number=7, period=100, draw_date=FIXED_TODAY)
+    )
+    calls: list[str] = []
+
+    async def fake_get_store():
+        return store
+
+    async def fake_recommend(payload, actor):
+        calls.append(payload.pattern_mode)
+        await store.add_draw(
+            special_number=9,
+            period=101,
+            draw_date=FIXED_TODAY + timedelta(days=1),
+        )
+        return {"adopted_round": {"period": 101, "id": 1}}
+
+    monkeypatch.setattr(lottery_router, "get_store", fake_get_store)
+    monkeypatch.setattr(lottery_router, "post_recommend", fake_recommend)
+    asyncio.run(
+        lottery_router.generate_all_pattern_recommendations(None, base_period=100)
+    )
+
+    assert calls == ["6码模式"]
+
+
+def test_import_and_correct_do_not_schedule_auto_patterns(client, monkeypatch):
+    from routers import draws as draws_router
+
+    calls: list[int] = []
+
+    async def fake_generate(actor, *, base_period):
+        calls.append(base_period)
+
+    monkeypatch.setattr(
+        draws_router, "generate_all_pattern_recommendations", fake_generate
+    )
+    quick = client.post(
+        "/api/draws/quick",
+        json={"special_number": 7, "period": 100, "draw_date": "2026-09-26"},
+    )
+    draw_id = quick.json()["id"]
+    calls.clear()
+
+    imported = client.post(
+        "/api/draws/import",
+        json={"text": "101期 2026-09-27：+08马"},
+    )
+    corrected = client.post(
+        f"/api/draws/{draw_id}/correct", json={"special_number": 9}
+    )
+
+    assert imported.status_code == 200
+    assert corrected.status_code == 200
+    assert calls == []
+
+
 def test_quick_endpoint_returns_zodiac_for_explicit_date(client):
     body = client.post(
         "/api/draws/quick",

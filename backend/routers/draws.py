@@ -19,11 +19,12 @@ from __future__ import annotations
 import logging
 from datetime import date, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from dependencies import actor_user_id, require_actor, require_admin
 from repository import DRAW_ACTION_CORRECT, get_store
+from routers.lottery import generate_all_pattern_recommendations
 from services.lottery import lattice_band_hit_stats
 from services.mark_six import (
     APP_TIMEZONE_NAME,
@@ -106,10 +107,20 @@ class LatticeBandHitStatsOut(BaseModel):
     latest: LatticeBandLatestOut | None = None
 
 
+class AutoRecommendOut(BaseModel):
+    """四阵型后台生成排队回执；queued 不代表已经生成成功。"""
+
+    status: str
+    base_period: int
+    target_period: int
+    patterns: list[int]
+
+
 class DrawQuickOut(DrawOut):
     """快捷录入回执：开奖对象 + 本期是否落在录入前预测带内 + 累计命中率。"""
 
     lattice_band: LatticeBandHitStatsOut | None = None
+    auto_recommend: AutoRecommendOut
 
 
 class DrawCorrectOut(BaseModel):
@@ -267,7 +278,11 @@ async def get_next_period(_actor=Depends(require_actor)):
 
 
 @router.post("/draws/quick", response_model=DrawQuickOut)
-async def quick_add_draw(payload: DrawQuickIn, admin=Depends(require_admin)):
+async def quick_add_draw(
+    payload: DrawQuickIn,
+    background_tasks: BackgroundTasks,
+    admin=Depends(require_admin),
+):
     """快捷录入一期特码，直接写进唯一事实来源 ``draws``。
 
     - 期号 / 日期留空则自动补（期号 = max(period)+1；日期 = 今天起第一个空闲日）；
@@ -293,7 +308,23 @@ async def quick_add_draw(payload: DrawQuickIn, admin=Depends(require_admin)):
         user_id=actor_user_id(admin),
         focus_period=int(decorated["period"]),
     )
-    return {**decorated, "lattice_band": lattice_band}
+    base_period = int(decorated["period"])
+    target_period = await store.suggest_next_period()
+    background_tasks.add_task(
+        generate_all_pattern_recommendations,
+        admin,
+        base_period=base_period,
+    )
+    return {
+        **decorated,
+        "lattice_band": lattice_band,
+        "auto_recommend": {
+            "status": "queued",
+            "base_period": base_period,
+            "target_period": target_period,
+            "patterns": [6, 8, 12, 16],
+        },
+    }
 
 
 @router.post("/draws/{draw_id}/correct", response_model=DrawCorrectOut)

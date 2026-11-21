@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 
+from fastapi.testclient import TestClient
+
 from services.lottery import DEFAULT_ODDS, DEFAULT_SETTINGS, clamp_settings
 from services.pnl import (
     STATUS_PENDING,
@@ -163,3 +165,102 @@ def test_stake_mode_defaults_simulated():
         mode="single",
     )
     assert pending["stake_mode"] == STAKE_MODE_SIMULATED
+    assert pending["pattern_mode"] == "6码模式"
+
+
+def test_memory_store_keeps_patterns_independent_and_settles_all():
+    async def scenario() -> tuple[int, list[dict]]:
+        reset_store()
+        store = MemoryStore()
+        for index, pattern in enumerate(("6码模式", "8码模式", "12码模式", "16码模式"), 1):
+            await store.upsert_recommend_round(
+                build_pending_round(
+                    user_id=1,
+                    period=101,
+                    base_period=100,
+                    picks=[{"number": index, "amount": 10}],
+                    odds=47,
+                    mode="ladder",
+                    pattern_mode=pattern,
+                )
+            )
+
+        # 同阵型重新推荐只覆盖自己，不影响同期另外三种阵型。
+        await store.upsert_recommend_round(
+            build_pending_round(
+                user_id=1,
+                period=101,
+                base_period=100,
+                picks=[{"number": 7, "amount": 20}],
+                odds=47,
+                mode="ladder",
+                pattern_mode="6",
+            )
+        )
+        assert len(await store.list_recommend_rounds(1)) == 4
+        settled = await store.settle_recommend_rounds_for_draw(101, 7)
+        return settled, await store.list_recommend_rounds(1)
+
+    settled, rows = asyncio.run(scenario())
+    assert settled == 4
+    assert len(rows) == 4
+    by_pattern = {row["pattern_mode"]: row for row in rows}
+    assert by_pattern["6码模式"]["hit"] is True
+    assert by_pattern["6码模式"]["payout"] == 20 * 47
+    assert by_pattern["8码模式"]["hit"] is False
+    assert by_pattern["12码模式"]["profit"] == -10
+    assert by_pattern["16码模式"]["status"] == STATUS_SETTLED
+
+
+def test_pnl_api_filters_pattern_and_compares_all_four(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "")
+    monkeypatch.setenv("AUTH_ENFORCED", "false")
+    reset_store()
+    from main import app
+
+    with TestClient(app) as client:
+        async def seed() -> None:
+            from repository import get_store
+
+            store = await get_store()
+            for pattern, number in (("6码模式", 7), ("8码模式", 8), ("12码模式", 12)):
+                row = build_pending_round(
+                    user_id=0,
+                    period=501,
+                    base_period=500,
+                    picks=[{"number": number, "amount": 10}],
+                    odds=47,
+                    mode="ladder",
+                    pattern_mode=pattern,
+                )
+                if pattern != "12码模式":
+                    row = apply_settlement(row, special_number=7)
+                await store.upsert_recommend_round(row)
+
+        asyncio.run(seed())
+        response = client.get("/api/stats/pnl", params={"pattern": 8, "recent": 20})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["pattern_mode"] == "8码模式"
+        assert body["summary"]["settled_rounds"] == 1
+        assert body["summary"]["hit_rounds"] == 0
+        assert body["summary"]["total_cost"] == 10
+        assert len(body["recent"]) == 1
+        assert body["recent"][0]["pattern_label"] == "8码"
+
+        comparisons = {row["pattern_label"]: row for row in body["patterns"]}
+        assert list(comparisons) == ["6码", "8码", "12码", "16码"]
+        assert comparisons["6码"]["hit_rounds"] == 1
+        assert comparisons["6码"]["total_payout"] == 470
+        assert comparisons["8码"]["miss_rounds"] == 1
+        assert comparisons["12码"]["pending_rounds"] == 1
+        assert comparisons["16码"]["settled_rounds"] == 0
+        assert comparisons["16码"]["hit_rate"] is None
+
+        all_body = client.get("/api/stats/pnl").json()
+        assert all_body["summary"]["settled_rounds"] == 2
+        assert all_body["summary"]["pending_rounds"] == 1
+        assert len(all_body["recent"]) == 3
+        assert client.get("/api/stats/pnl", params={"pattern": 7}).status_code == 422
+
+    reset_store()

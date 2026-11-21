@@ -50,6 +50,14 @@ const BET_COUNT_MAX = 10
 
 /** 临时预览用的筹码模式：初值仍来自设置页保存的默认值 */
 const mode = ref<ChipMode>('ladder')
+/** 回测阵型：决定 1/2/3 档注数与单注金额（6码 1-2-3 / 8码 2-3-3 / 12码 3-4-5 / 16码 4-6-6） */
+const patternMode = ref<'6' | '8' | '12' | '16'>('6')
+const patternModeOptions = [
+  { value: '6', label: '6码', hint: '1-2-3 · 20/10/5' },
+  { value: '8', label: '8码', hint: '2-3-3 · 10/5/5' },
+  { value: '12', label: '12码', hint: '3-4-5 · 10/5/5' },
+  { value: '16', label: '16码', hint: '4-6-6 · 10/5/5' },
+] as const
 /** 临时预览：注数（档位 / 逆向 2-3-4 默认 9，可改；其它模式同样跟本页控件） */
 const betCount = ref(9)
 /** 档位尖刀：10 / 15 / 20，只影响第一注主攻（默认 10） */
@@ -134,6 +142,23 @@ const { data: heatZodiacTable } = await useAsyncData(
       : Promise.resolve(null),
   { watch: [zodiacTableDate] },
 )
+
+/** 各期已生成的财富密码（点阵回放要高亮的 6 个号） */
+const { data: pnlSnapshot } = await useAsyncData('recommend-pnl-picks', () =>
+  api.pnl(100).catch(() => null),
+)
+const picksByPeriod = computed(() => {
+  const map = new Map<number, number[]>()
+  for (const row of pnlSnapshot.value?.recent ?? []) {
+    const period = Number(row.period)
+    if (!Number.isFinite(period)) continue
+    const nums = (row.picks ?? [])
+      .map((pick) => Number(pick.number))
+      .filter((n) => Number.isFinite(n) && n >= 1 && n <= 49)
+    if (nums.length) map.set(period, nums)
+  }
+  return map
+})
 
 function parseDrawDayUtc(iso: string): number | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso).trim())
@@ -277,6 +302,7 @@ function recommendPayload() {
     trend_bias: 'neutral' as const,
     trend_window: trendWindow.value,
     stake_top: mode.value === 'ladder' ? stakeTop.value : undefined,
+    pattern_mode: patternMode.value,
   }
 }
 
@@ -286,7 +312,7 @@ const {
   error,
 } = await useAsyncData<RecommendResult>(
   () =>
-    `recommend:${mode.value}:${betCount.value}:${trendWindow.value}:${stakeTop.value}:${pickRerollCount.value}:${rerollCount.value}`,
+    `recommend:${mode.value}:${patternMode.value}:${betCount.value}:${trendWindow.value}:${stakeTop.value}:${pickRerollCount.value}:${rerollCount.value}`,
   () => api.recommend(recommendPayload()),
   {
     // 禁止用 SSR/静态 payload 顶掉换批结果（固定 key 时 refresh 会一直吐首屏那批号）
@@ -526,7 +552,7 @@ const selectionTicketPicks = computed(() => {
   const picks: Array<{ number: number; amount: number }> = []
   for (let i = 0; i < core.length; i += 1) {
     const amount = coreAmounts[i] ?? 0
-    if (amount > 0) picks.push({ number: core[i], amount })
+    picks.push({ number: core[i], amount: amount > 0 ? amount : STAKE_DEFENSE })
   }
   for (const number of reds) {
     picks.push({ number, amount: STAKE_DEFENSE })
@@ -539,6 +565,28 @@ const displayCopyText = computed(() => buildSelectionCopyText(selectionTicketPic
 
 const selectionTicketTotal = computed(() =>
   selectionTicketPicks.value.reduce((sum, pick) => sum + pick.amount, 0),
+)
+
+/** 默认勾选完整财富密码时保留阵型原始金额；自定义勾选后使用前端重算结果。 */
+const generatedSelectionActive = computed(() => {
+  const generated = latticePickSet.value
+  const selected = latticeSelected.value
+  return generated.size === selected.length && selected.every(n => generated.has(n))
+})
+const currentCopyText = computed(() =>
+  generatedSelectionActive.value
+    ? result.value?.copy_text || displayCopyText.value
+    : displayCopyText.value,
+)
+const displayTicketTotal = computed(() =>
+  generatedSelectionActive.value
+    ? result.value?.staked_total ?? result.value?.total_amount ?? 0
+    : selectionTicketTotal.value,
+)
+const displayTicketCount = computed(() =>
+  generatedSelectionActive.value
+    ? result.value?.picks.length ?? 0
+    : selectionTicketPicks.value.length,
 )
 
 /** 各注金额（随机分配下通常不等，如实展示，不做任何美化） */
@@ -845,6 +893,31 @@ const latestSixZodiacs = computed(() => {
   return out
 })
 
+/** 十二生肖固定顺序（只用下标换算，与具体年份无关） */
+const ZODIAC_ORDER = ['鼠', '牛', '虎', '兔', '龙', '蛇', '马', '羊', '猴', '鸡', '狗', '猪']
+
+/**
+ * 回放锚点所在农历年的「号码 → 生肖」映射。
+ *
+ * 生肖随农历年轮转，直接用「最新一年」的表去标注历史期，跨过春节后 49 个号的生肖会整列错位。
+ * 这里用锚点自身「特码 + 生肖」反推当年的偏移常量 c：zodiac(n) = ZODIAC_ORDER[(c - (n-1)%12) mod 12]，
+ * 再铺满 1-49，保证回放到任何一年都对得上当期开奖记录里的生肖。
+ */
+const replayZodiacLabelByNumber = computed(() => {
+  const draws = normalizeDraws(rawDraws.value)
+  const offset = Math.max(0, Math.min(latticeHistoryOffset.value, draws.length - 1))
+  const anchor = draws[offset]
+  const label = anchor ? zodiacText(anchor) : ''
+  const base = ZODIAC_ORDER.indexOf(label)
+  if (!anchor || base < 0) return heatZodiacLabelByNumber.value
+  const c = (base + (anchor.special_number - 1) % 12) % 12
+  const map = new Map<number, string>()
+  for (let n = 1; n <= 49; n += 1) {
+    map.set(n, ZODIAC_ORDER[((c - (n - 1) % 12) % 12 + 12) % 12]!)
+  }
+  return map
+})
+
 const latticeReplayWindow = computed(() => {
   const newestFirst = normalizeDraws(rawDraws.value)
   const CHART_HISTORY_CAP = 500
@@ -951,6 +1024,7 @@ const waveTrendChart = computed(() => {
     zodiac?: string
     tone: 'emerald' | 'bloom' | 'nebula' | 'slate'
     selected: boolean
+    noLink?: boolean
     pinLabel?: boolean
   }
   type Annotation = {
@@ -1069,19 +1143,23 @@ const waveTrendChart = computed(() => {
       `第${replay.anchorPeriod}期后的预测带`,
       actualInBand ? 'emerald' : 'amber',
     )
+    // 回放高亮 = 该期实际生成的财富密码 6 个号（不再按带宽铺满整列）
+    const pickSet = new Set(picksByPeriod.value.get(replay.targetPeriod) ?? [])
     candidateColumn = Array.from({ length: 49 }, (_, index) => {
       const num = index + 1
-      const inBand = numberInPaintedBand(num, replay.anchor, low, high)
+      const isPick = pickSet.has(num)
       const isActual = num === replay.actual
       let tone: ColumnCandidate['tone'] = 'slate'
       if (isActual) tone = actualInBand ? 'emerald' : 'bloom'
-      else if (inBand) tone = 'amber'
+      else if (isPick) tone = 'amber'
       return {
         value: num,
         label: pad(num),
-        zodiac: heatZodiacLabelByNumber.value.get(num) || undefined,
+        zodiac: replayZodiacLabelByNumber.value.get(num) || undefined,
         tone,
-        selected: inBand || isActual,
+        // 财富密码的号高亮但不连线；只有实开号连回锚点
+        selected: isPick || isActual,
+        noLink: isPick && !isActual,
         // 实开号强制出标签并置顶，避免 01/02/03 等边缘号被邻点盖住
         pinLabel: isActual,
       }
@@ -1150,6 +1228,7 @@ const waveTrendChart = computed(() => {
           hit: displayHit === true,
           low: replay.band.low,
           high: replay.band.high,
+          picks: picksByPeriod.value.get(replay.targetPeriod) ?? [],
         }
       : null,
   }
@@ -1172,7 +1251,7 @@ watch(mode, (next) => {
   }
 })
 
-watch([mode, betCount, trendWindow, stakeTop], () => {
+watch([mode, patternMode, betCount, trendWindow, stakeTop], () => {
   clearCopyFeedback()
   rerollCount.value = 0
   pickRerollCount.value = 0
@@ -1187,6 +1266,27 @@ async function generate() {
   try {
     rawResult.value = await api.recommend(recommendPayload())
     generateHit.fire()
+  } finally {
+    generating.value = false
+  }
+}
+
+/** 切换阵型后立即重取推荐；失败时回退 Tab，避免选中模式与下方旧结果不一致。 */
+async function changePattern(next: '6' | '8' | '12' | '16') {
+  if (next === patternMode.value || generateBusy.value) return
+  const previous = patternMode.value
+  generating.value = true
+  patternMode.value = next
+  await nextTick()
+  clearCopyFeedback()
+  rerollCount.value = 0
+  pickRerollCount.value = 0
+  try {
+    rawResult.value = await api.recommend(recommendPayload())
+    generateHit.fire()
+  } catch (err) {
+    patternMode.value = previous
+    throw err
   } finally {
     generating.value = false
   }
@@ -1272,7 +1372,7 @@ async function writeClipboard(text: string, source: 'ticket' | 'ai') {
 }
 
 async function copy() {
-  const text = result.value?.copy_text || displayCopyText.value
+  const text = currentCopyText.value
   if (!text) return
   await writeClipboard(text, 'ticket')
 }
@@ -1598,8 +1698,35 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
           <GlassPanel padding="md" rounded="3xl" class="overflow-hidden">
             <!-- 标题行 -->
             <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h2 class="text-base font-medium text-white">财富密码</h2>
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-base font-medium text-white">财富密码</h2>
+                <div
+                  role="radiogroup"
+                  aria-label="回测阵型"
+                  class="flex items-center gap-1 rounded-xl bg-white/[0.04] p-0.5 ring-1 ring-white/10"
+                >
+                  <button
+                    v-for="option in patternModeOptions"
+                    :key="option.value"
+                    type="button"
+                    role="radio"
+                    :aria-checked="patternMode === option.value"
+                    :title="option.hint"
+                    :disabled="generateBusy"
+                    class="rounded-lg px-2 py-1 text-[11px] font-medium transition disabled:cursor-wait disabled:opacity-60"
+                    :class="patternMode === option.value
+                      ? 'bg-aqua-400/20 text-aqua-200 ring-1 ring-aqua-400/40'
+                      : 'text-slate-400 hover:text-slate-200'"
+                    @click="changePattern(option.value)"
+                  >
+                    {{ option.label }}
+                  </button>
+                </div>
+              </div>
               <div class="flex flex-wrap items-center gap-1.5">
+                <StatChip tone="neutral" size="xs">
+                  {{ result.pattern_mode || '6码模式' }}
+                </StatChip>
                 <StatChip
                   v-if="result.market_judgment"
                   :tone="marketTone(result.market_judgment)"
@@ -1609,7 +1736,7 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                   {{ result.market_judgment }}
                 </StatChip>
                 <StatChip tone="neutral" size="xs">
-                  ¥{{ result.staked_total }} · {{ result.picks.length }}注
+                  ¥{{ displayTicketTotal }} · {{ displayTicketCount }}注
                 </StatChip>
               </div>
             </div>
@@ -1658,21 +1785,32 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                     1档 · 主攻
                   </span>
                   <span class="num text-[13px] font-bold text-amber-300">¥{{ primaryPicks[0].amount }}</span>
-                  <span class="text-[10px] text-slate-500">× 1 注</span>
+                  <span class="text-[10px] text-slate-500">× {{ primaryPicks.length }} 注</span>
                 </div>
-                <div class="flex items-center gap-3">
-                  <SpecialBall :number="primaryPicks[0].number" size="lg" tone="aqua" glow />
-                  <div class="min-w-0 flex-1">
-                    <div class="mb-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
-                      <span class="font-medium text-slate-200">{{ pickZodiac(primaryPicks[0]) || '—' }}</span>
-                      <span class="text-slate-600">|</span>
-                      <span class="text-slate-400">差值 {{ primaryPicks[0].diff }}</span>
-                      <span class="text-slate-600">|</span>
-                      <span class="text-slate-400">{{ primaryPicks[0].wave_label }}</span>
+                <div class="space-y-2">
+                  <div
+                    v-for="(pick, index) in primaryPicks"
+                    :key="pick.number"
+                    class="flex items-center gap-3"
+                  >
+                    <SpecialBall
+                      :number="pick.number"
+                      :size="index === 0 ? 'lg' : 'md'"
+                      tone="aqua"
+                      :glow="index === 0"
+                    />
+                    <div class="min-w-0 flex-1">
+                      <div class="mb-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                        <span class="font-medium text-slate-200">{{ pickZodiac(pick) || '—' }}</span>
+                        <span class="text-slate-600">|</span>
+                        <span class="text-slate-400">差值 {{ pick.diff }}</span>
+                        <span class="text-slate-600">|</span>
+                        <span class="text-slate-400">{{ pick.wave_label }}</span>
+                      </div>
+                      <p v-if="pick.reason" class="text-[11px] leading-relaxed text-slate-400">
+                        {{ pick.reason }}
+                      </p>
                     </div>
-                    <p v-if="primaryPicks[0].reason" class="text-[11px] leading-relaxed text-slate-400">
-                      {{ primaryPicks[0].reason }}
-                    </p>
                   </div>
                 </div>
               </div>
@@ -1740,16 +1878,16 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
               </div>
             </div>
 
-            <!-- 投注串（合并到底部，直接用后端 copy_text） -->
+            <!-- 投注串：默认保留当前阵型金额，自定义勾选后同步号码与重算金额 -->
             <div
-              v-if="!noTicket && result.copy_text"
+              v-if="!noTicket && currentCopyText"
               class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-2"
             >
               <code
                 class="min-w-0 flex-1 truncate font-mono text-[11px] text-slate-300"
-                :title="result.copy_text"
+                :title="currentCopyText"
               >
-                {{ result.copy_text }}
+                {{ currentCopyText }}
               </code>
               <div class="flex shrink-0 items-center gap-2">
                 <GlassButton size="sm" variant="primary" @click="copy">
@@ -1858,8 +1996,14 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
               下一期（第 {{ waveTrendChart.historySummary.targetPeriod }} 期）实开
               {{ waveTrendChart.historySummary.actual }}（差 {{ waveTrendChart.historySummary.diff }}），
               {{ waveTrendChart.historySummary.hit ? '落在带内' : '落在带外' }}。
-              右侧连线高亮 = 当时带宽 {{ waveTrendChart.historySummary.low }}–{{ waveTrendChart.historySummary.high }} 内的号码；
-              「实开 {{ pad(waveTrendChart.historySummary.actual) }}」单独标出。
+              <template v-if="waveTrendChart.historySummary.picks.length">
+                右侧高亮 = 该期生成的财富密码 {{ waveTrendChart.historySummary.picks.length }} 个号（{{ waveTrendChart.historySummary.picks.join('、') }}）；
+                「实开 {{ pad(waveTrendChart.historySummary.actual) }}」单独连线标出。
+              </template>
+              <template v-else>
+                该期没有财富密码生成记录，仅标出实开号
+                「{{ pad(waveTrendChart.historySummary.actual) }}」（预测带 {{ waveTrendChart.historySummary.low }}–{{ waveTrendChart.historySummary.high }}）。
+              </template>
             </p>
             <p v-else-if="latticeReplayWindow.maxOffset <= 0" class="text-xs text-amber-200/90">
               本池至少要 3 期开奖记录，才能往前翻看历史预测带。

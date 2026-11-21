@@ -45,4 +45,16 @@ def force_memory_store(monkeypatch):
     # 产品默认开启「近期生肖硬过滤」；测试里默认关掉，避免短历史 / 冻结快照被收窄。
     # 需要覆盖该开关的用例在 settings 里显式传 True（或临时 setitem 恢复）。
     monkeypatch.setitem(DEFAULT_SETTINGS, "restrict_recent_zodiacs", False)
+
+    # 快捷录入的后台 AI 批处理默认隔离；专项测试可重新 patch 为记录型 stub。
+    from routers import draws as draws_router
+
+    async def _noop_auto_recommendations(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(
+        draws_router,
+        "generate_all_pattern_recommendations",
+        _noop_auto_recommendations,
+    )
     yield
