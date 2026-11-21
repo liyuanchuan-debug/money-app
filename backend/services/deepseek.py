@@ -39,6 +39,13 @@ def _get_api_key() -> str | None:
     return os.getenv("DEEPSEEK_API_KEY") or None
 
 
+# 多阵型四象限硬配额：极寒 / 深水 / 浅温 / 极热
+QUADRANT_QUOTAS: dict[str, tuple[int, int, int, int]] = {
+    "8码模式": (2, 2, 2, 2),
+    "12码模式": (4, 3, 3, 2),
+    "16码模式": (5, 4, 4, 3),
+}
+
 # 回测阵型：码数 → 档位数量 / 金额 / 区间规则
 PATTERN_CONFIG: dict[str, dict[str, Any]] = {
     "6码模式": {
@@ -63,122 +70,109 @@ PATTERN_CONFIG: dict[str, dict[str, Any]] = {
             "defense": {"count": 3, "amount": 5, "key": "3档_防守_5元"},
         },
         "pool_rule": (
-            "选号池在 6 码基础上增加 36-50 天中深水号。\n"
-            "允许区间：1-15 天（极热/浅温）、36-60 天（中深水/深水）、>80 天（极寒）。\n"
-            "按 2-3-3 阵型自由分配：先填 1 档 2 注、再填 2 档 3 注、最后 3 档 3 注。"
+            "8 注必须严格按四象限配额 2/2/2/2 选号：\n"
+            "极寒号（>80 天）2 个、深水号（40-60 天）2 个、"
+            "浅温号（8-15 天）2 个、极热号（1-7 天）2 个。\n"
+            "每个象限优先选非近3期 ABA 生肖，非 ABA 号码不足时才回补 ABA 生肖。"
         ),
     },
     "12码模式": {
-        "pattern": "3-4-5",
+        "pattern": "2-4-6",
         "tiers": {
-            "primary": {"count": 3, "amount": 10, "key": "1档_主攻_10元"},
+            "primary": {"count": 2, "amount": 10, "key": "1档_主攻_10元"},
             "secondary": {"count": 4, "amount": 5, "key": "2档_中坚_5元"},
-            "defense": {"count": 5, "amount": 5, "key": "3档_防守_5元"},
-        },
-        "pool_rule": (
-            "允许区间：1-19 天、36 天以上（含 >80 极寒）；20-35 天全禁。\n"
-            "优先全包当期所有极寒号（>80 天）与极热号（1-9 天）。"
-            "若总数超过 12 注，按极寒 > 极热顺序选满，不得用低优先级或普通号凑数；"
-            "未超容量时才用其余非温区号补足。"
-        ),
-    },
-    "16码模式": {
-        "pattern": "4-6-6",
-        "tiers": {
-            "primary": {"count": 4, "amount": 10, "key": "1档_主攻_10元"},
-            "secondary": {"count": 6, "amount": 5, "key": "2档_中坚_5元"},
             "defense": {"count": 6, "amount": 5, "key": "3档_防守_5元"},
         },
         "pool_rule": (
-            "允许区间：1-19 天、36 天以上（含 >80 极寒）；20-35 天全禁。\n"
-            "优先全包当期所有极寒号（>80）、极热号（1-9）与深水号（>40）。"
-            "若总数超过 16 注，按极寒 > 极热 > 深水顺序选满，不得用低优先级或普通号凑数；"
-            "未超容量时才用其余非温区号补足。"
+            "12 注必须严格按四象限配额 4/3/3/2 选号：\n"
+            "极寒号（>80 天）4 个、深水号（40-60 天）3 个、"
+            "浅温号（8-15 天）3 个、极热号（1-7 天）2 个。\n"
+            "每个象限优先选非近3期 ABA 生肖，非 ABA 号码不足时才回补 ABA 生肖。"
+        ),
+    },
+    "16码模式": {
+        "pattern": "3-6-7",
+        "tiers": {
+            "primary": {"count": 3, "amount": 10, "key": "1档_主攻_10元"},
+            "secondary": {"count": 6, "amount": 5, "key": "2档_中坚_5元"},
+            "defense": {"count": 7, "amount": 5, "key": "3档_防守_5元"},
+        },
+        "pool_rule": (
+            "16 注必须严格按四象限配额 5/4/4/3 选号：\n"
+            "极寒号（>80 天）5 个、深水号（40-60 天）4 个、"
+            "浅温号（8-15 天）4 个、极热号（1-7 天）3 个。\n"
+            "每个象限优先选非近3期 ABA 生肖，非 ABA 号码不足时才回补 ABA 生肖。"
         ),
     },
 }
 
 
 def _pattern_band_ok(pattern_mode: str, days: int) -> bool:
-    """多码阵型的选号区间：20-35 天全禁，其余按码数放开。"""
-    if 20 <= days <= 35:
-        return False
-    if pattern_mode == "8码模式":
-        return (1 <= days <= 15) or (36 <= days <= 60) or days > 80
-    if pattern_mode in ("12码模式", "16码模式"):
-        return (1 <= days <= 19) or days >= 36
-    return False
+    """多码阵型只允许四个指定象限，其他遗漏区间全部禁止。"""
+    return pattern_mode in QUADRANT_QUOTAS and (
+        days > 80 or 40 <= days <= 60 or 8 <= days <= 15 or 1 <= days <= 7
+    )
 
 
 def _pattern_priority_groups(
     pattern_mode: str,
     missing_days: dict[int, int],
     zodiac_map: dict[int, str] | None = None,
+    excluded_zodiacs: set[str] | None = None,
+    aba_zodiacs: set[str] | None = None,
 ) -> list[list[int]]:
-    """按极寒 > 极热 > 深水选号，并提前排除同肖超过 2 注的低优先级号。"""
-    if pattern_mode not in ("12码模式", "16码模式"):
+    """按四象限硬配额选号；每个象限均优先避开 ABA 生肖。"""
+    quotas = QUADRANT_QUOTAS.get(pattern_mode)
+    if quotas is None:
         return []
-    cold = sorted(
-        (n for n in range(1, 50) if missing_days.get(n, 0) > 80),
-        key=lambda n: (-missing_days[n], n),
-    )
-    hot = sorted(
-        (n for n in range(1, 50) if 1 <= missing_days.get(n, 0) < 10),
-        key=lambda n: (missing_days[n], n),
-    )
-    groups = [cold, hot]
-    if pattern_mode == "16码模式":
-        deep = sorted(
-            (n for n in range(1, 50) if 40 < missing_days.get(n, 0) <= 80),
-            key=lambda n: (-missing_days[n], n),
-        )
-        groups.append(deep)
-    if not zodiac_map:
-        return groups
+    quota_specs = [
+        ([n for n in range(1, 50) if missing_days.get(n, 0) > 80], quotas[0], True),
+        ([n for n in range(1, 50) if 40 <= missing_days.get(n, 0) <= 60], quotas[1], True),
+        ([n for n in range(1, 50) if 8 <= missing_days.get(n, 0) <= 15], quotas[2], False),
+        ([n for n in range(1, 50) if 1 <= missing_days.get(n, 0) <= 7], quotas[3], False),
+    ]
     zodiac_counts: Counter[str] = Counter()
-    feasible_groups: list[list[int]] = []
-    for group in groups:
-        feasible: list[int] = []
-        for n in group:
-            zodiac = zodiac_map.get(n, "")
+    quota_groups: list[list[int]] = []
+    aba_set = aba_zodiacs or set()
+    for candidates, quota, coldest_first in quota_specs:
+        ordered = sorted(
+            candidates,
+            key=lambda n: (
+                (zodiac_map or {}).get(n, "") in aba_set,
+                -missing_days[n] if coldest_first else missing_days[n],
+                n,
+            ),
+        )
+        selected: list[int] = []
+        for n in ordered:
+            zodiac = (zodiac_map or {}).get(n, "")
+            if zodiac in (excluded_zodiacs or set()):
+                continue
             if zodiac and zodiac_counts[zodiac] >= 2:
                 continue
-            feasible.append(n)
+            selected.append(n)
             if zodiac:
                 zodiac_counts[zodiac] += 1
-        feasible_groups.append(feasible)
-    return feasible_groups
+            if len(selected) == quota:
+                break
+        quota_groups.append(selected)
+    return quota_groups
 
 
 def _required_pattern_numbers(
     pattern_mode: str,
     missing_days: dict[int, int],
     zodiac_map: dict[int, str] | None = None,
+    aba_zodiacs: set[str] | None = None,
 ) -> set[int]:
-    """返回在阵型容量与同肖上限内可实际覆盖的优先号码。"""
+    """返回四象限配额与同肖上限共同确定的号码。"""
     return {
         n
-        for group in _pattern_priority_groups(pattern_mode, missing_days, zodiac_map)
+        for group in _pattern_priority_groups(
+            pattern_mode, missing_days, zodiac_map, aba_zodiacs=aba_zodiacs
+        )
         for n in group
     }
-
-
-def _priority_coverage_requirements(
-    pattern_mode: str,
-    missing_days: dict[int, int],
-    capacity: int,
-    zodiac_map: dict[int, str] | None = None,
-) -> tuple[set[int], set[int]]:
-    """超容量时返回必须完整覆盖的高阶组，以及允许占用剩余名额的组。"""
-    mandatory: set[int] = set()
-    allowed: set[int] = set()
-    for group in _pattern_priority_groups(pattern_mode, missing_days, zodiac_map):
-        group_set = set(group)
-        if len(mandatory) + len(group_set) > capacity:
-            return mandatory, allowed | group_set
-        mandatory |= group_set
-        allowed |= group_set
-    return mandatory, allowed
 
 
 def _validate_pattern_constraints(
@@ -190,7 +184,7 @@ def _validate_pattern_constraints(
     zodiac_map: dict[int, str],
     aba_zodiacs: list[str] | None,
 ) -> None:
-    """阵型最终硬闸：数量、死刑区、杀 ABA 和覆盖优先级均不可降级。"""
+    """阵型最终硬闸：档位、死温区、四象限配额均不可降级。"""
     tiers = PATTERN_CONFIG[pattern_mode]["tiers"]
     actual = {
         "primary": primary,
@@ -209,32 +203,27 @@ def _validate_pattern_constraints(
     death_zone = sorted(n for n in all_numbers if 20 <= missing_days.get(n, 999) <= 35)
     if death_zone:
         raise ValueError(f"20-35天死刑区过滤失败：{death_zone}")
-    aba_set = set(aba_zodiacs or [])
-    aba_violations = [
-        n for n in primary if zodiac_map.get(n, "") in aba_set
+    if pattern_mode == "6码模式":
+        aba_set = set(aba_zodiacs or [])
+        aba_violations = [
+            n for n in primary if zodiac_map.get(n, "") in aba_set
+        ]
+        if aba_violations:
+            raise ValueError(f"杀ABA规律失败：主攻号码 {aba_violations} 属于禁选生肖")
+        return
+    quotas = QUADRANT_QUOTAS[pattern_mode]
+    quota_actual = [
+        sum(missing_days.get(n, 0) > 80 for n in all_numbers),
+        sum(40 <= missing_days.get(n, 0) <= 60 for n in all_numbers),
+        sum(8 <= missing_days.get(n, 0) <= 15 for n in all_numbers),
+        sum(1 <= missing_days.get(n, 0) <= 7 for n in all_numbers),
     ]
-    if aba_violations:
-        raise ValueError(f"杀ABA规律失败：主攻号码 {aba_violations} 属于禁选生肖")
-    required = _required_pattern_numbers(pattern_mode, missing_days, zodiac_map)
-    selected = set(all_numbers)
-    if len(required) > len(all_numbers):
-        mandatory, allowed = _priority_coverage_requirements(
-            pattern_mode, missing_days, len(all_numbers), zodiac_map
+    if quota_actual != list(quotas):
+        raise ValueError(
+            f"{pattern_mode} 配额失败："
+            f"极寒/深水/浅温/极热实际为 {'/'.join(map(str, quota_actual))}，"
+            f"必须为 {'/'.join(map(str, quotas))}（>80 / 40-60 / 8-15 / 1-7 天）"
         )
-        missing = sorted(mandatory - selected)
-        if missing:
-            raise ValueError(
-                f"{pattern_mode} 优先覆盖规则失败，缺少高优先级号码：{missing}"
-            )
-        outside = sorted(selected - allowed)
-        if outside:
-            raise ValueError(
-                f"{pattern_mode} 优先覆盖规则失败，低优先级号码占用名额：{outside}"
-            )
-    else:
-        missing = sorted(required - selected)
-        if missing:
-            raise ValueError(f"{pattern_mode} 全包规则失败，缺少号码：{missing}")
 
 
 def build_pattern_payload(pattern_mode: str, picks: list[dict[str, Any]]) -> dict[str, Any]:
@@ -287,16 +276,23 @@ def _build_system_prompt(pattern_mode: str = "6码模式") -> str:
         ]
     ) + "\n}"
 
+    if pattern_mode == "6码模式":
+        aba_self_check = "近6期触发杀规律期时，1 档是否避开 ABA 生肖？"
+        aba_rules = """0. 【ABA 规律熔断（防庄家杀规律）】：若【近6期】已出现 2 次及以上 A-B-A 形态，
+   则强制判定为【杀规律期】：严禁把任何 A-B-A 形态中的生肖放进 1 档主攻！
+1. 【识别回头肖】：观察【近3期开奖】的生肖序列（最新在前）。如果出现 A-B-A，非杀规律期时 1 档第一注必须抓生肖 A。
+2. 【同肖双保险】：主攻锁定回头肖 A 后，必须在 2档或 3档补一个 A 生肖的深水号（遗漏 >40 天）。"""
+    else:
+        aba_self_check = "各象限是否优先避开近3期 ABA 生肖，且仅不足配额时回补？"
+        aba_rules = """0. 【四象限 ABA 避让】：若【近3期】出现 A-B-A，每个象限都优先选择未涉及 ABA 的生肖；
+   只有该象限非 ABA 号码不足硬配额时，才允许回补 ABA 生肖，不得因此减少或突破配额。
+1. 【确定性选号】：严格按本期四象限数量选号，不得随机跨象限补位。"""
+
     return f"""# 角色设定
 你是一个冷酷无情的【杀猪盘逆向博弈算法】。你只看规律和遗漏，核心任务是抓住庄家的“回头肖（A-B-A）”套路，绝不主观臆断。
 
-# 一、最高优先级：ABA 规律熔断 + 回头肖反杀
-0. 【ABA 规律熔断（防庄家杀规律）】：若【近6期】已出现 2 次及以上 A-B-A 形态，
-   则强制判定为【杀规律期】：严禁把任何 A-B-A 形态中的生肖（如鼠、虎、猴、猪）放进 1 档主攻！
-   资金必须转向：遗漏 >80 天的极品极寒，或长期未出的深水盲区冷号。此时回头肖规则作废。
-1. 【识别回头肖】：观察【近3期开奖】的生肖序列（最新在前）。如果出现“生肖A -> 生肖B -> 生肖A”的形态（例如：41虎 -> 20猪 -> 05虎），说明庄家在玩回头肖（非杀规律期时才生效）。
-2. 【回头肖强制】：识别到回头肖时，1 档必须从该生肖（A）的号码池里挑，1 档第一注必须是它！无视顺冷/顺热阵营限制。
-3. 【同肖双保险】：主攻锁定回头肖 A 后，必须在 2档或 3档补一个 A 生肖的深水号（遗漏 >40 天）。
+# 一、最高优先级：ABA 规则
+{aba_rules}
 
 # 二、备选定盘（没有明显回头肖时）
 1. 近3期没有 A-B-A 规律 → 按【阵营过滤】判定顺冷/顺热。
@@ -309,7 +305,7 @@ def _build_system_prompt(pattern_mode: str = "6码模式") -> str:
 - 【死刑区】：遗漏 20-35 天的号码，任何档位、任何码数模式一律禁止！
 
 # 四、强制内部自检（防犯错）
-0. 近6期是否已出现 ≥2 次 A-B-A？若触发杀规律期，1 档有没有避开这些生肖、只买 >80 极寒/深水盲区冷号？
+0. {aba_self_check}
 1. 我选的号里有没有 20-35 天的死温号？（有就全部重做）
 2. 生肖是不是超过了 2 个？
 3. 档位数量是否严格等于 {p_cfg["count"]}/{s_cfg["count"]}/{d_cfg["count"]}，总额是否等于 {total_amount} 元？
@@ -333,6 +329,7 @@ def _build_user_prompt(
     camp_direction: str = "heat",
     return_zodiac: str | None = None,
     aba_zodiacs: list[str] | None = None,
+    quadrant_aba_zodiacs: list[str] | None = None,
     pattern_mode: str = "6码模式",
 ) -> str:
     """把用户指定的输入拼成 user prompt。
@@ -401,6 +398,11 @@ def _build_user_prompt(
             f"  ★ 本期阵型：{_pm}（{PATTERN_CONFIG[_pm]['pattern']}）"
         )
         lines.append(f"  ★ 选号区间：{PATTERN_CONFIG[_pm]['pool_rule']}")
+        if quadrant_aba_zodiacs:
+            lines.append(
+                f"  ★ 四象限 ABA 避让：近3期 A-B-A 生肖为 {quadrant_aba_zodiacs}；"
+                "每个象限先选其他生肖，非 ABA 号码不足配额时才回补"
+            )
         lines.append("  ★ 阵营放松：1/2 档允许跨阵营；只有 3 档必须遵守大盘阵营")
         lines.append("  ★ 温号雷区：遗漏 20-35 天的号码，任何档位一律禁止")
         lines.append(f"  ★ 防回马枪：{streak_stats.get('防回马枪是否启用', '否（已废除）')}（不再强制塞上期生肖）")
@@ -605,7 +607,8 @@ async def call_deepseek(
     target_period: str | int | None = None,  # 目标预测期数（仅用于「复制 AI 数据」模板）
     latest_gap: int | None = None,  # 上期开出时的遗漏天数（同上）
     return_zodiac: str | None = None,  # 回头肖反扑：1档强制抓该生肖
-    aba_zodiacs: list[str] | None = None,  # ABA 规律熔断：这些生肖禁做1档主攻
+    aba_zodiacs: list[str] | None = None,  # 6码 ABA 规律熔断：这些生肖禁做1档主攻
+    quadrant_aba_zodiacs: list[str] | None = None,  # 多阵型近3期 ABA 避让优先级
     pattern_mode: str | None = None,  # 回测阵型：6码/8码/12码/16码模式
 ) -> dict[str, Any]:
     """调用 DeepSeek API，返回通过铁律校验的 picks 列表。
@@ -662,6 +665,7 @@ async def call_deepseek(
                 camp_direction=camp_direction,
                 return_zodiac=return_zodiac,
                 aba_zodiacs=aba_zodiacs,
+                quadrant_aba_zodiacs=quadrant_aba_zodiacs,
                 pattern_mode=pattern_mode,
             ),
         },
@@ -783,6 +787,7 @@ async def call_deepseek(
                     allow_last_zodiac_weak=allow_last_zodiac_weak,
                     return_zodiac=return_zodiac,
                     aba_zodiacs=aba_zodiacs,
+                    quadrant_aba_zodiacs=quadrant_aba_zodiacs,
                     pattern_mode=pattern_mode,
                 )
                 return {
@@ -837,7 +842,8 @@ def _parse_and_validate(
     ban_last_zodiac: bool = True,  # 默认禁买上期生肖
     allow_last_zodiac_weak: bool = False,  # 例外：上期是极品极寒时，允许 1 个 10-15 天同肖暗箭
     return_zodiac: str | None = None,  # 回头肖反扑：1 档强制抓该生肖 + 2/3 档补 >40 天同肖
-    aba_zodiacs: list[str] | None = None,  # ABA 规律熔断：这些生肖禁做 1 档主攻
+    aba_zodiacs: list[str] | None = None,  # 6码 ABA 规律熔断：这些生肖禁做 1 档主攻
+    quadrant_aba_zodiacs: list[str] | None = None,  # 多阵型近3期 ABA 避让优先级
     pattern_mode: str = "6码模式",  # 回测阵型：6码/8码/12码/16码模式
 ) -> list[dict]:
     """解析 AI 输出 → 代码硬排序 → 档位分配 → 铁律校验。
@@ -1152,7 +1158,7 @@ def _parse_and_validate(
             for n in range(1, 50)
         )
 
-    # 杀规律期只允许放宽 6 码主攻的遗漏区间到 >60 天；ABA 生肖禁令任何模式都不降级。
+    # 杀规律期只允许放宽 6 码主攻的遗漏区间到 >60 天；6码 ABA 生肖禁令不降级。
     if aba_fuse and pattern_mode == "6码模式":
         _aba_band_ok = any(
             n != latest_number and not _check_violations(n, "primary", lead=False)
@@ -1215,7 +1221,7 @@ def _parse_and_validate(
         return all(c <= 2 for c in counts.values())
 
     # --- 5. 档位分配（AI 输出有违规则替换，否则按 AI 输出）---
-    # 回测阵型：6码 1-2-3；8码 2-3-3；12码 3-4-5；16码 4-6-6
+    # 回测阵型：6码 1-2-3；8码 2-3-3；12码 2-4-6；16码 3-6-7
     slot_types = (
         ["primary"] * tier_counts["primary"]
         + ["secondary"] * tier_counts["secondary"]
@@ -1720,30 +1726,37 @@ def _parse_and_validate(
             ):
                 logger.warning("回头肖「%s」双保险补位失败：2/3 档无合规深水号", return_zodiac)
 
-    # 6.6 多码阵型覆盖：极寒 > 极热 > 深水；超容量时只从当前优先级组取舍。
-    # 只替换非强制位、且不破坏生肖≤2。
+    # 6.6 多码阵型统一补到四象限硬配额；各象限优先非 ABA 生肖。
+    # 只替换非配额位、且不破坏生肖≤2。
     pattern_forced: set[int] = set()  # 优先纳入的号（豁免阵营终检）
-    if pattern_mode in ("12码模式", "16码模式"):
+    if pattern_mode in QUADRANT_QUOTAS:
+        _quota_excluded_zodiacs = (
+            {zodiac_map.get(int(latest_number), "")}
+            if pattern_mode == "16码模式" and ban_last_zodiac and not allow_last_zodiac_weak
+            else set()
+        )
+        _quota_groups = _pattern_priority_groups(
+            pattern_mode,
+            missing_days,
+            zodiac_map,
+            _quota_excluded_zodiacs,
+            set(quadrant_aba_zodiacs or []),
+        )
         _must = [
             n
-            for group in _pattern_priority_groups(pattern_mode, missing_days, zodiac_map)
+            for group in _quota_groups
             for n in group
             if n != latest_number
         ]
         _must_priority = {
             n: priority
-            for priority, group in enumerate(
-                _pattern_priority_groups(pattern_mode, missing_days, zodiac_map)
-            )
+            for priority, group in enumerate(_quota_groups)
             for n in group
         }
-        _protected = set(_forced)
-        if cold_defense_num is not None:
-            _protected.add(cold_defense_num)
-        if hot_defense_num is not None:
-            _protected.add(hot_defense_num)
+        _protected = {n for n in all_nums if n in _must}
 
         def _include_forced(n: int) -> bool:
+            nonlocal final_primary
             for _slot in ("defense", "secondary", "primary_extra"):
                 _bucket = (
                     final_defense if _slot == "defense"
@@ -1754,6 +1767,9 @@ def _parse_and_validate(
                     continue
                 if _slot == "secondary" and n in extreme_cold_numbers:
                     continue  # 极寒不进 2 档
+                _check_slot = "primary" if _slot == "primary_extra" else _slot
+                if _check_violations(n, _check_slot, ignore_camp=True):
+                    continue
                 for _idx in range(len(_bucket) - 1, -1, -1):
                     _old = _bucket[_idx]
                     if _old in _protected:
@@ -1775,6 +1791,21 @@ def _parse_and_validate(
                         if any(c > 2 for c in _cnt.values()):
                             continue
                     _bucket[_idx] = n
+                    all_nums[:] = _trial
+                    pattern_forced.add(n)
+                    return True
+            if (
+                final_primary not in _protected
+                and final_primary not in _must
+                and not _check_violations(n, "primary", lead=True, ignore_camp=True)
+            ):
+                _trial = _all_nums_now()
+                _trial[0] = n
+                _cnt = Counter(
+                    zodiac_map.get(x, "") for x in _trial if zodiac_map.get(x)
+                )
+                if len(set(_trial)) == total_slots and all(c <= 2 for c in _cnt.values()):
+                    final_primary = n
                     all_nums[:] = _trial
                     pattern_forced.add(n)
                     return True

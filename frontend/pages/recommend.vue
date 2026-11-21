@@ -50,13 +50,13 @@ const BET_COUNT_MAX = 10
 
 /** 临时预览用的筹码模式：初值仍来自设置页保存的默认值 */
 const mode = ref<ChipMode>('ladder')
-/** 回测阵型：决定 1/2/3 档注数与单注金额（6码 1-2-3 / 8码 2-3-3 / 12码 3-4-5 / 16码 4-6-6） */
+/** 回测阵型：决定 1/2/3 档注数与单注金额（6码 1-2-3 / 8码 2-3-3 / 12码 2-4-6 / 16码 3-6-7） */
 const patternMode = ref<'6' | '8' | '12' | '16'>('6')
 const patternModeOptions = [
   { value: '6', label: '6码', hint: '1-2-3 · 20/10/5' },
   { value: '8', label: '8码', hint: '2-3-3 · 10/5/5' },
-  { value: '12', label: '12码', hint: '3-4-5 · 10/5/5' },
-  { value: '16', label: '16码', hint: '4-6-6 · 10/5/5' },
+  { value: '12', label: '12码', hint: '2-4-6 · 10/5/5' },
+  { value: '16', label: '16码', hint: '3-6-7 · 10/5/5' },
 ] as const
 /** 临时预览：注数（档位 / 逆向 2-3-4 默认 9，可改；其它模式同样跟本页控件） */
 const betCount = ref(9)
@@ -1695,7 +1695,7 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
 
         <!-- 财富密码（AI 阵型 · 紧凑投注票据） -->
         <MotionReveal :index="5" class="space-y-1">
-          <GlassPanel padding="md" rounded="3xl" class="overflow-hidden">
+          <GlassPanel padding="sm" rounded="2xl" class="overflow-hidden">
             <!-- 标题行 -->
             <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2">
@@ -1735,7 +1735,7 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                 >
                   {{ result.market_judgment }}
                 </StatChip>
-                <StatChip tone="neutral" size="xs">
+                <StatChip tone="aqua" size="xs">
                   ¥{{ displayTicketTotal }} · {{ displayTicketCount }}注
                 </StatChip>
               </div>
@@ -1778,36 +1778,36 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
               class="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.02]"
             >
               <!-- 1档 · 20元 主攻 -->
-              <div v-if="primaryPicks.length" class="relative bg-gradient-to-r from-amber-400/[0.22] via-amber-400/[0.08] to-transparent px-3.5 py-3">
+              <div v-if="primaryPicks.length" class="relative bg-gradient-to-r from-amber-400/[0.22] via-amber-400/[0.08] to-transparent px-2.5 py-2">
                 <span class="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-amber-300 via-amber-400/60 to-transparent" />
-                <div class="mb-2.5 flex items-center gap-2">
+                <div class="mb-1.5 flex items-center gap-2">
                   <span class="rounded-md bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-amber-300 ring-1 ring-amber-400/25">
                     1档 · 主攻
                   </span>
                   <span class="num text-[13px] font-bold text-amber-300">¥{{ primaryPicks[0].amount }}</span>
                   <span class="text-[10px] text-slate-500">× {{ primaryPicks.length }} 注</span>
                 </div>
-                <div class="space-y-2">
+                <div class="grid gap-1.5 sm:grid-cols-2">
                   <div
                     v-for="(pick, index) in primaryPicks"
                     :key="pick.number"
-                    class="flex items-center gap-3"
+                    class="flex items-start gap-2 rounded-lg bg-white/[0.04] px-2 py-1.5 ring-1 ring-white/[0.06]"
                   >
                     <SpecialBall
                       :number="pick.number"
-                      :size="index === 0 ? 'lg' : 'md'"
+                      :size="index === 0 && primaryPicks.length === 1 ? 'lg' : 'md'"
                       tone="aqua"
                       :glow="index === 0"
                     />
                     <div class="min-w-0 flex-1">
-                      <div class="mb-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                      <div class="mb-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
                         <span class="font-medium text-slate-200">{{ pickZodiac(pick) || '—' }}</span>
                         <span class="text-slate-600">|</span>
                         <span class="text-slate-400">差值 {{ pick.diff }}</span>
                         <span class="text-slate-600">|</span>
                         <span class="text-slate-400">{{ pick.wave_label }}</span>
                       </div>
-                      <p v-if="pick.reason" class="text-[11px] leading-relaxed text-slate-400">
+                      <p v-if="pick.reason" class="text-[10px] leading-4 text-slate-400">
                         {{ pick.reason }}
                       </p>
                     </div>
@@ -1816,27 +1816,27 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
               </div>
 
               <!-- 2档 · 10元 中坚 -->
-              <div v-if="secondaryPicks.length" class="relative border-t border-white/[0.06] bg-gradient-to-r from-sky-400/[0.18] via-sky-400/[0.06] to-transparent px-3.5 py-3">
+              <div v-if="secondaryPicks.length" class="relative border-t border-white/[0.06] bg-gradient-to-r from-sky-400/[0.18] via-sky-400/[0.06] to-transparent px-2.5 py-2">
                 <span class="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-sky-300 via-sky-400/60 to-transparent" />
-                <div class="mb-2.5 flex items-center gap-2">
+                <div class="mb-1.5 flex items-center gap-2">
                   <span class="rounded-md bg-sky-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-sky-300 ring-1 ring-sky-400/25">
                     2档 · 中坚
                   </span>
                   <span class="num text-[13px] font-bold text-sky-300">¥{{ secondaryPicks[0].amount }}</span>
                   <span class="text-[10px] text-slate-500">× {{ secondaryPicks.length }} 注</span>
                 </div>
-                <div class="grid gap-1.5 sm:grid-cols-2">
+                <div class="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
                   <div
                     v-for="pick in secondaryPicks"
                     :key="pick.number"
-                    class="flex items-center gap-2 rounded-xl bg-white/[0.06] px-2 py-1.5 ring-1 ring-white/10"
+                    class="flex items-start gap-2 rounded-lg bg-white/[0.05] px-2 py-1 ring-1 ring-white/[0.08]"
                   >
                     <SpecialBall :number="pick.number" size="sm" tone="nebula" :glow="false" />
                     <div class="min-w-0 flex-1">
-                      <div class="text-[11px] font-medium text-slate-200">{{ pickZodiac(pick) || '—' }}</div>
+                      <div class="text-[10px] font-medium text-slate-200">{{ pickZodiac(pick) || '—' }}</div>
                       <div
                         v-if="pick.reason"
-                        class="text-[10px] leading-snug text-slate-500 line-clamp-2"
+                        class="text-[10px] leading-4 text-slate-500"
                         :title="pick.reason"
                       >
                         {{ pick.reason }}
@@ -1847,27 +1847,27 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
               </div>
 
               <!-- 3档 · 5元 防守 -->
-              <div v-if="defensePicks.length" class="relative border-t border-white/[0.06] bg-gradient-to-r from-emerald-400/[0.16] via-emerald-400/[0.05] to-transparent px-3.5 py-3">
+              <div v-if="defensePicks.length" class="relative border-t border-white/[0.06] bg-gradient-to-r from-emerald-400/[0.16] via-emerald-400/[0.05] to-transparent px-2.5 py-2">
                 <span class="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-emerald-300 via-emerald-400/60 to-transparent" />
-                <div class="mb-2.5 flex items-center gap-2">
+                <div class="mb-1.5 flex items-center gap-2">
                   <span class="rounded-md bg-emerald-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-emerald-300 ring-1 ring-emerald-400/25">
                     3档 · 防守
                   </span>
                   <span class="num text-[13px] font-bold text-emerald-300">¥{{ defensePicks[0].amount }}</span>
                   <span class="text-[10px] text-slate-500">× {{ defensePicks.length }} 注</span>
                 </div>
-                <div class="grid gap-1.5 sm:grid-cols-3">
+                <div class="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
                   <div
                     v-for="pick in defensePicks"
                     :key="pick.number"
-                    class="flex items-center gap-2 rounded-xl bg-white/[0.06] px-2 py-1.5 ring-1 ring-white/10"
+                    class="flex items-start gap-2 rounded-lg bg-white/[0.05] px-2 py-1 ring-1 ring-white/[0.08]"
                   >
                     <SpecialBall :number="pick.number" size="xs" tone="nebula" :glow="false" />
                     <div class="min-w-0 flex-1">
-                      <div class="text-[11px] font-medium text-slate-200">{{ pickZodiac(pick) || '—' }}</div>
+                      <div class="text-[10px] font-medium text-slate-200">{{ pickZodiac(pick) || '—' }}</div>
                       <div
                         v-if="pick.reason"
-                        class="text-[10px] leading-snug text-slate-500 line-clamp-2"
+                        class="text-[10px] leading-4 text-slate-500"
                         :title="pick.reason"
                       >
                         {{ pick.reason }}
@@ -1884,7 +1884,7 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
               class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-2"
             >
               <code
-                class="min-w-0 flex-1 truncate font-mono text-[11px] text-slate-300"
+                class="min-w-0 flex-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-4 text-slate-300"
                 :title="currentCopyText"
               >
                 {{ currentCopyText }}

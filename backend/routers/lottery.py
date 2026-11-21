@@ -689,6 +689,14 @@ async def post_recommend(
         )
         streak_stats["回头肖判定"] = f"否（近3期生肖：{_seq3}，无 A-B-A 形态）"
 
+    # 多阵型只使用严格的近3期 A-B-A 集合做象限内避让，不触发6码的主攻禁令。
+    quadrant_aba_zodiacs: set[str] = set()
+    _z3_seq = [zodiac_map.get(int(d["special_number"]), "") for d in draws[:3]]
+    if len(_z3_seq) == 3:
+        _a, _b, _c = _z3_seq
+        if _a and _b and _c and _a == _c and _b != _a:
+            quadrant_aba_zodiacs.update({_a, _b})
+
     # --- ABA 规律熔断（防庄家杀规律）：近6期出现 ≥2 次 A-B-A → 杀规律期 ---
     aba_zodiacs: set[str] = set()
     _aba_hits: list[tuple[str, str]] = []
@@ -864,7 +872,14 @@ async def post_recommend(
             target_period=ai_target_period,
             latest_gap=recent_gap_days[0] if recent_gap_days else None,
             return_zodiac=return_zodiac,
-            aba_zodiacs=sorted(aba_zodiacs) if aba_fuse else None,
+            aba_zodiacs=(
+                sorted(aba_zodiacs)
+                if aba_fuse and _requested_pattern == "6码模式" else None
+            ),
+            quadrant_aba_zodiacs=(
+                sorted(quadrant_aba_zodiacs)
+                if _requested_pattern != "6码模式" else None
+            ),
             pattern_mode=payload.pattern_mode,
         )
     except RuntimeError as exc:

@@ -5,6 +5,7 @@ import pytest
 from services.deepseek import (
     PATTERN_CONFIG,
     _parse_and_validate,
+    _pattern_priority_groups,
     _required_pattern_numbers,
     _validate_pattern_constraints,
     build_pattern_payload,
@@ -17,29 +18,33 @@ CASES = {
         "tiers": ([1], [2, 3], [4, 5, 6]),
     },
     "8码模式": {
-        "days": {1: 90, 2: 5, 3: 12, 4: 45, 5: 36, 6: 37, 7: 38, 8: 39},
-        "tiers": ([1, 2], [3, 4, 5], [6, 7, 8]),
+        "days": {1: 90, 2: 85, 3: 45, 4: 50, 5: 12, 6: 14, 7: 3, 8: 7},
+        "tiers": ([1, 7], [2, 3, 5], [4, 6, 8]),
     },
     "12码模式": {
         "days": {
-            1: 90, 2: 85, 3: 5, 4: 7, 5: 12, 6: 45,
-            7: 36, 8: 37, 9: 38, 10: 39, 11: 40, 12: 41,
+            1: 90, 2: 85, 3: 100, 4: 110,
+            5: 40, 6: 45, 7: 60,
+            8: 8, 9: 12, 10: 15,
+            11: 1, 12: 7,
         },
-        "tiers": ([1, 3, 4], [5, 6, 7, 8], [2, 9, 10, 11, 12]),
+        "tiers": ([1, 11], [2, 5, 8, 12], [3, 4, 6, 7, 9, 10]),
     },
     "16码模式": {
         "days": {
-            1: 1, 2: 3, 3: 5, 4: 7, 5: 81, 6: 85, 7: 90, 8: 100,
-            9: 41, 10: 45, 11: 50, 12: 60, 13: 12, 14: 36, 15: 37, 16: 38,
+            1: 81, 2: 85, 3: 90, 4: 100, 5: 110,
+            6: 41, 7: 45, 8: 50, 9: 60,
+            10: 8, 11: 12, 12: 14, 13: 15,
+            14: 1, 15: 3, 16: 7,
         },
-        "tiers": ([1, 2, 3, 4], [5, 6, 9, 10, 11, 13], [7, 8, 12, 14, 15, 16]),
+        "tiers": ([1, 14, 15], [2, 3, 6, 7, 10, 11], [4, 5, 8, 9, 12, 13, 16]),
     },
 }
 
 
 def parse_case(pattern_mode: str):
     case = CASES[pattern_mode]
-    days = {n: case["days"].get(n, 10) for n in range(1, 50)}
+    days = {n: case["days"].get(n, 70) for n in range(1, 50)}
     days[49] = 0
     primary, secondary, defense = case["tiers"]
     parsed = {
@@ -95,29 +100,34 @@ def test_death_zone_cannot_be_bypassed():
         )
 
 
-def test_aba_ban_applies_to_every_primary_slot():
+def test_aba_ban_remains_absolute_for_six_code_primary():
     days = {n: 10 for n in range(1, 50)}
     with pytest.raises(ValueError, match="杀ABA"):
         _validate_pattern_constraints(
-            "8码模式",
-            [1, 2],
-            [3, 4, 5],
-            [6, 7, 8],
-            days,
-            {2: "鼠"},
-            ["鼠"],
+            "6码模式", [1], [2, 3], [4, 5, 6], days, {1: "鼠"}, ["鼠"]
         )
 
 
-def test_full_coverage_cannot_silently_omit_required_numbers():
-    days = {n: 10 for n in range(1, 50)}
-    days[1] = 90
-    with pytest.raises(ValueError, match="全包规则失败"):
+def test_multi_pattern_aba_is_priority_not_primary_ban():
+    case = CASES["8码模式"]
+    days = {n: case["days"].get(n, 70) for n in range(1, 50)}
+    primary, secondary, defense = case["tiers"]
+    _validate_pattern_constraints(
+        "8码模式", primary, secondary, defense, days, {7: "鼠"}, ["鼠"]
+    )
+
+
+@pytest.mark.parametrize("pattern_mode", ["8码模式", "12码模式", "16码模式"])
+def test_multi_pattern_quota_cannot_be_bypassed(pattern_mode):
+    case = CASES[pattern_mode]
+    days = {n: case["days"].get(n, 70) for n in range(1, 50)}
+    primary, secondary, defense = case["tiers"]
+    with pytest.raises(ValueError, match="配额失败"):
         _validate_pattern_constraints(
-            "12码模式",
-            [2, 3, 4],
-            [5, 6, 7, 8],
-            [9, 10, 11, 12, 13],
+            pattern_mode,
+            primary,
+            secondary,
+            [*defense[:-1], 20],
             days,
             {},
             None,
@@ -135,51 +145,38 @@ def overcapacity_days():
     return days
 
 
-def test_over_capacity_allows_priority_selection_within_sixteen_slots():
+def test_sixteen_quota_accepts_exact_five_four_four_three_allocation():
     _validate_pattern_constraints(
         "16码模式",
-        [1, 2, 3, 4],
-        [5, 6, 7, 8, 9, 10],
-        [11, 12, 13, 14, 15, 16],
+        [1, 2, 3],
+        [4, 16, 17, 18, 19, 31],
+        [32, 33, 34, 5, 6, 7, 8],
         overcapacity_days(),
         {},
         None,
     )
 
 
-def test_over_capacity_cannot_replace_high_priority_or_use_filler_numbers():
-    with pytest.raises(ValueError, match="缺少高优先级号码"):
+def test_sixteen_quota_rejects_cold_or_hot_overfill_and_missing_shallow():
+    with pytest.raises(ValueError, match="配额失败.*5/4/4/3"):
         _validate_pattern_constraints(
             "16码模式",
-            [2, 3, 4, 17],
-            [5, 6, 7, 8, 9, 10],
-            [11, 12, 13, 14, 15, 16],
+            [1, 2, 3],
+            [4, 5, 6, 7, 8, 9],
+            [10, 11, 12, 13, 14, 15, 16],
             overcapacity_days(),
             {},
             None,
         )
 
-    days = overcapacity_days()
-    days[31] = 12
-    with pytest.raises(ValueError, match="低优先级号码占用名额"):
-        _validate_pattern_constraints(
-            "16码模式",
-            [1, 2, 3, 4],
-            [5, 6, 7, 8, 9, 10],
-            [11, 12, 13, 14, 15, 31],
-            days,
-            {},
-            None,
-        )
 
-
-def test_parser_accepts_valid_priority_selection_over_capacity():
+def test_parser_repairs_ai_to_exact_sixteen_quotas():
     days = overcapacity_days()
     parsed = {
         "阵型模式": "16码模式",
-        "1档": [{"number": n, "reason": "极寒"} for n in [1, 2, 3, 4]],
-        "2档": [{"number": n, "reason": "优先"} for n in [5, 6, 7, 8, 9, 10]],
-        "3档": [{"number": n, "reason": "优先"} for n in [11, 12, 13, 14, 15, 16]],
+        "1档": [{"number": n, "reason": "极寒"} for n in [1, 2, 3]],
+        "2档": [{"number": n, "reason": "极热过多"} for n in [4, 5, 6, 7, 8, 9]],
+        "3档": [{"number": n, "reason": "缺少浅温"} for n in [10, 11, 12, 13, 14, 15, 16]],
     }
     picks = _parse_and_validate(
         parsed,
@@ -195,25 +192,33 @@ def test_parser_accepts_valid_priority_selection_over_capacity():
         pattern_mode="16码模式",
     )
 
+    selected = {p["number"] for p in picks}
     assert len(picks) == 16
-    assert len(_required_pattern_numbers("16码模式", days)) == 30
+    assert selected == _required_pattern_numbers("16码模式", days)
+    quota_actual = [
+        sum(days[n] > 80 for n in selected),
+        sum(40 <= days[n] <= 60 for n in selected),
+        sum(8 <= days[n] <= 15 for n in selected),
+        sum(1 <= days[n] <= 7 for n in selected),
+    ]
+    assert quota_actual == [5, 4, 4, 3]
 
 
-def test_sixteen_priority_repair_keeps_cold_when_zodiac_cap_conflicts():
+def test_sixteen_quota_repair_respects_zodiac_cap():
     days = {n: 10 for n in range(1, 50)}
     cold = {4: 111, 6: 113, 12: 88, 27: 85, 29: 134, 37: 109, 39: 91}
     hot = {3: 8, 5: 5, 7: 2, 20: 4, 26: 7, 38: 6, 41: 3, 47: 1, 48: 9}
     days.update(cold)
     days.update(hot)
-    days.update({1: 69, 2: 47})
+    days.update({1: 60, 2: 50, 8: 40, 9: 41})
     zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
     zodiac_map.update({3: "龙", 27: "龙", 39: "龙", 5: "虎", 29: "虎", 41: "虎"})
-    # AI 为守住同肖上限，错误地漏掉极寒 27/29，改选低优先级极热 3/5。
+    # AI 初始分配极寒、极热过多，代码补位后仍须满足配额与同肖上限。
     parsed = {
         "阵型模式": "16码模式",
-        "1档": [{"number": n, "reason": "极寒"} for n in [4, 6, 12, 37]],
-        "2档": [{"number": n, "reason": "优先"} for n in [39, 3, 5, 7, 20, 26]],
-        "3档": [{"number": n, "reason": "优先"} for n in [38, 41, 47, 48, 1, 2]],
+        "1档": [{"number": n, "reason": "极寒"} for n in [4, 6, 12]],
+        "2档": [{"number": n, "reason": "优先"} for n in [37, 39, 3, 5, 7, 20]],
+        "3档": [{"number": n, "reason": "优先"} for n in [26, 38, 41, 47, 48, 1, 2]],
     }
 
     picks = _parse_and_validate(
@@ -232,10 +237,71 @@ def test_sixteen_priority_repair_keeps_cold_when_zodiac_cap_conflicts():
 
     selected = {p["number"] for p in picks}
     assert len(picks) == 16
-    assert set(cold) <= selected
-    assert not {3, 5} & selected
+    assert sum(days[n] > 80 for n in selected) == 5
+    assert sum(40 <= days[n] <= 60 for n in selected) == 4
+    assert sum(8 <= days[n] <= 15 for n in selected) == 4
+    assert sum(1 <= days[n] <= 7 for n in selected) == 3
+    assert 3 in selected
     assert sum(zodiac_map[n] == "龙" for n in selected) <= 2
     assert sum(zodiac_map[n] == "虎" for n in selected) <= 2
+
+
+def aba_priority_days():
+    days = {n: 70 for n in range(1, 50)}
+    days.update({1: 100, 2: 90, 3: 85})
+    days.update({4: 60, 5: 50, 6: 40})
+    days.update({7: 8, 8: 9, 9: 10})
+    days.update({10: 1, 11: 2, 12: 3})
+    return days
+
+
+def test_every_quadrant_prefers_non_aba_zodiacs():
+    zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
+    zodiac_map.update({1: "鼠", 4: "鼠", 7: "鼠", 10: "鼠"})
+    groups = _pattern_priority_groups(
+        "8码模式", aba_priority_days(), zodiac_map, aba_zodiacs={"鼠"}
+    )
+    assert groups == [[2, 3], [5, 6], [8, 9], [11, 12]]
+
+
+def test_every_quadrant_backfills_aba_only_when_non_aba_is_insufficient():
+    days = {n: 70 for n in range(1, 50)}
+    days.update({1: 90, 2: 100, 3: 50, 4: 60, 5: 9, 6: 8, 7: 2, 8: 1})
+    zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
+    zodiac_map.update({2: "鼠", 4: "虎", 6: "兔", 8: "龙"})
+    groups = _pattern_priority_groups(
+        "8码模式", days, zodiac_map, aba_zodiacs={"鼠", "虎", "兔", "龙"}
+    )
+    assert groups == [[1, 2], [3, 4], [5, 6], [7, 8]]
+
+
+def test_parser_repairs_each_quadrant_to_non_aba_numbers_first():
+    zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
+    zodiac_map.update({1: "鼠", 4: "鼠", 7: "鼠", 10: "鼠"})
+    parsed = {
+        "阵型模式": "8码模式",
+        "1档": [{"number": n, "reason": "ABA"} for n in [1, 10]],
+        "2档": [{"number": n, "reason": "混合"} for n in [4, 7, 11]],
+        "3档": [{"number": n, "reason": "混合"} for n in [2, 5, 8]],
+    }
+    days = aba_priority_days()
+    picks = _parse_and_validate(
+        parsed,
+        zodiac_map=zodiac_map,
+        extreme_cold_numbers=set(),
+        recent_cold_break=set(),
+        previous_number=None,
+        missing_days=days,
+        latest_number=49,
+        z6_set=set(),
+        allow_extreme_primary=True,
+        ban_last_zodiac=False,
+        quadrant_aba_zodiacs=["鼠"],
+        pattern_mode="8码模式",
+    )
+    assert {p["number"] for p in picks} == _required_pattern_numbers(
+        "8码模式", days, zodiac_map, {"鼠"}
+    )
 
 
 def test_json_must_echo_requested_pattern_mode():
