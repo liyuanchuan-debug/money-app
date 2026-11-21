@@ -1298,6 +1298,7 @@ def _parse_and_validate(
     }
 
     used: set[int] = set()
+    camp_relaxed: set[int] = set()  # 仅在防守档无同阵营候选时豁免终检
     pool_idx = 0
     primary_idx = 0
 
@@ -1337,6 +1338,19 @@ def _parse_and_validate(
                 primary_idx = idx
             else:
                 pool_idx = idx
+
+        if candidate is None and slot_type == "defense" and z6_set:
+            # 同阵营候选已耗尽时最后才跨阵营兜底，避免整组分配直接死锁。
+            for n in sorted_pool:
+                if n in used or n == latest_number:
+                    continue
+                if _check_violations(n, slot_type, lead=lead, ignore_camp=True):
+                    continue
+                if not _zodiac_ok(list(used), n):
+                    continue
+                candidate = n
+                camp_relaxed.add(n)
+                break
 
         if candidate is None:
             raise ValueError(f"代码侧档位分配失败：{slot_type} 无法填充")
@@ -1726,13 +1740,12 @@ def _parse_and_validate(
             ):
                 logger.warning("回头肖「%s」双保险补位失败：2/3 档无合规深水号", return_zodiac)
 
-    # 6.6 多码阵型统一补到四象限硬配额；各象限优先非 ABA 生肖。
-    # 只替换非配额位、且不破坏生肖≤2。
-    pattern_forced: set[int] = set()  # 优先纳入的号（豁免阵营终检）
+    # 6.6 多码阵型直接按四象限配额重组，避免逐号换入受旧档位状态阻塞。
+    pattern_forced: set[int] = set()  # 配额号统一豁免阵营终检
     if pattern_mode in QUADRANT_QUOTAS:
         _quota_excluded_zodiacs = (
             {zodiac_map.get(int(latest_number), "")}
-            if pattern_mode == "16码模式" and ban_last_zodiac and not allow_last_zodiac_weak
+            if ban_last_zodiac and not allow_last_zodiac_weak
             else set()
         )
         _quota_groups = _pattern_priority_groups(
@@ -1742,83 +1755,44 @@ def _parse_and_validate(
             _quota_excluded_zodiacs,
             set(quadrant_aba_zodiacs or []),
         )
-        _must = [
-            n
-            for group in _quota_groups
-            for n in group
-            if n != latest_number
+        _remaining = [
+            n for group in _quota_groups for n in group if n != latest_number
         ]
-        _must_priority = {
-            n: priority
-            for priority, group in enumerate(_quota_groups)
-            for n in group
-        }
-        _protected = {n for n in all_nums if n in _must}
+        if len(_remaining) != total_slots:
+            raise ValueError(
+                f"{pattern_mode} 四象限候选不足：需要 {total_slots} 个，"
+                f"实际 {len(_remaining)} 个"
+            )
 
-        def _include_forced(n: int) -> bool:
-            nonlocal final_primary
-            for _slot in ("defense", "secondary", "primary_extra"):
-                _bucket = (
-                    final_defense if _slot == "defense"
-                    else final_secondary if _slot == "secondary"
-                    else final_primary_extra
-                )
-                if not _bucket:
-                    continue
-                if _slot == "secondary" and n in extreme_cold_numbers:
-                    continue  # 极寒不进 2 档
-                _check_slot = "primary" if _slot == "primary_extra" else _slot
-                if _check_violations(n, _check_slot, ignore_camp=True):
-                    continue
-                for _idx in range(len(_bucket) - 1, -1, -1):
-                    _old = _bucket[_idx]
-                    if _old in _protected:
-                        continue
-                    old_priority = _must_priority.get(_old)
-                    if (
-                        old_priority is not None
-                        and old_priority <= _must_priority[n]
-                    ):
-                        continue
-                    _trial = _all_nums_now()
-                    _trial[_trial.index(_old)] = n
-                    if len(set(_trial)) != total_slots:
-                        continue
-                    if zodiac_map:
-                        _cnt = Counter(
-                            zodiac_map.get(x, "") for x in _trial if zodiac_map.get(x)
-                        )
-                        if any(c > 2 for c in _cnt.values()):
-                            continue
-                    _bucket[_idx] = n
-                    all_nums[:] = _trial
-                    pattern_forced.add(n)
-                    return True
-            if (
-                final_primary not in _protected
-                and final_primary not in _must
-                and not _check_violations(n, "primary", lead=True, ignore_camp=True)
-            ):
-                _trial = _all_nums_now()
-                _trial[0] = n
-                _cnt = Counter(
-                    zodiac_map.get(x, "") for x in _trial if zodiac_map.get(x)
-                )
-                if len(set(_trial)) == total_slots and all(c <= 2 for c in _cnt.values()):
-                    final_primary = n
-                    all_nums[:] = _trial
-                    pattern_forced.add(n)
-                    return True
-            return False
+        def _take_quota(slot: str, current: int | None, lead: bool = False) -> int:
+            candidates = ([current] if current in _remaining else []) + [
+                n for n in _remaining if n != current
+            ]
+            for n in candidates:
+                if not _check_violations(n, slot, lead=lead, ignore_camp=True):
+                    _remaining.remove(n)
+                    return n
+            raise ValueError(f"{pattern_mode} 配额档位分配失败：{slot} 无法填充")
 
-        for _n in _must:
-            if _n in all_nums:
-                continue
-            if not _include_forced(_n):
-                logger.warning(
-                    "全包阵型：%s 无法纳入 %s（生肖≤2 或名额不足）",
-                    pattern_mode, _n,
-                )
+        _current_primary = [final_primary, *final_primary_extra]
+        _new_primary = [
+            _take_quota("primary", _current_primary[idx], lead=idx == 0)
+            for idx in range(tier_counts["primary"])
+        ]
+        _new_secondary = [
+            _take_quota("secondary", final_secondary[idx])
+            for idx in range(tier_counts["secondary"])
+        ]
+        _new_defense = [
+            _take_quota("defense", final_defense[idx])
+            for idx in range(tier_counts["defense"])
+        ]
+        final_primary = _new_primary[0]
+        final_primary_extra = _new_primary[1:]
+        final_secondary = _new_secondary
+        final_defense = _new_defense
+        all_nums[:] = _all_nums_now()
+        pattern_forced.update(_new_primary + _new_secondary + _new_defense)
 
     _validate_pattern_constraints(
         pattern_mode,
@@ -1866,7 +1840,7 @@ def _parse_and_validate(
         for idx, num in enumerate(all_nums):
             if idx < _defense_start:
                 continue  # 1 档主攻 / 2 档中坚 跨阵营合法
-            if num in _forced or num in pattern_forced:
+            if num in _forced or num in pattern_forced or num in camp_relaxed:
                 continue
             nz = zodiac_map.get(num, "")
             in_z6 = nz in z6_set

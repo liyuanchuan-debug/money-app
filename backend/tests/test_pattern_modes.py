@@ -304,6 +304,39 @@ def test_parser_repairs_each_quadrant_to_non_aba_numbers_first():
     )
 
 
+@pytest.mark.parametrize("pattern_mode", ["6码模式", "8码模式", "12码模式", "16码模式"])
+def test_defense_fill_degrades_camp_only_when_no_candidate_remains(pattern_mode):
+    case = CASES[pattern_mode]
+    days = {n: case["days"].get(n, 70) for n in range(1, 50)}
+    zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
+    primary, secondary, defense = case["tiers"]
+    parsed = {
+        "阵型模式": pattern_mode,
+        "1档": [{"number": n, "reason": "测试"} for n in primary],
+        "2档": [{"number": n, "reason": "测试"} for n in secondary],
+        "3档": [{"number": n, "reason": "测试"} for n in defense],
+    }
+    picks = _parse_and_validate(
+        parsed,
+        zodiac_map=zodiac_map,
+        extreme_cold_numbers={n for n in range(1, 50) if days[n] > 80},
+        recent_cold_break=set(),
+        previous_number=None,
+        missing_days=days,
+        latest_number=49,
+        z6_set=set(zodiac_map.values()),
+        camp_direction="cold",
+        allow_extreme_primary=True,
+        ban_last_zodiac=False,
+        pattern_mode=pattern_mode,
+    )
+    assert len(picks) == len(primary) + len(secondary) + len(defense)
+    if pattern_mode != "6码模式":
+        assert _required_pattern_numbers(pattern_mode, days, zodiac_map) == {
+            p["number"] for p in picks
+        }
+
+
 def test_json_must_echo_requested_pattern_mode():
     with pytest.raises(ValueError, match="阵型模式"):
         _parse_and_validate(
