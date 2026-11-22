@@ -304,12 +304,31 @@ def test_parser_repairs_each_quadrant_to_non_aba_numbers_first():
     )
 
 
+def test_quadrant_pool_applies_camp_before_priority_selection():
+    days = {n: 70 for n in range(1, 50)}
+    days.update({20: 90, 21: 100, 22: 45, 23: 50, 24: 8, 25: 12, 26: 2, 27: 5})
+    zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
+    groups = _pattern_priority_groups(
+        "8码模式",
+        days,
+        zodiac_map,
+        allowed_numbers=set(range(20, 28)),
+    )
+    assert groups == [[21, 20], [23, 22], [24, 25], [26, 27]]
+
+
+@pytest.mark.parametrize("camp_direction", ["heat", "cold"])
 @pytest.mark.parametrize("pattern_mode", ["6码模式", "8码模式", "12码模式", "16码模式"])
-def test_defense_fill_degrades_camp_only_when_no_candidate_remains(pattern_mode):
+def test_normal_market_keeps_every_tier_in_one_camp(pattern_mode, camp_direction):
     case = CASES[pattern_mode]
     days = {n: case["days"].get(n, 70) for n in range(1, 50)}
     zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
     primary, secondary, defense = case["tiers"]
+    selected = [*primary, *secondary, *defense]
+    camp_numbers = selected if camp_direction == "heat" else [
+        n for n in range(1, 50) if n not in selected
+    ]
+    z6_set = {zodiac_map[n] for n in camp_numbers}
     parsed = {
         "阵型模式": pattern_mode,
         "1档": [{"number": n, "reason": "测试"} for n in primary],
@@ -324,17 +343,94 @@ def test_defense_fill_degrades_camp_only_when_no_candidate_remains(pattern_mode)
         previous_number=None,
         missing_days=days,
         latest_number=49,
-        z6_set=set(zodiac_map.values()),
-        camp_direction="cold",
+        z6_set=z6_set,
+        camp_direction=camp_direction,
         allow_extreme_primary=True,
         ban_last_zodiac=False,
         pattern_mode=pattern_mode,
     )
-    assert len(picks) == len(primary) + len(secondary) + len(defense)
-    if pattern_mode != "6码模式":
-        assert _required_pattern_numbers(pattern_mode, days, zodiac_map) == {
-            p["number"] for p in picks
-        }
+    assert all(
+        (zodiac_map[p["number"]] in z6_set) == (camp_direction == "heat")
+        for p in picks
+    )
+
+
+def test_camp_filter_never_relaxes_to_fill_a_slot():
+    case = CASES["8码模式"]
+    days = {n: case["days"].get(n, 70) for n in range(1, 50)}
+    zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
+    primary, secondary, defense = case["tiers"]
+    parsed = {
+        "阵型模式": "8码模式",
+        "1档": [{"number": n, "reason": "测试"} for n in primary],
+        "2档": [{"number": n, "reason": "测试"} for n in secondary],
+        "3档": [{"number": n, "reason": "测试"} for n in defense],
+    }
+    with pytest.raises(ValueError, match="primary 无法填充"):
+        _parse_and_validate(
+            parsed,
+            zodiac_map=zodiac_map,
+            extreme_cold_numbers={1, 2},
+            recent_cold_break=set(),
+            previous_number=None,
+            missing_days=days,
+            latest_number=49,
+            z6_set=set(zodiac_map.values()),
+            camp_direction="cold",
+            allow_extreme_primary=True,
+            ban_last_zodiac=False,
+            pattern_mode="8码模式",
+        )
+
+
+@pytest.mark.parametrize(
+    ("camp_direction", "primary_camp", "z6_numbers", "extreme_exception"),
+    [
+        ("heat", "cold", {2, 3, 4, 5}, True),
+        ("cold", "heat", {1}, False),
+    ],
+)
+def test_bipolar_market_enforces_primary_reversal_and_defense_camp(
+    camp_direction, primary_camp, z6_numbers, extreme_exception
+):
+    case = CASES["6码模式"]
+    days = {n: case["days"].get(n, 70) for n in range(1, 50)}
+    if extreme_exception:
+        days[6] = 90
+    zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
+    z6_set = {zodiac_map[n] for n in z6_numbers}
+    primary, secondary, defense = case["tiers"]
+    parsed = {
+        "阵型模式": "6码模式",
+        "1档": [{"number": n, "reason": "测试"} for n in primary],
+        "2档": [{"number": n, "reason": "测试"} for n in secondary],
+        "3档": [{"number": n, "reason": "测试"} for n in defense],
+    }
+    picks = _parse_and_validate(
+        parsed,
+        zodiac_map=zodiac_map,
+        extreme_cold_numbers={n for n in range(1, 50) if days[n] > 80},
+        recent_cold_break=set(),
+        previous_number=None,
+        missing_days=days,
+        latest_number=49,
+        z6_set=z6_set,
+        camp_direction=camp_direction,
+        primary_camp=primary_camp,
+        bipolar_lock=True,
+        cold_defense_num=6 if extreme_exception else None,
+        allow_extreme_primary=True,
+        ban_last_zodiac=False,
+        pattern_mode="6码模式",
+    )
+    for pick in picks:
+        in_z6 = zodiac_map[pick["number"]] in z6_set
+        if pick["role"] == "primary":
+            assert in_z6 == (primary_camp == "heat")
+        elif extreme_exception and pick["number"] == 6:
+            assert pick["role"] == "defense" and not in_z6
+        else:
+            assert in_z6 == (camp_direction == "heat")
 
 
 def test_json_must_echo_requested_pattern_mode():

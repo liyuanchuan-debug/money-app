@@ -120,16 +120,18 @@ def _pattern_priority_groups(
     zodiac_map: dict[int, str] | None = None,
     excluded_zodiacs: set[str] | None = None,
     aba_zodiacs: set[str] | None = None,
+    allowed_numbers: set[int] | None = None,
 ) -> list[list[int]]:
     """按四象限硬配额选号；每个象限均优先避开 ABA 生肖。"""
     quotas = QUADRANT_QUOTAS.get(pattern_mode)
     if quotas is None:
         return []
+    allowed = allowed_numbers if allowed_numbers is not None else set(range(1, 50))
     quota_specs = [
-        ([n for n in range(1, 50) if missing_days.get(n, 0) > 80], quotas[0], True),
-        ([n for n in range(1, 50) if 40 <= missing_days.get(n, 0) <= 60], quotas[1], True),
-        ([n for n in range(1, 50) if 8 <= missing_days.get(n, 0) <= 15], quotas[2], False),
-        ([n for n in range(1, 50) if 1 <= missing_days.get(n, 0) <= 7], quotas[3], False),
+        ([n for n in allowed if missing_days.get(n, 0) > 80], quotas[0], True),
+        ([n for n in allowed if 40 <= missing_days.get(n, 0) <= 60], quotas[1], True),
+        ([n for n in allowed if 8 <= missing_days.get(n, 0) <= 15], quotas[2], False),
+        ([n for n in allowed if 1 <= missing_days.get(n, 0) <= 7], quotas[3], False),
     ]
     zodiac_counts: Counter[str] = Counter()
     quota_groups: list[list[int]] = []
@@ -291,26 +293,33 @@ def _build_system_prompt(pattern_mode: str = "6码模式") -> str:
     return f"""# 角色设定
 你是一个冷酷无情的【杀猪盘逆向博弈算法】。你只看规律和遗漏，核心任务是抓住庄家的“回头肖（A-B-A）”套路，绝不主观臆断。
 
-# 一、最高优先级：ABA 规则
+# 一、最高优先级：阵营绝对过滤（全部阵型、全部档位）
+1. 【能量透支杀热切冷】：1档只能选非最新6肖；2/3档只能选最新6肖；仅3档极品极寒可例外。
+2. 【能量透支杀冷切热】：1档只能选最新6肖；2/3档只能选非最新6肖，无例外。
+3. 【正常顺热/顺冷】：所有号码必须100%属于对应阵营；顺热=最新6肖，顺冷=非最新6肖。
+4. 绝不能为了凑四象限、遗漏区间、生肖或档位数量而跨阵营；同阵营候选不足就重做。
+
+# 二、ABA 规则
 {aba_rules}
 
-# 二、备选定盘（没有明显回头肖时）
+# 三、备选定盘（没有明显回头肖时）
 1. 近3期没有 A-B-A 规律 → 按【阵营过滤】判定顺冷/顺热。
 2. 【极寒破冰】：若上期开了极寒号，下期优先找该生肖的浅温号（10-20天）做回补。
 3. 【规避死温区】：绝对禁止挑选遗漏天数在【20天 - 35天】的号码，直接拉黑！
 
-# 三、本期阵型：{pattern_mode}（{cfg["pattern"]}，共 {sum(int(tiers[k]["count"]) for k in ("primary", "secondary", "defense"))} 注 / {total_amount} 元）
+# 四、本期阵型：{pattern_mode}（{cfg["pattern"]}，共 {sum(int(tiers[k]["count"]) for k in ("primary", "secondary", "defense"))} 注 / {total_amount} 元）
 {cfg["pool_rule"]}
 - 【同肖去重】：单一生肖最多出现 2 次。
 - 【死刑区】：遗漏 20-35 天的号码，任何档位、任何码数模式一律禁止！
 
-# 四、强制内部自检（防犯错）
-0. {aba_self_check}
-1. 我选的号里有没有 20-35 天的死温号？（有就全部重做）
-2. 生肖是不是超过了 2 个？
-3. 档位数量是否严格等于 {p_cfg["count"]}/{s_cfg["count"]}/{d_cfg["count"]}，总额是否等于 {total_amount} 元？
+# 五、强制内部自检（防犯错）
+0. 所有档位是否严格遵守阵营，未用任何跨阵营号码凑数？
+1. {aba_self_check}
+2. 我选的号里有没有 20-35 天的死温号？（有就全部重做）
+3. 生肖是不是超过了 2 个？
+4. 档位数量是否严格等于 {p_cfg["count"]}/{s_cfg["count"]}/{d_cfg["count"]}，总额是否等于 {total_amount} 元？
 
-# 五、输出格式（纯 JSON，禁止任何解释）
+# 六、输出格式（纯 JSON，禁止任何解释）
 {output_template}"""
 
 
@@ -385,11 +394,11 @@ def _build_user_prompt(
                 f"主攻必须转向遗漏>80天极品极寒（无则 >60 天深水盲区冷号）"
             )
         lines.append(f"  【极寒破冰回补】{streak_stats.get('极寒破冰回补', '否')}")
-        lines.append(f"  ★ 最终阵营（只约束 3 档防守）：{'顺热期=3档只能选最新6肖' if camp_direction == 'heat' else '顺冷期=3档只能选非最新6肖'}")
+        lines.append("  ★ 阵营绝对过滤：1/2/3档全部遵守；正常期全同阵营，变盘期主攻与2/3档反向")
         if return_zodiac:
             lines.append(
-                f"  ★★ 回头肖强制：1 档主攻必须是「{return_zodiac}」的号码（无视阵营），"
-                f"且 2/3 档必须再补一个「{return_zodiac}」遗漏 >40 天的深水号"
+                f"  ★★ 回头肖强制：1 档主攻必须是「{return_zodiac}」的号码，且仍须服从阵营；"
+                f"2/3 档必须再补一个「{return_zodiac}」遗漏 >40 天的同阵营深水号"
             )
         lines.append(f"  ★ 允许极寒进主攻：{streak_stats.get('允许极寒进主攻', '?')}（是=1档可选遗漏>80天极寒号）")
         lines.append(f"  ★ 顺热极热优先：{streak_stats.get('顺热极热优先', '?')}（是=主攻优先 1-7 天极热号）")
@@ -403,7 +412,7 @@ def _build_user_prompt(
                 f"  ★ 四象限 ABA 避让：近3期 A-B-A 生肖为 {quadrant_aba_zodiacs}；"
                 "每个象限先选其他生肖，非 ABA 号码不足配额时才回补"
             )
-        lines.append("  ★ 阵营放松：1/2 档允许跨阵营；只有 3 档必须遵守大盘阵营")
+        lines.append("  ★ 阵营禁令：任何阵型、任何档位都不得跨阵营凑数；仅杀热切冷3档极品极寒例外")
         lines.append("  ★ 温号雷区：遗漏 20-35 天的号码，任何档位一律禁止")
         lines.append(f"  ★ 防回马枪：{streak_stats.get('防回马枪是否启用', '否（已废除）')}（不再强制塞上期生肖）")
         lines.append(f"  ★ 屏蔽上期生肖：{streak_stats.get('屏蔽上期生肖', '否')}（是=本期全部注数禁止上期生肖）")
@@ -413,17 +422,17 @@ def _build_user_prompt(
         lines.append("  （无数据）")
     lines.append("")
 
-    # === 阵营过滤（只约束 3 档）：明确标注当前大盘方向 ===
+    # === 阵营绝对过滤：所有阵型、所有档位 ===
     camp_label = "顺热期" if camp_direction == "heat" else "顺冷期"
     if camp_direction == "heat":
-        camp_desc = "3 档防守必须从最新6肖对应的号码里挑；1/2 档可跨阵营（抓回头肖反扑）。"
+        camp_desc = "正常顺热时所有号码只能选最新6肖；杀热切冷时1档改选非6肖，仅3档极品极寒例外。"
     else:
-        camp_desc = "3 档防守必须从非最新6肖号码里挑；1/2 档可跨阵营（抓回头肖反扑）。"
-    lines.append(f"=== 【阵营过滤 - 只约束 3 档】当前大盘方向：{camp_label} ===")
+        camp_desc = "正常顺冷时所有号码只能选非最新6肖；杀冷切热时1档只能选最新6肖，2/3档只能选非6肖，无例外。"
+    lines.append(f"=== 【阵营绝对过滤 - 全部档位】当前大盘方向：{camp_label} ===")
     lines.append(f"  规则：{camp_desc}")
     if return_zodiac:
         lines.append(
-            f"  例外（最高优先级）：回头肖「{return_zodiac}」必须进 1 档，2/3 档再补一个它的 >40 天深水号。"
+            f"  回头肖「{return_zodiac}」仍须服从阵营；2/3 档只能补它的同阵营 >40 天深水号。"
         )
     if streak_stats:
         lines.append(f"  判定依据：{streak_stats.get('大盘反转熔断', '近两期冷热交替，按上期生肖定阵营')}")
@@ -434,10 +443,7 @@ def _build_user_prompt(
         non_z6_nums = sorted([n for n, z in (zodiac_map or {}).items() if z not in z6_set])
         lines.append(f"  6肖对应号码（{len(z6_nums)}个）：{z6_nums}")
         lines.append(f"  非6肖号码（{len(non_z6_nums)}个）：{non_z6_nums}")
-        if camp_direction == "heat":
-            lines.append(f"  ⚠️ 3 档防守只能从上面「6肖对应号码」里挑；1/2 档可跨阵营。")
-        else:
-            lines.append(f"  ⚠️ 3 档防守只能从上面「非6肖号码」里挑；1/2 档可跨阵营。")
+        lines.append("  ⚠️ 1/2/3档都必须服从各自阵营，绝对禁止用另一阵营号码凑数。")
     lines.append("")
 
     # 号码 → 生肖映射：优先用路由层给的全年 49 号完整映射；缺失时从最新6肖号码组推导
@@ -1053,15 +1059,27 @@ def _parse_and_validate(
                     f"杀规律期：{n}({zodiac_map.get(n, '?')}) 属 A-B-A 生肖，"
                     f"禁止做 1 档主攻"
                 )
-        # 阵营绝对过滤：只约束 3 档防守；1/2 档允许跨阵营抓回头肖
-        if z6_set and not ignore_camp and slot == "defense":
+        # 阵营绝对过滤：变盘时主攻反向、2/3档跟大盘；正常期三档同阵营。
+        if z6_set and not ignore_camp:
             n_zodiac = zodiac_map.get(n, "")
             in_z6 = n_zodiac in z6_set
-            camp_name = "顺热期(6肖)" if camp_direction == "heat" else "顺冷期(非6肖)"
-            if camp_direction == "heat" and not in_z6:
-                v.append(f"阵营违规：{camp_name}3档必须选最新6肖，{n}({n_zodiac})不在6肖")
-            elif camp_direction == "cold" and in_z6:
-                v.append(f"阵营违规：{camp_name}3档必须选非最新6肖，{n}({n_zodiac})在6肖里")
+            required_camp = primary_camp_eff if slot == "primary" else camp_direction
+            want_in = required_camp == "heat"
+            extreme_defense_exception = (
+                bipolar_lock
+                and primary_camp_eff == "cold"
+                and camp_direction == "heat"
+                and slot == "defense"
+                and n in extreme_cold_numbers
+            )
+            role_name = {"primary": "1档", "secondary": "2档", "defense": "3档"}[slot]
+            if not extreme_defense_exception and (in_z6 != want_in):
+                required_label = "最新6肖" if want_in else "非最新6肖"
+                actual_label = "在6肖里" if in_z6 else "不在6肖"
+                v.append(
+                    f"阵营违规：{role_name}必须选{required_label}，"
+                    f"{n}({n_zodiac}){actual_label}"
+                )
         # 顺热连庄特权：主攻第一注必须是上期生肖
         if slot == "primary" and lead and primary_zodiac_required:
             if zodiac_map.get(n, "") != primary_zodiac_required:
@@ -1124,9 +1142,9 @@ def _parse_and_validate(
                     v.append(
                         f"选号区间：2档只能选遗漏10-15天浅温或40-60天深水，{n}遗漏{_d}天不符"
                     )
-            elif not (36 <= _d <= 50):
+            elif not (36 <= _d <= 50 or _d > 80):
                 v.append(
-                    f"选号区间：3档只能选遗漏36-50天中深水，{n}遗漏{_d}天不符"
+                    f"选号区间：3档只能选遗漏36-50天中深水或>80天极寒，{n}遗漏{_d}天不符"
                 )
         # 温号雷区：20-35 天号码全档封杀（任何模式都生效）
         _dw = missing_days.get(n, 999)
@@ -1298,7 +1316,6 @@ def _parse_and_validate(
     }
 
     used: set[int] = set()
-    camp_relaxed: set[int] = set()  # 仅在防守档无同阵营候选时豁免终检
     pool_idx = 0
     primary_idx = 0
 
@@ -1338,19 +1355,6 @@ def _parse_and_validate(
                 primary_idx = idx
             else:
                 pool_idx = idx
-
-        if candidate is None and slot_type == "defense" and z6_set:
-            # 同阵营候选已耗尽时最后才跨阵营兜底，避免整组分配直接死锁。
-            for n in sorted_pool:
-                if n in used or n == latest_number:
-                    continue
-                if _check_violations(n, slot_type, lead=lead, ignore_camp=True):
-                    continue
-                if not _zodiac_ok(list(used), n):
-                    continue
-                candidate = n
-                camp_relaxed.add(n)
-                break
 
         if candidate is None:
             raise ValueError(f"代码侧档位分配失败：{slot_type} 无法填充")
@@ -1588,8 +1592,8 @@ def _parse_and_validate(
         """把 n 强制塞进 3 档；找不到可替换位则放弃。"""
         if n is None or n in all_nums or n == latest_number:
             return False
-        # 极寒防守属极端对冲位，豁免阵营限制（否则顺热期永远塞不进去）
-        if _check_violations(n, "defense", ignore_camp=(n == cold_defense_num)):
+        # 仅在杀热切冷时允许3档极品极寒例外，其余场景严禁跨阵营。
+        if _check_violations(n, "defense"):
             return False
         for idx in range(len(final_defense) - 1, -1, -1):
             if final_defense[idx] in _forced:
@@ -1740,20 +1744,27 @@ def _parse_and_validate(
             ):
                 logger.warning("回头肖「%s」双保险补位失败：2/3 档无合规深水号", return_zodiac)
 
-    # 6.6 多码阵型直接按四象限配额重组，避免逐号换入受旧档位状态阻塞。
-    pattern_forced: set[int] = set()  # 配额号统一豁免阵营终检
+    # 6.6 多码阵型在四象限配额内重组，但阵营绝对过滤不得降级。
     if pattern_mode in QUADRANT_QUOTAS:
         _quota_excluded_zodiacs = (
             {zodiac_map.get(int(latest_number), "")}
             if ban_last_zodiac and not allow_last_zodiac_weak
             else set()
         )
+        _quota_allowed_numbers = None
+        if z6_set and primary_camp_eff == camp_direction:
+            _want_in = camp_direction == "heat"
+            _quota_allowed_numbers = {
+                n for n in range(1, 50)
+                if (zodiac_map.get(n, "") in z6_set) == _want_in
+            }
         _quota_groups = _pattern_priority_groups(
             pattern_mode,
             missing_days,
             zodiac_map,
             _quota_excluded_zodiacs,
             set(quadrant_aba_zodiacs or []),
+            _quota_allowed_numbers,
         )
         _remaining = [
             n for group in _quota_groups for n in group if n != latest_number
@@ -1769,7 +1780,7 @@ def _parse_and_validate(
                 n for n in _remaining if n != current
             ]
             for n in candidates:
-                if not _check_violations(n, slot, lead=lead, ignore_camp=True):
+                if not _check_violations(n, slot, lead=lead):
                     _remaining.remove(n)
                     return n
             raise ValueError(f"{pattern_mode} 配额档位分配失败：{slot} 无法填充")
@@ -1792,7 +1803,6 @@ def _parse_and_validate(
         final_secondary = _new_secondary
         final_defense = _new_defense
         all_nums[:] = _all_nums_now()
-        pattern_forced.update(_new_primary + _new_secondary + _new_defense)
 
     _validate_pattern_constraints(
         pattern_mode,
@@ -1833,23 +1843,36 @@ def _parse_and_validate(
         raise ValueError(f"明牌号 {previous_number} 溜进主攻")
     if final_primary in recent_cold_break:
         raise ValueError(f"刚破冷号 {final_primary} 溜进主攻")
-    # 阵营最终校验：只约束 3 档防守（1/2 档允许跨阵营抓回头肖）
-    # 强制防守位（极寒防守）豁免阵营 —— 它是极端对冲位，不受大盘方向约束
+    # 阵营最终校验：全部阵型、全部档位严禁跨阵营。
     if z6_set and zodiac_map:
-        _defense_start = tier_counts["primary"] + tier_counts["secondary"]
+        _secondary_start = tier_counts["primary"]
+        _defense_start = _secondary_start + tier_counts["secondary"]
         for idx, num in enumerate(all_nums):
-            if idx < _defense_start:
-                continue  # 1 档主攻 / 2 档中坚 跨阵营合法
-            if num in _forced or num in pattern_forced or num in camp_relaxed:
-                continue
+            if idx < _secondary_start:
+                role_name = "1档"
+                camp_eff = primary_camp_eff
+            elif idx < _defense_start:
+                role_name = "2档"
+                camp_eff = camp_direction
+            else:
+                role_name = "3档"
+                camp_eff = camp_direction
             nz = zodiac_map.get(num, "")
             in_z6 = nz in z6_set
-            camp_eff = camp_direction
-            camp_name = "顺热期(6肖)" if camp_eff == "heat" else "顺冷期(非6肖)"
-            if camp_eff == "heat" and not in_z6:
-                raise ValueError(f"阵营违规：{camp_name} {num}({nz}) 不在最新6肖")
-            if camp_eff == "cold" and in_z6:
-                raise ValueError(f"阵营违规：{camp_name} {num}({nz}) 在最新6肖里")
+            extreme_defense_exception = (
+                bipolar_lock
+                and primary_camp_eff == "cold"
+                and camp_direction == "heat"
+                and role_name == "3档"
+                and num in extreme_cold_numbers
+            )
+            if not extreme_defense_exception and in_z6 != (camp_eff == "heat"):
+                required_label = "最新6肖" if camp_eff == "heat" else "非最新6肖"
+                actual_label = "在最新6肖里" if in_z6 else "不在最新6肖"
+                raise ValueError(
+                    f"阵营违规：{role_name}必须选{required_label}，"
+                    f"{num}({nz}){actual_label}"
+                )
     # 回头肖最终校验：1 档必须是该生肖
     if return_zodiac and zodiac_map.get(final_primary, "") != return_zodiac:
         raise ValueError(
