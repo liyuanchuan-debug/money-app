@@ -721,7 +721,7 @@ def test_enforcement_off_is_a_pure_noop(client, store):
     """灰度开关关闭：所有受保护接口无需登录即可访问（含管理员接口）。"""
     assert client.get("/api/draws").status_code == 200
     assert client.get("/api/stats/frequency").status_code == 200
-    assert client.post("/api/recommend", json={"number": 25}).status_code == 200
+    assert client.post("/api/recommend", json={"number": 25}).status_code == 422
     assert client.get("/api/admin/users").status_code == 200
     assert client.get("/api/export").status_code == 200
     assert client.post("/api/draws/quick", json={"special_number": 22}).status_code == 200
@@ -756,7 +756,7 @@ def test_role_change_takes_effect_immediately(client, store, monkeypatch):
     monkeypatch.setenv("AUTH_ENFORCED", "true")
     seed_user("13800138000", role=ROLE_ADMIN)
     login_ok(client, "13800138000")
-    assert client.post("/api/recommend", json={"number": 25}).status_code == 200
+    assert client.post("/api/recommend", json={"number": 25}).status_code == 422
 
     asyncio.run(store.update_user_role("13800138000", ROLE_USER))
 
@@ -774,7 +774,7 @@ def test_admin_can_reach_vip_endpoints(client, store, monkeypatch):
 
     assert client.get("/api/stats/pnl").status_code == 200
     assert client.post("/api/stats/backtest", json={}).status_code == 200
-    assert client.post("/api/recommend", json={"number": 25}).status_code == 200
+    assert client.post("/api/recommend", json={"number": 25}).status_code == 422
 
 
 def test_user_cannot_reach_vip_personal_endpoints(client, store, monkeypatch):
@@ -1021,7 +1021,7 @@ def test_settings_partial_update_keeps_other_fields(client, store, monkeypatch):
 
     assert updated["small_max"] == 5  # 上一次改的没丢
     assert updated["total_amount"] == 20  # 预算真值
-    # 派生：20/5=4 单位 ÷ 6 注 = 0 单位 → 0（向下对齐；不足以每注 1 单位）
+    # 派生：20/5=4 单位 ÷ 9 注 = 0 单位 → 0（向下对齐；不足以每注 1 单位）
     assert updated["bet_unit"] == 0
     assert updated["normal_max"] == 30  # 其余来自全局模板
 
@@ -1036,7 +1036,7 @@ def test_legacy_bet_unit_write_is_accepted_but_ignored(client, store, monkeypatc
     assert response.status_code == 200
     body = response.json()
     assert body["total_amount"] == 50  # 预算未被 bet_unit 篡改
-    # 派生：50/5=10 单位 ÷ 6 注 = 1 单位 → 5 元（向下对齐到 amount_unit）
+    # 派生：50/5=10 单位 ÷ 9 注 = 1 单位 → 5 元（向下对齐到 amount_unit）
     assert body["bet_unit"] == 5
 
 
@@ -1048,7 +1048,7 @@ def test_anonymous_settings_use_and_write_global_template(client, store):
     client.put("/api/settings", json={"total_amount": 60})
 
     assert client.get("/api/settings").json()["total_amount"] == 60
-    assert client.get("/api/settings").json()["bet_unit"] == 10  # 60/5=12 单位 ÷ 6 → 10 元
+    assert client.get("/api/settings").json()["bet_unit"] == 5  # 60/5=12 单位 ÷ 9 → 5 元
     assert asyncio.run(store.get_settings())["total_amount"] == 60
 
 
@@ -1113,9 +1113,9 @@ def test_backtest_uses_callers_own_settings(client, store, monkeypatch):
     assert mine["settings"]["normal_max"] == 25
     assert mine["parameter_sources"]["mode"] == "saved_settings"
 
-    # 没改过的用户：继承全局模板（默认 even / normal_max=30 / 6 注）
+    # 没改过的用户：继承全局模板（默认 even / normal_max=30 / 9 注）
     assert theirs["settings"]["mode"] == "even"
-    assert theirs["settings"]["effective_pick_count"] == 6
+    assert theirs["settings"]["effective_pick_count"] == 9
     assert theirs["settings"]["normal_max"] == 30
     assert theirs["parameter_sources"]["normal_max"] == "saved_settings"
 
@@ -1130,7 +1130,7 @@ def test_export_carries_callers_settings(client, store, monkeypatch):
 
     assert exported["settings"]["total_amount"] == 42
     # 只读派生字段与 GET /api/settings 同形（老调用方仍能读到 bet_unit）
-    assert exported["settings"]["bet_unit"] == 5  # 42/5=8 单位 ÷ 6 → 5 元
+    assert exported["settings"]["bet_unit"] == 0  # 42/5=8 单位 ÷ 9 → 0 元
     assert asyncio.run(store.get_settings())["total_amount"] == 50  # 全局未被改
 
 

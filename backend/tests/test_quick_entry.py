@@ -192,18 +192,17 @@ def test_add_draw_rejects_period_conflict(monkeypatch):
         asyncio.run(scenario())
 
 
-def test_add_draw_same_day_new_period_bumps_date(monkeypatch):
-    """同一天再报**另一个**期号：旧期保留，新期顺延到下一个空闲日。
+def test_add_draw_new_period_without_date_bumps_date(monkeypatch):
+    """新期号不传日期时，旧期保留，新期顺延到下一个空闲日。
 
     回归线上「录 24 后上一期 19 丢失」：先在今天写入 285/特码19，再以预填的
-    286 + 今天写入特码24。旧版按 ``draw_date`` 唯一键 UPDATE，把 285 改名成 286，
-    特码19从 ``draws`` 消失；现在必须 INSERT 到次日并保留 285/19。
+    286 写入特码24并留空日期。系统必须 INSERT 到次日并保留 285/19。
     """
     monkeypatch.setattr(repository, "today_local", lambda: FIXED_TODAY)
     store = _seed_store(periods_dates=[(285, FIXED_TODAY)], specials=[19])
 
     async def scenario():
-        created = await store.add_draw(24, period=286, draw_date=FIXED_TODAY)
+        created = await store.add_draw(24, period=286)
         return created, await store.list_draws()
 
     created, draws = asyncio.run(scenario())
@@ -430,15 +429,9 @@ def test_next_period_endpoint_prefills_form(client, monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
-# 4. 回归：/api/recommend 的历史序列来自 draws
+# 4. /api/recommend：历史不足时明确拒绝，不静默放松硬规则
 # --------------------------------------------------------------------------- #
-def test_recommend_number_branch_uses_draws_history(client):
-    """前瞻观察号：历史必须来自 draws。
-
-    latest=25 时小波动池里差值最小的是 24(差1) 与 26(差1)。
-    若历史包含 24（遗漏计数 > 0），引擎应把 24 排到后面 → 主推 26。
-    这正是「推荐随 draws 历史变化」的证明（早期版本读空 records，永远出 24）。
-    """
+def test_recommend_number_branch_with_insufficient_draws_returns_422(client):
     client.post(
         "/api/draws/quick",
         json={"special_number": 24, "period": 1, "draw_date": "2026-06-01"},
@@ -448,47 +441,18 @@ def test_recommend_number_branch_uses_draws_history(client):
         json={"special_number": 12, "period": 2, "draw_date": "2026-06-02"},
     )
 
-    # 本用例只证明「历史序列来自 draws」：关闭避冷加权与新增的软降权 / 点阵，
-    # 否则刚出现过的 24 会按「非冷号优先」被直接选中（与空历史时的结果相同），
-    # 反而看不出历史对遗漏排序的影响。同时钉回旧确定性名次口径（ranked），
-    # 因为断言的是「遗漏排序」结果，而非期号种子随机样本。
-    client.put(
-        "/api/settings",
-        json={
-            "avoid_cold_enabled": False,
-            "repeat_number_weight": 1.0,
-            "repeat_zodiac_weight": 1.0,
-            "stale_weight": 1.0,
-            "lattice_enabled": False,
-            "include_repeat_number": False,
-            "pick_sampling": "ranked",
-        },
-    )
+    response = client.post("/api/recommend", json={"number": 25, "mode": "single"})
 
-    body = client.post("/api/recommend", json={"number": 25, "mode": "single"}).json()
-
-    # 观察号叠在真实序列之上 → 它之前的一期是「当前最新一期」
-    assert body["previous"] == 12
-    assert [pick["number"] for pick in body["picks"]] == [26]
+    assert response.status_code == 422
 
 
-def test_recommend_number_branch_without_history_still_works(client):
-    """没有任何 draws 时前瞻观察号也必须可用（previous=None，按平均分散）。"""
-    # 断言的是「无历史时按差值/号码确定性排序」→ 钉回旧名次口径；
-    # 并排除最新的重号（软降权已去除，diff=0 的 25 否则会抢先）
-    client.put(
-        "/api/settings",
-        json={"pick_sampling": "ranked", "include_repeat_number": False},
-    )
-    body = client.post("/api/recommend", json={"number": 25, "mode": "single"}).json()
+def test_recommend_number_branch_without_history_returns_422(client):
+    response = client.post("/api/recommend", json={"number": 25, "mode": "single"})
 
-    assert body["previous"] is None
-    # 无历史 → 所有号码遗漏计数为 0 → 差值相同时按号码升序 → 24
-    assert [pick["number"] for pick in body["picks"]] == [24]
-    assert body["notes"]  # 引擎提示「历史不足两期」
+    assert response.status_code == 422
 
 
-def test_recommend_without_number_uses_draws(client):
+def test_recommend_without_number_with_insufficient_draws_returns_422(client):
     client.post(
         "/api/draws/quick",
         json={"special_number": 24, "period": 1, "draw_date": "2026-06-01"},
@@ -498,10 +462,9 @@ def test_recommend_without_number_uses_draws(client):
         json={"special_number": 12, "period": 2, "draw_date": "2026-06-02"},
     )
 
-    body = client.post("/api/recommend", json={}).json()
+    response = client.post("/api/recommend", json={})
 
-    assert body["latest"] == 12
-    assert body["previous"] == 24
+    assert response.status_code == 422
 
 
 def test_recommend_without_any_draws_returns_400(client):

@@ -51,7 +51,12 @@ from services.lottery import (
     replay_predict_wave_band,
     with_derived_settings,
 )
-from services.pnl import PATTERN_MODES, apply_settlement, build_pending_round
+from services.pnl import (
+    PATTERN_MODES,
+    apply_settlement,
+    build_pending_round,
+    normalize_pattern_mode,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -241,9 +246,9 @@ async def update_settings(payload: SettingsPatch, actor=Depends(require_actor)):
 async def post_recommend(
     payload: RecommendRequest | None = None, actor=Depends(require_vip)
 ):
-    """生成一期推荐（DeepSeek AI 驱动）。
+    """生成一期推荐（纯本地确定性规则驱动）。
 
-    数据来源：draws 表最新几期开奖 → 组装成 AI 输入 → 调 DeepSeek API → 返回候选号码。
+    数据来源：draws 表最新几期开奖 → 本地规则回溯分配 → 返回候选号码。
 
     输入给 AI 的数据：
     - 最新一期特码
@@ -256,10 +261,10 @@ async def post_recommend(
     """
     from datetime import timedelta, date as date_cls
 
-    from services.deepseek import (
+    from services.rule_engine import (
+        RuleEngineError,
         build_pattern_payload,
-        call_deepseek,
-        normalize_pattern_mode,
+        generate_recommendation,
     )
     from services.mark_six import (
         zodiac_of,
@@ -838,39 +843,21 @@ async def post_recommend(
     streak_stats["屏蔽上期生肖"] = "是" if ban_last_zodiac else "否"
     streak_stats["上期同肖暗箭例外"] = "是" if allow_last_zodiac_weak else "否"
 
-    # --- 调 DeepSeek（含铁律硬校验 + 违规重试） ---
-    ai_target_period = await store.suggest_next_period()
+    # --- 纯本地规则引擎：确定性选号，无网络、无 AI 重试 ---
     try:
-        ai_result = await call_deepseek(
+        ai_result = generate_recommendation(
             latest_number=int(latest),
-            previous_numbers=[int(n) for n in previous_numbers],
-            zodiac_6_recent=zodiac_6_recent,
-            extreme_cold=extreme_cold,
-            number_pool=number_pool,
-            total_amount=int(settings.get("total_amount", 50)),
-            amount_unit=int(settings.get("amount_unit", 5)),
-            zodiac_map=zodiac_map,
-            extreme_cold_numbers=extreme_cold_numbers,
-            recent_cold_break=recent_cold_break,
             previous_number=int(previous) if previous is not None else None,
+            recent_cold_break=recent_cold_break,
             missing_days=missing_days,
-            streak_stats=streak_stats or None,
+            zodiac_map=zodiac_map,
             z6_set=z6_set,
             camp_direction=camp_direction,
-            primary_camp=primary_camp,
-            sort_base=sort_base,
             primary_zodiac_required=primary_zodiac_required,
             cold_defense_num=cold_defense_num,
-            hot_defense_num=hot_defense_num,
-            polar_mode=polar_mode,
-            warm_fuse=warm_fuse,
             allow_extreme_primary=allow_extreme_primary,
-            hot_first=hot_first,
-            horse_guard=horse_guard,
             ban_last_zodiac=ban_last_zodiac,
             allow_last_zodiac_weak=allow_last_zodiac_weak,
-            target_period=ai_target_period,
-            latest_gap=recent_gap_days[0] if recent_gap_days else None,
             return_zodiac=return_zodiac,
             aba_zodiacs=(
                 sorted(aba_zodiacs)
@@ -882,16 +869,16 @@ async def post_recommend(
             ),
             pattern_mode=payload.pattern_mode,
         )
-    except RuntimeError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except RuleEngineError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     ai_picks = ai_result.get("picks", [])
     if not ai_picks:
-        raise HTTPException(status_code=502, detail="DeepSeek 未返回有效 picks")
+        raise HTTPException(status_code=422, detail="本地规则未返回有效 picks")
 
     market_judgment = ai_result.get("market_judgment", "")
-    ai_attempts = int(ai_result.get("attempts", 1))
-    ai_violations = list(ai_result.get("violations", []))
+    ai_attempts = 0
+    ai_violations: list[str] = []
     pattern_mode_out = str(ai_result.get("pattern_mode") or "6码模式")
 
     # --- 补齐前端需要的元信息 ---
@@ -1187,6 +1174,11 @@ async def post_recommend(
         else:
             _p["reason"] = f"{_z6_txt}{_tier_txt}·遗漏{_days}天，防守补位"
 
+    # 理由与选号来自同一本地规则结果，避免下游覆盖出另一套解释。
+    _local_reasons = {int(p["number"]): str(p.get("reason", "")) for p in ai_picks}
+    for _p in picks_out:
+        _p["reason"] = _local_reasons.get(_p["number"], _p["reason"])
+
     # --- 同肖优选对比（同肖双选强制解释，代码生成，防 AI 瞎编）---
     same_zodiac_comparison: list[str] = []
     for _z, _sel in _z_members.items():
@@ -1298,7 +1290,7 @@ async def post_recommend(
 
     result: dict = {
         "status": "ok",
-        "source": "deepseek",
+        "source": "local_rules",
         "latest": int(latest),
         "latest_zodiac": latest_zodiac,
         "latest_zodiac_code": latest_zodiac_code,
@@ -1335,7 +1327,7 @@ async def post_recommend(
         "number_frequency": local_number_freq,
         "missing_waves": local_missing_waves,
         "notes": [
-            "本期推荐由 DeepSeek AI 生成，不构成任何中奖保证。"
+            "本期推荐由本地确定性规则生成，不构成任何中奖保证。"
             "每个号码等概率，单期命中概率 = 选号数 / 49。",
             f"资金阵型（{pattern_mode_out}）：{_tier_text}，共 {len(picks_out)} 注 {total_amount} 元。",
         ],
