@@ -850,6 +850,8 @@ async def post_recommend(
             previous_number=int(previous) if previous is not None else None,
             recent_cold_break=recent_cold_break,
             missing_days=missing_days,
+            recent_gap_days=recent_gap_days[:3],
+            previous_numbers=previous_numbers,
             zodiac_map=zodiac_map,
             z6_set=z6_set,
             camp_direction=camp_direction,

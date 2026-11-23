@@ -1,6 +1,6 @@
 """纯本地、确定性的财富密码规则引擎。
 
-选号、四象限配额、生肖上限、档位和理由均由此模块统一生成；
+选号、三类池动态配额、生肖上限、档位和理由均由此模块统一生成；
 不读取 API Key、不访问网络、不使用随机数或当前时间。
 """
 
@@ -12,18 +12,24 @@ from typing import Any, Callable
 from services.pnl import normalize_pattern_mode
 
 
-QUADRANT_QUOTAS: dict[str, tuple[int, int, int, int]] = {
-    "8码模式": (2, 2, 2, 2),
-    "12码模式": (4, 3, 3, 2),
-    "16码模式": (5, 4, 4, 3),
+POOL_QUOTAS: dict[str, tuple[int, int, int]] = {
+    "6码模式": (2, 2, 2),
+    "8码模式": (3, 3, 2),
+    "12码模式": (5, 4, 3),
+    "16码模式": (6, 5, 5),
 }
 
-QUADRANTS = (
-    ("extreme_cold", "极寒"),
-    ("deep", "深水"),
-    ("shallow", "浅温"),
-    ("hot", "极热"),
+POOLS = (
+    ("extreme", "极端号"),
+    ("deep", "深水号"),
+    ("warm", "温号"),
 )
+
+THERMAL_STATE_LABELS = {
+    "blacklist": "温号拉黑期",
+    "all_extreme": "近3期全极端",
+    "normal": "常规三足期",
+}
 
 PATTERN_CONFIG: dict[str, dict[str, Any]] = {
     "6码模式": {
@@ -33,7 +39,7 @@ PATTERN_CONFIG: dict[str, dict[str, Any]] = {
             "secondary": {"count": 2, "amount": 10, "key": "2档_中坚_10元"},
             "defense": {"count": 3, "amount": 5, "key": "3档_防守_5元"},
         },
-        "pool_rule": "主攻极寒/极热；中坚一浅温一深水；防守一极寒加两中深水",
+        "pool_rule": "主攻遵守阵营/ABA约束；极端/深水/温号按近3期动态配额",
     },
     "8码模式": {
         "pattern": "2-3-3",
@@ -42,7 +48,7 @@ PATTERN_CONFIG: dict[str, dict[str, Any]] = {
             "secondary": {"count": 3, "amount": 5, "key": "2档_中坚_5元"},
             "defense": {"count": 3, "amount": 5, "key": "3档_防守_5元"},
         },
-        "pool_rule": "极寒/深水/浅温/极热严格按 2/2/2/2 配额",
+        "pool_rule": "极端/深水/温号按近3期动态规则分配",
     },
     "12码模式": {
         "pattern": "2-4-6",
@@ -51,7 +57,7 @@ PATTERN_CONFIG: dict[str, dict[str, Any]] = {
             "secondary": {"count": 4, "amount": 5, "key": "2档_中坚_5元"},
             "defense": {"count": 6, "amount": 5, "key": "3档_防守_5元"},
         },
-        "pool_rule": "极寒/深水/浅温/极热严格按 4/3/3/2 配额",
+        "pool_rule": "极端/深水/温号按近3期动态规则分配",
     },
     "16码模式": {
         "pattern": "3-6-7",
@@ -60,7 +66,7 @@ PATTERN_CONFIG: dict[str, dict[str, Any]] = {
             "secondary": {"count": 6, "amount": 5, "key": "2档_中坚_5元"},
             "defense": {"count": 7, "amount": 5, "key": "3档_防守_5元"},
         },
-        "pool_rule": "极寒/深水/浅温/极热严格按 5/4/4/3 配额",
+        "pool_rule": "极端/深水/温号按近3期动态规则分配",
     },
 }
 
@@ -69,29 +75,76 @@ class RuleEngineError(ValueError):
     """硬规则下确实无可行解。"""
 
 
-def _quadrant_of(days: int) -> str | None:
-    if days > 80:
-        return "extreme_cold"
+def _pool_of(days: int) -> str | None:
+    if days > 80 or 0 <= days < 10:
+        return "extreme"
     if 40 <= days <= 60:
         return "deep"
-    if 8 <= days <= 15:
-        return "shallow"
-    if 1 <= days <= 7:
-        return "hot"
+    if 20 <= days <= 35:
+        return "warm"
     return None
 
 
-def _quadrant_label(days: int) -> str:
-    return {
-        "extreme_cold": "极寒号",
-        "deep": "深水号",
-        "shallow": "浅温号",
-        "hot": "极热号",
-    }.get(_quadrant_of(days), "中深水号" if 36 <= days <= 50 else "过渡号")
+def _pool_label(days: int) -> str:
+    if days > 80:
+        return "极寒号"
+    if 0 <= days < 10:
+        return "极热号"
+    return {"deep": "深水号", "warm": "温号"}.get(_pool_of(days), "过渡号")
 
 
-def _in_quadrant(days: int, quadrant: str) -> bool:
-    return _quadrant_of(days) == quadrant
+def _in_pool(days: int, pool: str) -> bool:
+    return _pool_of(days) == pool
+
+
+def _thermal_state(recent_gap_days: list[int | None] | None) -> str:
+    gaps = list(recent_gap_days or [])[:3]
+    if len(gaps) < 3:
+        return "normal"
+    if any(gap is not None and 20 <= gap <= 35 for gap in gaps):
+        return "blacklist"
+    if all(gap is None or gap > 80 or gap < 10 for gap in gaps):
+        return "all_extreme"
+    return "normal"
+
+
+def _trend_reversal(latest_number: int, previous_numbers: list[int] | None) -> int:
+    """返回反转偏好：-1 偏小、1 偏大、0 无连续三期严格趋势。"""
+    recent = [latest_number, *(int(n) for n in list(previous_numbers or [])[:2])]
+    if len(recent) < 3:
+        return 0
+    if recent[0] < recent[1] < recent[2]:
+        return 1
+    if recent[0] > recent[1] > recent[2]:
+        return -1
+    return 0
+
+
+def _largest_remainder(total: int, weights: tuple[int, ...]) -> list[int]:
+    denominator = sum(weights)
+    quotas = [total * weight // denominator for weight in weights]
+    remainder_order = sorted(
+        range(len(weights)),
+        key=lambda index: (-(total * weights[index] % denominator), index),
+    )
+    for index in remainder_order[: total - sum(quotas)]:
+        quotas[index] += 1
+    return quotas
+
+
+def _dynamic_quotas(
+    pattern_mode: str, recent_gap_days: list[int | None] | None
+) -> tuple[int, int, int]:
+    state = _thermal_state(recent_gap_days)
+    total = sum(
+        int(tier["count"]) for tier in PATTERN_CONFIG[pattern_mode]["tiers"].values()
+    )
+    if state == "blacklist":
+        return total, 0, 0
+    if state == "all_extreme":
+        extreme, deep = _largest_remainder(total - 2, (4, 3))
+        return extreme, deep, 2
+    return POOL_QUOTAS[pattern_mode]
 
 
 def build_pattern_payload(pattern_mode: str, picks: list[dict[str, Any]]) -> dict[str, Any]:
@@ -118,6 +171,7 @@ def _validate_pattern_constraints(
     missing_days: dict[int, int],
     zodiac_map: dict[int, str],
     aba_zodiacs: list[str] | None,
+    recent_gap_days: list[int | None] | None = None,
 ) -> None:
     """终检只守硬规则，不做任何静默降级。"""
     pattern_mode = normalize_pattern_mode(pattern_mode)
@@ -132,9 +186,6 @@ def _validate_pattern_constraints(
     all_numbers = [*primary, *secondary, *defense]
     if len(set(all_numbers)) != len(all_numbers):
         raise RuleEngineError(f"{pattern_mode} 号码重复：{all_numbers}")
-    death_zone = sorted(n for n in all_numbers if 20 <= missing_days.get(n, 999) <= 35)
-    if death_zone:
-        raise RuleEngineError(f"20-35天死刑区过滤失败：{death_zone}")
     zodiac_counts = Counter(zodiac_map.get(n, "") for n in all_numbers if zodiac_map.get(n))
     over_cap = {z: count for z, count in zodiac_counts.items() if count > 2}
     if over_cap:
@@ -144,23 +195,17 @@ def _validate_pattern_constraints(
         violations = [n for n in primary if zodiac_map.get(n, "") in banned]
         if violations:
             raise RuleEngineError(f"杀ABA规律失败：主攻号码 {violations} 属于禁选生肖")
-        if not (10 <= missing_days.get(secondary[0], 999) <= 15):
-            raise RuleEngineError("6码模式中坚第一槽必须为10-15天浅温号")
-        if not (40 <= missing_days.get(secondary[1], 999) <= 60):
-            raise RuleEngineError("6码模式中坚第二槽必须为40-60天深水号")
         if missing_days.get(defense[0], 0) <= 80:
             raise RuleEngineError("6码模式防守第一槽必须为极寒兜底号")
-        if any(not 36 <= missing_days.get(n, 999) <= 50 for n in defense[1:]):
-            raise RuleEngineError("6码模式防守后两槽必须为36-50天中深水号")
-        return
-    quotas = QUADRANT_QUOTAS[pattern_mode]
+    quotas = _dynamic_quotas(pattern_mode, recent_gap_days)
     quota_actual = [
-        sum(_in_quadrant(missing_days.get(n, 999), key) for n in all_numbers)
-        for key, _ in QUADRANTS
+        sum(_in_pool(missing_days.get(n, 999), key) for n in all_numbers)
+        for key, _ in POOLS
     ]
     if quota_actual != list(quotas):
+        state = THERMAL_STATE_LABELS[_thermal_state(recent_gap_days)]
         raise RuleEngineError(
-            f"{pattern_mode} 配额失败：极寒/深水/浅温/极热实际为 "
+            f"{pattern_mode}{state}配额失败：极端/深水/温号实际为 "
             f"{'/'.join(map(str, quota_actual))}，必须为 {'/'.join(map(str, quotas))}"
         )
 
@@ -253,27 +298,43 @@ def _no_solution(pattern_mode: str, detail: str) -> RuleEngineError:
     return RuleEngineError(f"{pattern_mode}在当前硬规则下无合法解：{detail}")
 
 
-def _select_quadrants(
+def _select_pools(
     pattern_mode: str,
     missing_days: dict[int, int],
     zodiac_map: dict[int, str],
     latest_number: int,
     aba_zodiacs: set[str],
+    recent_gap_days: list[int | None] | None,
+    previous_numbers: list[int] | None,
 ) -> dict[str, list[int]]:
-    quotas = QUADRANT_QUOTAS[pattern_mode]
+    quotas = _dynamic_quotas(pattern_mode, recent_gap_days)
+    state = THERMAL_STATE_LABELS[_thermal_state(recent_gap_days)]
+    trend = _trend_reversal(latest_number, previous_numbers)
     slots: list[dict[str, Any]] = []
     shortages: list[str] = []
     order = 0
-    for quota_index, ((quadrant, label), quota) in enumerate(zip(QUADRANTS, quotas)):
+    for pool_index, ((pool, label), quota) in enumerate(zip(POOLS, quotas)):
         candidates = [
             n
             for n in range(1, 50)
-            if n != latest_number and _in_quadrant(missing_days.get(n, 999), quadrant)
+            if n != latest_number and _in_pool(missing_days.get(n, 999), pool)
         ]
         candidates.sort(
             key=lambda n: (
                 zodiac_map.get(n, "") in aba_zodiacs,
-                -missing_days[n] if quadrant in ("extreme_cold", "deep") else missing_days[n],
+                (
+                    0
+                    if trend == 0
+                    or (trend < 0 and n < latest_number)
+                    or (trend > 0 and n > latest_number)
+                    else 1
+                ),
+                0 if pool != "extreme" or missing_days.get(n, 999) > 80 else 1,
+                (
+                    -missing_days.get(n, 999)
+                    if pool in ("extreme", "deep")
+                    else missing_days.get(n, 999)
+                ),
                 n,
             )
         )
@@ -282,22 +343,22 @@ def _select_quadrants(
         for index in range(quota):
             slots.append(
                 {
-                    "name": f"{quadrant}_{index}",
-                    "group": quadrant,
+                    "name": f"{pool}_{index}",
+                    "group": pool,
                     "candidates": candidates,
                     "order": order,
-                    "quota_index": quota_index,
+                    "pool_index": pool_index,
                 }
             )
             order += 1
     if shortages:
-        raise _no_solution(pattern_mode, "；".join(shortages))
+        raise _no_solution(pattern_mode, f"{state}：" + "；".join(shortages))
     solved = _solve_slots(slots, zodiac_map)
     if solved is None:
-        raise _no_solution(pattern_mode, "四象限候选与同肖最多2注约束冲突")
+        raise _no_solution(pattern_mode, f"{state}候选与同肖最多2注约束冲突")
     return {
-        quadrant: [solved[f"{quadrant}_{index}"] for index in range(quotas[i])]
-        for i, (quadrant, _) in enumerate(QUADRANTS)
+        pool: [solved[f"{pool}_{index}"] for index in range(quotas[i])]
+        for i, (pool, _) in enumerate(POOLS)
     }
 
 
@@ -307,39 +368,26 @@ def _pattern_priority_groups(
     zodiac_map: dict[int, str] | None = None,
     excluded_zodiacs: set[str] | None = None,
     aba_zodiacs: set[str] | None = None,
+    recent_gap_days: list[int | None] | None = None,
+    previous_numbers: list[int] | None = None,
 ) -> list[list[int]]:
-    """公开四象限选号结果，供规则审计和测试使用。"""
+    """公开三类池选号结果，供规则审计和测试使用。"""
     zodiac_map = dict(zodiac_map or {})
     if excluded_zodiacs:
         zodiac_map = {
             n: (z if z not in excluded_zodiacs else f"__excluded_{n}")
             for n, z in zodiac_map.items()
         }
-    groups = _select_quadrants(
+    groups = _select_pools(
         normalize_pattern_mode(pattern_mode),
         missing_days,
         zodiac_map,
         latest_number=49,
         aba_zodiacs=set(aba_zodiacs or set()),
+        recent_gap_days=recent_gap_days,
+        previous_numbers=previous_numbers,
     )
-    return [groups[key] for key, _ in QUADRANTS]
-
-
-def _required_pattern_numbers(
-    pattern_mode: str,
-    missing_days: dict[int, int],
-    zodiac_map: dict[int, str] | None = None,
-    aba_zodiacs: set[str] | None = None,
-) -> set[int]:
-    if normalize_pattern_mode(pattern_mode) not in QUADRANT_QUOTAS:
-        return set()
-    return {
-        n
-        for group in _pattern_priority_groups(
-            pattern_mode, missing_days, zodiac_map, aba_zodiacs=aba_zodiacs
-        )
-        for n in group
-    }
+    return [groups[key] for key, _ in POOLS]
 
 
 def _allocate_multi_tiers(
@@ -352,9 +400,7 @@ def _allocate_multi_tiers(
     order = 0
     for role in ("primary", "secondary", "defense"):
         count = int(PATTERN_CONFIG[pattern_mode]["tiers"][role]["count"])
-        candidates = [
-            n for n in selected if role != "secondary" or missing_days.get(n, 999) <= 80
-        ]
+        candidates = list(selected)
         key: Callable[[int], tuple] = (
             (lambda n: _primary_order(missing_days.get(n, 999), n))
             if role == "primary"
@@ -384,6 +430,7 @@ def _allocate_multi_tiers(
 
 
 def _allocate_six(
+    selected: list[int],
     missing_days: dict[int, int],
     zodiac_map: dict[int, str],
     latest_number: int,
@@ -399,12 +446,10 @@ def _allocate_six(
     allow_last_zodiac_weak: bool,
     allow_extreme_primary: bool,
 ) -> dict[str, list[int]]:
-    pool = [n for n in range(1, 50) if n != latest_number]
+    del z6_set, camp_direction  # 三类池已确定；阵营仅保留在主攻候选约束中
 
     def common_ok(n: int, slot: str) -> bool:
         days = missing_days.get(n, 999)
-        if 20 <= days <= 35:
-            return False
         if slot == "primary":
             if n == previous_number or n in recent_cold_break:
                 return False
@@ -417,27 +462,19 @@ def _allocate_six(
                 return False
         return True
 
-    def defense_camp_ok(n: int) -> bool:
-        if not z6_set:
-            return True
-        in_z6 = zodiac_map.get(n, "") in z6_set
-        return in_z6 if camp_direction == "heat" else not in_z6
-
     cold = cold_defense_num
-    if cold is None or cold == latest_number or missing_days.get(cold, 0) <= 80:
-        raise _no_solution("6码模式", "防守档缺少最冷极寒号（>80天）")
-    mid = [
-        n for n in pool
-        if 36 <= missing_days.get(n, 999) <= 50 and defense_camp_ok(n) and common_ok(n, "defense")
-    ]
-    mid.sort(key=lambda n: _support_order(missing_days[n], n))
-    if len(mid) < 2:
-        raise _no_solution("6码模式", f"防守档需2个36-50天中深水号，当前仅{len(mid)}个")
+    if (
+        cold is None
+        or cold == latest_number
+        or cold not in selected
+        or missing_days.get(cold, 0) <= 80
+    ):
+        raise _no_solution("6码模式", "动态配额中缺少最冷极寒防守号（>80天）")
 
     def primary_candidates(relax_range: bool, relax_zodiac: bool) -> list[int]:
         required = None if relax_zodiac else (return_zodiac or primary_zodiac_required)
         result = []
-        for n in pool:
+        for n in selected:
             if not common_ok(n, "primary"):
                 continue
             days = missing_days.get(n, 999)
@@ -447,16 +484,18 @@ def _allocate_six(
             if aba_zodiacs:
                 band_ok = days > 60 if relax_range else days > 80
             elif return_zodiac:
-                band_ok = not (20 <= days <= 35) if relax_range else (days > 80 or 10 <= days <= 15)
+                band_ok = _pool_of(days) is not None if relax_range else (days > 80 or 20 <= days <= 35)
             else:
-                band_ok = days > 80 or 1 <= days <= 9
-                if required and 10 <= days <= 20:
+                band_ok = days > 80 or 0 <= days < 10
+                if required and (20 <= days <= 35 or 40 <= days <= 60):
                     band_ok = True
             if band_ok:
                 result.append(n)
         result.sort(key=lambda n: _primary_order(missing_days.get(n, 999), n))
         return result
 
+    support = [n for n in selected if common_ok(n, "support")]
+    support.sort(key=lambda n: _support_order(missing_days[n], n))
     attempts: list[tuple[bool, bool]] = [(False, False)]
     if return_zodiac or aba_zodiacs:
         attempts.append((True, False))
@@ -467,21 +506,13 @@ def _allocate_six(
         primary = primary_candidates(relax_range, relax_zodiac)
         if not primary:
             continue
-        shallow = [
-            n for n in pool if 10 <= missing_days.get(n, 999) <= 15 and common_ok(n, "secondary")
-        ]
-        deep = [
-            n for n in pool if 40 <= missing_days.get(n, 999) <= 60 and common_ok(n, "secondary")
-        ]
-        shallow.sort(key=lambda n: _support_order(missing_days[n], n))
-        deep.sort(key=lambda n: _support_order(missing_days[n], n))
         slots = [
             {"name": "primary_0", "candidates": primary, "order": 0},
-            {"name": "secondary_0", "candidates": shallow, "order": 1},
-            {"name": "secondary_1", "candidates": deep, "order": 2},
-            {"name": "defense_0", "candidates": [cold], "order": 3},
-            {"name": "defense_1", "group": "mid_defense", "candidates": mid, "order": 4},
-            {"name": "defense_2", "group": "mid_defense", "candidates": mid, "order": 5},
+            {"name": "defense_0", "candidates": [cold], "order": 1},
+            {"name": "secondary_0", "group": "secondary", "candidates": support, "order": 2},
+            {"name": "secondary_1", "group": "secondary", "candidates": support, "order": 3},
+            {"name": "defense_1", "group": "defense", "candidates": support, "order": 4},
+            {"name": "defense_2", "group": "defense", "candidates": support, "order": 5},
         ]
         solved = _solve_slots(slots, zodiac_map)
         if solved is not None:
@@ -491,7 +522,7 @@ def _allocate_six(
             }
     raise _no_solution(
         "6码模式",
-        "主攻、浅温/深水中坚及极寒/中深水防守在号码互斥和同肖上限下冲突",
+        "动态三类配额号码无法完成主攻、分档、极寒兜底及同肖上限分配",
     )
 
 
@@ -515,7 +546,7 @@ def _make_reasons(
         for n in numbers:
             days = missing_days.get(n, 999)
             zodiac = zodiac_map.get(n, "")
-            parts = [f"遗漏{days}天", _quadrant_label(days), f"{role_labels[role]}位"]
+            parts = [f"遗漏{days}天", _pool_label(days), f"{role_labels[role]}位"]
             if pattern_mode != "6码模式" and zodiac in aba_zodiacs:
                 parts.append("ABA回补·非ABA合法候选不足")
             elif pattern_mode != "6码模式" and aba_zodiacs:
@@ -548,16 +579,27 @@ def generate_recommendation(
     allow_last_zodiac_weak: bool = False,
     allow_extreme_primary: bool = True,
     previous_numbers: list[int] | None = None,
+    recent_gap_days: list[int | None] | None = None,
     **_: Any,
 ) -> dict[str, Any]:
     """同步生成完整推荐；相同输入必定得到相同号码、金额、理由和投注串基础。"""
-    del previous_numbers  # 路由已把 ABA / 阵营等历史信息归约为明确参数
     pattern_mode = normalize_pattern_mode(pattern_mode)
     zodiac_map = dict(zodiac_map or {})
     missing_days = {int(n): int(d) for n, d in missing_days.items()}
     latest_number = int(latest_number)
+    groups = _select_pools(
+        pattern_mode,
+        missing_days,
+        zodiac_map,
+        latest_number,
+        set() if pattern_mode == "6码模式" else set(quadrant_aba_zodiacs or []),
+        recent_gap_days,
+        previous_numbers,
+    )
+    selected = [n for key, _ in POOLS for n in groups[key]]
     if pattern_mode == "6码模式":
         tiers = _allocate_six(
+            selected=selected,
             missing_days=missing_days,
             zodiac_map=zodiac_map,
             latest_number=latest_number,
@@ -574,11 +616,6 @@ def generate_recommendation(
             allow_extreme_primary=allow_extreme_primary,
         )
     else:
-        aba_set = set(quadrant_aba_zodiacs or [])
-        groups = _select_quadrants(
-            pattern_mode, missing_days, zodiac_map, latest_number, aba_set
-        )
-        selected = [n for key, _ in QUADRANTS for n in groups[key]]
         tiers = _allocate_multi_tiers(pattern_mode, selected, missing_days, zodiac_map)
 
     _validate_pattern_constraints(
@@ -589,6 +626,7 @@ def generate_recommendation(
         missing_days,
         zodiac_map,
         aba_zodiacs if pattern_mode == "6码模式" else None,
+        recent_gap_days,
     )
     aba_for_reason = set(
         (aba_zodiacs if pattern_mode == "6码模式" else quadrant_aba_zodiacs) or []
@@ -601,11 +639,13 @@ def generate_recommendation(
         amount = int(PATTERN_CONFIG[pattern_mode]["tiers"][role]["amount"])
         for n in tiers[role]:
             picks.append({"number": n, "amount": amount, "role": role, "reason": reasons[n]})
-    if pattern_mode == "6码模式":
-        market_judgment = "本地规则·三线并行，1-2-3分档，20-35天禁区及同肖上限已终检"
-    else:
-        quota_text = "/".join(map(str, QUADRANT_QUOTAS[pattern_mode]))
-        market_judgment = f"本地规则·四象限配额{quota_text}，非ABA优先，同肖最多2注"
+    state = THERMAL_STATE_LABELS[_thermal_state(recent_gap_days)]
+    quota_text = "/".join(map(str, _dynamic_quotas(pattern_mode, recent_gap_days)))
+    trend = _trend_reversal(latest_number, previous_numbers)
+    trend_text = {-1: "·连升反转偏小", 1: "·连降反转偏大"}.get(trend, "")
+    market_judgment = (
+        f"本地规则·{state}·极端/深水/温号配额{quota_text}，同肖最多2注{trend_text}"
+    )
     return {
         "picks": picks,
         "pattern_mode": pattern_mode,
