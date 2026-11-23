@@ -135,7 +135,9 @@ def test_same_input_repeats_identical_result(pattern_mode):
     assert all(p["reason"] for p in first["picks"])
     assert first["attempts"] == 0
     assert first["violations"] == []
-    assert first["ai_context"] == ""
+    assert f"【回测阵型】：{pattern_mode}" in first["ai_context"]
+    assert "【全量49码遗漏天数】" in first["ai_context"]
+    assert "【1档主攻】" in first["ai_context"]
 
 
 def test_dynamic_quota_cannot_be_bypassed():

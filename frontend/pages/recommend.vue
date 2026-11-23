@@ -1396,7 +1396,7 @@ async function copy() {
   await writeClipboard(text, 'ticket')
 }
 
-/** 一键复制完整提示词（系统规则 + 本期数据），供手动粘贴给 AI 复核 */
+/** 一键复制本期数据与当前推荐，供手动粘贴给 AI 复核 */
 async function copyAiContext() {
   const text = result.value?.ai_context
   if (!text) {
@@ -1932,7 +1932,7 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
               {{ copyError }}
             </p>
             <p v-else-if="copied && copiedSource === 'ai'" class="mt-1 text-[10px] text-emerald-300">
-              已复制完整提示词（规则 + 本期数据），可直接粘贴给 AI
+              已复制本期数据与当前推荐，可直接粘贴给 AI
             </p>
           </GlassPanel>
         </MotionReveal>

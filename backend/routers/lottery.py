@@ -852,6 +852,8 @@ async def post_recommend(
             missing_days=missing_days,
             recent_gap_days=recent_gap_days[:3],
             previous_numbers=previous_numbers,
+            target_period=max(int(draw["period"]) for draw in draws) + 1 if draws else None,
+            latest_gap=latest_gap,
             zodiac_map=zodiac_map,
             z6_set=z6_set,
             camp_direction=camp_direction,

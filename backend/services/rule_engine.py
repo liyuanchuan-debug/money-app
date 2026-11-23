@@ -691,6 +691,53 @@ def _twelve_primary_order(
     )
 
 
+def _build_ai_context(
+    *,
+    target_period: str | int | None,
+    latest_number: int,
+    latest_gap: int | None,
+    previous_numbers: list[int] | None,
+    zodiac_map: dict[int, str],
+    z6_set: set[str] | None,
+    missing_days: dict[int, int],
+    pattern_mode: str,
+    picks: list[dict[str, Any]],
+) -> str:
+    """生成可手动粘贴给 AI 的本期数据与当前推荐。"""
+    def ztag(number: int) -> str:
+        return zodiac_map.get(int(number), "?")
+
+    recent = [latest_number, *list(previous_numbers or [])[:2]]
+    cold = [n for n in range(1, 50) if missing_days.get(n, 0) > 80]
+    role_labels = {"primary": "1档主攻", "secondary": "2档中坚", "defense": "3档防守"}
+    pick_lines = []
+    for role in ("primary", "secondary", "defense"):
+        items = [pick for pick in picks if pick["role"] == role]
+        pick_lines.append(
+            f"【{role_labels[role]}】："
+            + "，".join(
+                f"{int(pick['number']):02d}({ztag(int(pick['number']))})/{pick['amount']}元"
+                for pick in items
+            )
+        )
+    return "\n".join([
+        f"【目标预测期数】：第{target_period or 'XXX'}期",
+        f"【回测阵型】：{pattern_mode}",
+        (
+            f"【上期开奖】：号码{latest_number:02d}，生肖{ztag(latest_number)}，"
+            f"开出时遗漏{latest_gap if latest_gap is not None else '?'}天"
+        ),
+        "【近3期开奖】：" + "，".join(f"{n:02d}({ztag(n)})" for n in recent),
+        "【最新6肖】：" + ("、".join(sorted(z6_set)) if z6_set else "无"),
+        "【当前极寒号（>80天）】：" + (
+            "，".join(f"{n:02d}(遗漏{missing_days[n]}天)" for n in cold) if cold else "无"
+        ),
+        "【全量49码遗漏天数】：",
+        ", ".join(f"{n}:{missing_days.get(n, '?')}" for n in range(1, 50)),
+        *pick_lines,
+    ])
+
+
 def generate_recommendation(
     *,
     latest_number: int,
@@ -711,6 +758,8 @@ def generate_recommendation(
     allow_extreme_primary: bool = True,
     previous_numbers: list[int] | None = None,
     recent_gap_days: list[int | None] | None = None,
+    target_period: str | int | None = None,
+    latest_gap: int | None = None,
     **_: Any,
 ) -> dict[str, Any]:
     """同步生成完整推荐；相同输入必定得到相同号码、金额、理由和投注串基础。"""
@@ -795,5 +844,15 @@ def generate_recommendation(
         "logic_brief": "确定性回溯分配·首个完整合法解",
         "attempts": 0,
         "violations": [],
-        "ai_context": "",
+        "ai_context": _build_ai_context(
+            target_period=target_period,
+            latest_number=latest_number,
+            latest_gap=latest_gap,
+            previous_numbers=previous_numbers,
+            zodiac_map=zodiac_map,
+            z6_set=z6_set,
+            missing_days=missing_days,
+            pattern_mode=pattern_mode,
+            picks=picks,
+        ),
     }
