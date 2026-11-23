@@ -198,6 +198,8 @@ def test_memory_store_keeps_patterns_independent_and_settles_all():
             )
         )
         assert len(await store.list_recommend_rounds(1)) == 4
+        sixteen = await store.list_recommend_rounds(1, pattern_mode="16", limit=1)
+        assert [row["pattern_mode"] for row in sixteen] == ["16码模式"]
         settled = await store.settle_recommend_rounds_for_draw(101, 7)
         return settled, await store.list_recommend_rounds(1)
 

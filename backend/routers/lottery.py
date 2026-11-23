@@ -20,6 +20,7 @@
 落到 ``user_id = 0`` 的全局模板，行为与改造前完全一致。
 """
 
+import asyncio
 import logging
 from datetime import date
 from typing import Any
@@ -284,8 +285,15 @@ async def post_recommend(
 
     payload = payload or RecommendRequest()
     store = await get_store()
-
-    draws = await store.list_draws()  # 最新在前
+    _requested_pattern = normalize_pattern_mode(payload.pattern_mode)
+    _uid = actor_user_id(actor)
+    draws, settings, _rounds = await asyncio.gather(
+        store.list_draws(),
+        store.get_settings(_uid),
+        store.list_recommend_rounds(
+            _uid, pattern_mode=_requested_pattern, limit=12
+        ),
+    )
     specials = [draw["special_number"] for draw in draws]
 
     if payload.number is not None:
@@ -300,7 +308,6 @@ async def post_recommend(
         latest = specials[0]
         previous = specials[1] if len(specials) > 1 else None
 
-    settings = await store.get_settings(actor_user_id(actor))
     for key in ("total_amount", "amount_unit", "trend_bias", "trend_window", "stake_top"):
         value = getattr(payload, key)
         if value is not None:
@@ -311,13 +318,6 @@ async def post_recommend(
     # --- 连黑提醒：超过 3 把只告警，不限制任何功能 ---
     from datetime import datetime as _dt, timedelta as _td, timezone as _tz
 
-    _requested_pattern = normalize_pattern_mode(payload.pattern_mode)
-    _all_rounds = await store.list_recommend_rounds(actor_user_id(actor))
-    _rounds = [
-        row
-        for row in _all_rounds
-        if normalize_pattern_mode(row.get("pattern_mode")) == _requested_pattern
-    ][:12]
     _loss_streak = 0
     _last_loss_at = None
     for _r in _rounds:
@@ -1339,7 +1339,7 @@ async def post_recommend(
     if payload.number is None and draws and picks_out:
         from services.pnl import apply_settlement, build_pending_round
 
-        target_period = await store.suggest_next_period()
+        target_period = max(int(draw["period"]) for draw in draws) + 1
         user_id = actor_user_id(actor)
         uid = 0 if user_id is None else int(user_id)
         round_row = build_pending_round(

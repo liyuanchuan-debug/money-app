@@ -11,12 +11,8 @@ from typing import Any, Callable
 
 from services.pnl import normalize_pattern_mode
 
-
 POOL_QUOTAS: dict[str, tuple[int, int, int]] = {
     "6码模式": (2, 2, 2),
-    "8码模式": (3, 3, 2),
-    "12码模式": (5, 4, 3),
-    "16码模式": (6, 5, 5),
 }
 
 POOLS = (
@@ -25,8 +21,27 @@ POOLS = (
     ("warm", "温号"),
 )
 
+EIGHT_POOLS = (
+    ("extreme_cold", "极寒号"),
+    ("deep", "深水号"),
+    ("shallow", "浅温号"),
+    ("hot", "极热号"),
+    ("warm", "温号"),
+)
+EIGHT_REGULAR_QUOTAS = (2, 2, 2, 2, 0)
+EIGHT_WARM_CYCLE_QUOTAS = (1, 2, 2, 2, 1)
+
+TWELVE_POOLS = (
+    ("extreme_cold", "极寒号"),
+    ("deep", "深水号"),
+    ("shallow", "浅温号"),
+    ("recent", "极热/温号"),
+)
+TWELVE_QUOTAS = (2, 4, 4, 2)
+SIXTEEN_POOLS = TWELVE_POOLS
+SIXTEEN_QUOTAS = (3, 5, 5, 3)
+
 THERMAL_STATE_LABELS = {
-    "blacklist": "温号拉黑期",
     "all_extreme": "近3期全极端",
     "normal": "常规三足期",
 }
@@ -48,7 +63,7 @@ PATTERN_CONFIG: dict[str, dict[str, Any]] = {
             "secondary": {"count": 3, "amount": 5, "key": "2档_中坚_5元"},
             "defense": {"count": 3, "amount": 5, "key": "3档_防守_5元"},
         },
-        "pool_rule": "极端/深水/温号按近3期动态规则分配",
+        "pool_rule": "普通期2极寒+2深水+2浅温+2极热；温号周期减少1极寒并加入1温号",
     },
     "12码模式": {
         "pattern": "2-4-6",
@@ -57,7 +72,7 @@ PATTERN_CONFIG: dict[str, dict[str, Any]] = {
             "secondary": {"count": 4, "amount": 5, "key": "2档_中坚_5元"},
             "defense": {"count": 6, "amount": 5, "key": "3档_防守_5元"},
         },
-        "pool_rule": "极端/深水/温号按近3期动态规则分配",
+        "pool_rule": "固定2极寒+4深水+4浅温+2极热/温号；10元档一冷一热",
     },
     "16码模式": {
         "pattern": "3-6-7",
@@ -66,7 +81,7 @@ PATTERN_CONFIG: dict[str, dict[str, Any]] = {
             "secondary": {"count": 6, "amount": 5, "key": "2档_中坚_5元"},
             "defense": {"count": 7, "amount": 5, "key": "3档_防守_5元"},
         },
-        "pool_rule": "极端/深水/温号按近3期动态规则分配",
+        "pool_rule": "固定3极寒+5深水+5浅温+3极热/近期温号",
     },
 }
 
@@ -90,22 +105,35 @@ def _pool_label(days: int) -> str:
         return "极寒号"
     if 0 <= days < 10:
         return "极热号"
+    if 10 <= days < 20:
+        return "浅温号"
     return {"deep": "深水号", "warm": "温号"}.get(_pool_of(days), "过渡号")
 
 
 def _in_pool(days: int, pool: str) -> bool:
+    if pool == "extreme_cold":
+        return days > 80
+    if pool == "shallow":
+        return 10 <= days < 20
+    if pool == "hot":
+        return 1 <= days <= 7
+    if pool == "recent":
+        return 0 <= days < 10 or 20 <= days <= 35
     return _pool_of(days) == pool
 
 
 def _thermal_state(recent_gap_days: list[int | None] | None) -> str:
     gaps = list(recent_gap_days or [])[:3]
-    if len(gaps) < 3:
-        return "normal"
-    if any(gap is not None and 20 <= gap <= 35 for gap in gaps):
-        return "blacklist"
-    if all(gap is None or gap > 80 or gap < 10 for gap in gaps):
+    if len(gaps) >= 3 and all(gap is None or gap > 80 or gap < 10 for gap in gaps):
         return "all_extreme"
     return "normal"
+
+
+def _is_warm_cycle(recent_gap_days: list[int | None] | None) -> bool:
+    gaps = list(recent_gap_days or [])[:3]
+    return len(gaps) >= 3 and any(
+        gap is not None and 20 <= gap <= 35 for gap in gaps
+    )
 
 
 def _trend_reversal(latest_number: int, previous_numbers: list[int] | None) -> int:
@@ -139,12 +167,53 @@ def _dynamic_quotas(
     total = sum(
         int(tier["count"]) for tier in PATTERN_CONFIG[pattern_mode]["tiers"].values()
     )
-    if state == "blacklist":
-        return total, 0, 0
     if state == "all_extreme":
         extreme, deep = _largest_remainder(total - 2, (4, 3))
         return extreme, deep, 2
     return POOL_QUOTAS[pattern_mode]
+
+
+def _pool_state_label(
+    pattern_mode: str, recent_gap_days: list[int | None] | None
+) -> str:
+    if pattern_mode == "8码模式":
+        return "温号对冲期" if _is_warm_cycle(recent_gap_days) else "8码常规期"
+    if pattern_mode in ("12码模式", "16码模式"):
+        return f"{pattern_mode[:2]}码标准期"
+    return THERMAL_STATE_LABELS[_thermal_state(recent_gap_days)]
+
+
+def _pool_specs(
+    pattern_mode: str, recent_gap_days: list[int | None] | None
+) -> list[tuple[str, str, int]]:
+    if pattern_mode == "8码模式":
+        quotas = (
+            EIGHT_WARM_CYCLE_QUOTAS
+            if _is_warm_cycle(recent_gap_days)
+            else EIGHT_REGULAR_QUOTAS
+        )
+        return [
+            (key, label, quota)
+            for (key, label), quota in zip(EIGHT_POOLS, quotas)
+        ]
+    if pattern_mode == "12码模式":
+        return [
+            (key, label, quota)
+            for (key, label), quota in zip(TWELVE_POOLS, TWELVE_QUOTAS)
+        ]
+    if pattern_mode == "16码模式":
+        return [
+            (key, label, quota)
+            for (key, label), quota in zip(SIXTEEN_POOLS, SIXTEEN_QUOTAS)
+        ]
+    quotas = _dynamic_quotas(pattern_mode, recent_gap_days)
+    return [
+        (key, label, quota) for (key, label), quota in zip(POOLS, quotas)
+    ]
+
+
+def _cold_cap(pattern_mode: str) -> int:
+    return 3 if pattern_mode == "16码模式" else 2
 
 
 def build_pattern_payload(pattern_mode: str, picks: list[dict[str, Any]]) -> dict[str, Any]:
@@ -197,15 +266,27 @@ def _validate_pattern_constraints(
             raise RuleEngineError(f"杀ABA规律失败：主攻号码 {violations} 属于禁选生肖")
         if missing_days.get(defense[0], 0) <= 80:
             raise RuleEngineError("6码模式防守第一槽必须为极寒兜底号")
-    quotas = _dynamic_quotas(pattern_mode, recent_gap_days)
+    if pattern_mode == "12码模式":
+        if not (
+            sum(missing_days.get(n, 999) > 80 for n in primary) == 1
+            and sum(0 <= missing_days.get(n, 999) < 10 for n in primary) == 1
+        ):
+            raise RuleEngineError("12码模式10元档必须1个极寒+1个极热")
+    cold_count = sum(missing_days.get(n, 999) > 80 for n in all_numbers)
+    cold_cap = _cold_cap(pattern_mode)
+    if cold_count > cold_cap:
+        raise RuleEngineError(f"{pattern_mode}极寒号最多{cold_cap}个，实际{cold_count}个")
+    specs = _pool_specs(pattern_mode, recent_gap_days)
     quota_actual = [
         sum(_in_pool(missing_days.get(n, 999), key) for n in all_numbers)
-        for key, _ in POOLS
+        for key, _, _ in specs
     ]
-    if quota_actual != list(quotas):
-        state = THERMAL_STATE_LABELS[_thermal_state(recent_gap_days)]
+    quotas = [quota for _, _, quota in specs]
+    if quota_actual != quotas:
+        state = _pool_state_label(pattern_mode, recent_gap_days)
+        labels = "/".join(label for _, label, _ in specs)
         raise RuleEngineError(
-            f"{pattern_mode}{state}配额失败：极端/深水/温号实际为 "
+            f"{pattern_mode}{state}配额失败：{labels}实际为 "
             f"{'/'.join(map(str, quota_actual))}，必须为 {'/'.join(map(str, quotas))}"
         )
 
@@ -237,15 +318,24 @@ def _support_order(days: int, number: int) -> tuple[int, int, int]:
 def _solve_slots(
     slots: list[dict[str, Any]],
     zodiac_map: dict[int, str],
+    missing_days: dict[int, int] | None = None,
+    cold_cap: int | None = None,
 ) -> dict[str, int] | None:
     """MRV + 回溯；同类槽按候选顺序递增，避免无意义排列搜索。"""
     assigned: dict[str, int] = {}
     used: set[int] = set()
     zodiac_counts: Counter[str] = Counter()
     group_positions: dict[str, list[int]] = {}
+    cold_count = 0
 
     def legal(slot: dict[str, Any], number: int, position: int) -> bool:
         if number in used:
+            return False
+        if (
+            cold_cap is not None
+            and cold_count >= cold_cap
+            and (missing_days or {}).get(number, 999) > 80
+        ):
             return False
         zodiac = zodiac_map.get(number, "")
         if zodiac and zodiac_counts[zodiac] >= 2:
@@ -265,6 +355,7 @@ def _solve_slots(
         ]
 
     def visit() -> bool:
+        nonlocal cold_count
         if len(assigned) == len(slots):
             return True
         remaining = [slot for slot in slots if slot["name"] not in assigned]
@@ -275,6 +366,9 @@ def _solve_slots(
         for position, number in values:
             assigned[slot["name"]] = number
             used.add(number)
+            is_cold = (missing_days or {}).get(number, 999) > 80
+            if is_cold:
+                cold_count += 1
             zodiac = zodiac_map.get(number, "")
             if zodiac:
                 zodiac_counts[zodiac] += 1
@@ -285,6 +379,8 @@ def _solve_slots(
                 return True
             if group is not None:
                 group_positions[group].pop()
+            if is_cold:
+                cold_count -= 1
             if zodiac:
                 zodiac_counts[zodiac] -= 1
             used.remove(number)
@@ -307,13 +403,13 @@ def _select_pools(
     recent_gap_days: list[int | None] | None,
     previous_numbers: list[int] | None,
 ) -> dict[str, list[int]]:
-    quotas = _dynamic_quotas(pattern_mode, recent_gap_days)
-    state = THERMAL_STATE_LABELS[_thermal_state(recent_gap_days)]
+    specs = _pool_specs(pattern_mode, recent_gap_days)
+    state = _pool_state_label(pattern_mode, recent_gap_days)
     trend = _trend_reversal(latest_number, previous_numbers)
     slots: list[dict[str, Any]] = []
     shortages: list[str] = []
     order = 0
-    for pool_index, ((pool, label), quota) in enumerate(zip(POOLS, quotas)):
+    for pool_index, (pool, label, quota) in enumerate(specs):
         candidates = [
             n
             for n in range(1, 50)
@@ -329,10 +425,15 @@ def _select_pools(
                     or (trend > 0 and n > latest_number)
                     else 1
                 ),
-                0 if pool != "extreme" or missing_days.get(n, 999) > 80 else 1,
+                (
+                    0
+                    if pool not in ("extreme", "extreme_cold")
+                    or missing_days.get(n, 999) > 80
+                    else 1
+                ),
                 (
                     -missing_days.get(n, 999)
-                    if pool in ("extreme", "deep")
+                    if pool in ("extreme", "extreme_cold", "deep")
                     else missing_days.get(n, 999)
                 ),
                 n,
@@ -353,12 +454,14 @@ def _select_pools(
             order += 1
     if shortages:
         raise _no_solution(pattern_mode, f"{state}：" + "；".join(shortages))
-    solved = _solve_slots(slots, zodiac_map)
+    solved = _solve_slots(
+        slots, zodiac_map, missing_days, cold_cap=_cold_cap(pattern_mode)
+    )
     if solved is None:
-        raise _no_solution(pattern_mode, f"{state}候选与同肖最多2注约束冲突")
+        raise _no_solution(pattern_mode, f"{state}候选与极寒上限或同肖最多2注约束冲突")
     return {
-        pool: [solved[f"{pool}_{index}"] for index in range(quotas[i])]
-        for i, (pool, _) in enumerate(POOLS)
+        pool: [solved[f"{pool}_{index}"] for index in range(quota)]
+        for pool, _, quota in specs
     }
 
 
@@ -387,7 +490,7 @@ def _pattern_priority_groups(
         recent_gap_days=recent_gap_days,
         previous_numbers=previous_numbers,
     )
-    return [groups[key] for key, _ in POOLS]
+    return [groups[key] for key, _, _ in _pool_specs(pattern_mode, recent_gap_days)]
 
 
 def _allocate_multi_tiers(
@@ -408,11 +511,22 @@ def _allocate_multi_tiers(
         )
         candidates.sort(key=key)
         for index in range(count):
+            slot_candidates = candidates
+            if pattern_mode == "12码模式" and role == "primary":
+                slot_candidates = [
+                    n
+                    for n in candidates
+                    if (
+                        missing_days.get(n, 999) > 80
+                        if index == 0
+                        else 0 <= missing_days.get(n, 999) < 10
+                    )
+                ]
             slots.append(
                 {
                     "name": f"{role}_{index}",
                     "group": role,
-                    "candidates": candidates,
+                    "candidates": slot_candidates,
                     "order": order,
                 }
             )
@@ -560,6 +674,23 @@ def _make_reasons(
     return reasons
 
 
+def _twelve_primary_order(
+    groups: dict[str, list[int]], missing_days: dict[int, int]
+) -> list[int]:
+    hot = next(
+        (n for n in groups["recent"] if 0 <= missing_days.get(n, 999) < 10),
+        None,
+    )
+    if hot is None:
+        raise _no_solution("12码模式", "10元档需要1个极热号，但极热/温号池只有温号")
+    return (
+        [groups["extreme_cold"][0], hot, groups["extreme_cold"][1]]
+        + groups["deep"]
+        + groups["shallow"]
+        + [n for n in groups["recent"] if n != hot]
+    )
+
+
 def generate_recommendation(
     *,
     latest_number: int,
@@ -596,7 +727,14 @@ def generate_recommendation(
         recent_gap_days,
         previous_numbers,
     )
-    selected = [n for key, _ in POOLS for n in groups[key]]
+    if pattern_mode == "12码模式":
+        selected = _twelve_primary_order(groups, missing_days)
+    else:
+        selected = [
+            n
+            for key, _, _ in _pool_specs(pattern_mode, recent_gap_days)
+            for n in groups[key]
+        ]
     if pattern_mode == "6码模式":
         tiers = _allocate_six(
             selected=selected,
@@ -639,12 +777,15 @@ def generate_recommendation(
         amount = int(PATTERN_CONFIG[pattern_mode]["tiers"][role]["amount"])
         for n in tiers[role]:
             picks.append({"number": n, "amount": amount, "role": role, "reason": reasons[n]})
-    state = THERMAL_STATE_LABELS[_thermal_state(recent_gap_days)]
-    quota_text = "/".join(map(str, _dynamic_quotas(pattern_mode, recent_gap_days)))
+    state = _pool_state_label(pattern_mode, recent_gap_days)
+    specs = _pool_specs(pattern_mode, recent_gap_days)
+    quota_text = "/".join(str(quota) for _, _, quota in specs)
+    pool_text = "/".join(label for _, label, _ in specs)
     trend = _trend_reversal(latest_number, previous_numbers)
     trend_text = {-1: "·连升反转偏小", 1: "·连降反转偏大"}.get(trend, "")
     market_judgment = (
-        f"本地规则·{state}·极端/深水/温号配额{quota_text}，同肖最多2注{trend_text}"
+        f"本地规则·{state}·{pool_text}配额{quota_text}，"
+        f"极寒最多{_cold_cap(pattern_mode)}注，同肖最多2注{trend_text}"
     )
     return {
         "picks": picks,

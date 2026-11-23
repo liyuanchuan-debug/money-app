@@ -322,6 +322,12 @@ const {
 
 const generateBusy = computed(() => pending.value || generating.value)
 
+/** 同一组参数已生成过的阵型直接复用，来回切换不再重复等待远程请求。 */
+const recommendationCache = new Map<string, RecommendResult>()
+if (rawResult.value) {
+  recommendationCache.set(JSON.stringify(recommendPayload()), rawResult.value)
+}
+
 /**
  * 展示层归一化：把 recommend payload 里「模板按数组用」的字段补齐为数组。
  *
@@ -1264,14 +1270,16 @@ async function generate() {
   clearCopyFeedback()
   pickRerollCount.value += 1
   try {
-    rawResult.value = await api.recommend(recommendPayload())
+    const payload = recommendPayload()
+    rawResult.value = await api.recommend(payload)
+    recommendationCache.set(JSON.stringify(payload), rawResult.value)
     generateHit.fire()
   } finally {
     generating.value = false
   }
 }
 
-/** 切换阵型后立即重取推荐；失败时回退 Tab，避免选中模式与下方旧结果不一致。 */
+/** 已生成的阵型直接复用；首次生成失败时回退 Tab，避免选中模式与旧结果不一致。 */
 async function changePattern(next: '6' | '8' | '12' | '16') {
   if (next === patternMode.value || generateBusy.value) return
   const previous = patternMode.value
@@ -1282,7 +1290,16 @@ async function changePattern(next: '6' | '8' | '12' | '16') {
   rerollCount.value = 0
   pickRerollCount.value = 0
   try {
-    rawResult.value = await api.recommend(recommendPayload())
+    const payload = recommendPayload()
+    const cacheKey = JSON.stringify(payload)
+    const cached = recommendationCache.get(cacheKey)
+    if (cached) {
+      rawResult.value = cached
+      generateHit.fire()
+      return
+    }
+    rawResult.value = await api.recommend(payload)
+    recommendationCache.set(cacheKey, rawResult.value)
     generateHit.fire()
   } catch (err) {
     patternMode.value = previous
@@ -1299,7 +1316,9 @@ async function reroll() {
   rerollCount.value += 1
   clearCopyFeedback()
   try {
-    rawResult.value = await api.recommend(recommendPayload())
+    const payload = recommendPayload()
+    rawResult.value = await api.recommend(payload)
+    recommendationCache.set(JSON.stringify(payload), rawResult.value)
     generateHit.fire()
   } finally {
     generating.value = false

@@ -495,9 +495,10 @@ class Store(ABC):
         self,
         user_id: int | None = None,
         *,
+        pattern_mode: str | None = None,
         limit: int | None = None,
     ) -> list[dict[str, Any]]:
-        """列出用户的采用快照（期号倒序）。``user_id is None`` → 全局模板 0。"""
+        """列出用户的采用快照（期号倒序），可按阵型和条数过滤。"""
         ...
 
     @abstractmethod
@@ -1367,17 +1368,22 @@ class PostgresStore(Store):
         self,
         user_id: int | None = None,
         *,
+        pattern_mode: str | None = None,
         limit: int | None = None,
     ) -> list[dict[str, Any]]:
         target = GLOBAL_SETTINGS_USER_ID if user_id is None else int(user_id)
+        conditions = ["user_id = $1"]
+        args: list[Any] = [target]
+        if pattern_mode is not None:
+            args.append(pattern_storage_code(pattern_mode))
+            conditions.append(f"pattern_mode = ${len(args)}")
         sql = (
             f"SELECT {RECOMMEND_ROUND_COLUMNS} FROM recommend_rounds "
-            "WHERE user_id = $1 ORDER BY period DESC, id DESC"
+            f"WHERE {' AND '.join(conditions)} ORDER BY period DESC, id DESC"
         )
-        args: list[Any] = [target]
         if limit is not None:
-            sql += " LIMIT $2"
             args.append(int(limit))
+            sql += f" LIMIT ${len(args)}"
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(sql, *args)
         return [row_to_recommend_round(row) for row in rows]
@@ -1955,6 +1961,7 @@ class MemoryStore(Store):
         self,
         user_id: int | None = None,
         *,
+        pattern_mode: str | None = None,
         limit: int | None = None,
     ) -> list[dict[str, Any]]:
         target = GLOBAL_SETTINGS_USER_ID if user_id is None else int(user_id)
@@ -1966,6 +1973,11 @@ class MemoryStore(Store):
             }
             for row in self._recommend_rounds
             if int(row["user_id"]) == target
+            and (
+                pattern_mode is None
+                or normalize_pattern_mode(row.get("pattern_mode"))
+                == normalize_pattern_mode(pattern_mode)
+            )
         ]
         rows.sort(key=lambda r: (int(r["period"]), int(r["id"])), reverse=True)
         if limit is not None:
