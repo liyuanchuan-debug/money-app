@@ -108,7 +108,7 @@ class LatticeBandHitStatsOut(BaseModel):
 
 
 class AutoRecommendOut(BaseModel):
-    """四阵型后台生成排队回执；queued 不代表已经生成成功。"""
+    """8码平推后台生成排队回执；queued 不代表已经生成成功。"""
 
     status: str
     base_period: int
@@ -322,7 +322,7 @@ async def quick_add_draw(
             "status": "queued",
             "base_period": base_period,
             "target_period": target_period,
-            "patterns": [6, 8, 12, 16],
+            "patterns": [8],
         },
     }
 

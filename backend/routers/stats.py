@@ -46,7 +46,6 @@ from services.lottery import (
 from services.pnl import (
     PATTERN_LABELS,
     normalize_pattern_mode,
-    summarize_pattern_rounds,
     summarize_rounds,
 )
 
@@ -116,10 +115,10 @@ async def get_zodiac_trend(
 @router.get("/pnl")
 async def get_pnl(
     recent: int = Query(default=20, ge=1, le=100, description="近期明细条数"),
-    pattern: str | None = Query(
-        default=None,
-        pattern="^(6|8|12|16)$",
-        description="阵型筛选：6 / 8 / 12 / 16；省略为全部",
+    pattern: str = Query(
+        default="8",
+        pattern="^8$",
+        description="阵型固定为8码",
     ),
     actor=Depends(require_vip),
 ) -> dict:
@@ -133,26 +132,19 @@ async def get_pnl(
     uid = actor_user_id(actor)
     settings = await store.get_settings(uid)
     rounds = await store.list_recommend_rounds(uid)
-    selected_pattern = normalize_pattern_mode(pattern) if pattern else None
-    selected_rounds = (
-        [
-            row
-            for row in rounds
-            if normalize_pattern_mode(row.get("pattern_mode")) == selected_pattern
-        ]
-        if selected_pattern
-        else rounds
-    )
+    selected_pattern = normalize_pattern_mode(pattern)
+    selected_rounds = [
+        row
+        for row in rounds
+        if normalize_pattern_mode(row.get("pattern_mode")) == selected_pattern
+    ]
     body = summarize_rounds(
         selected_rounds,
         current_odds=settings.get("odds", 47),
         recent_limit=recent,
     )
     body["pattern_mode"] = selected_pattern
-    body["pattern_label"] = (
-        PATTERN_LABELS[selected_pattern] if selected_pattern else "全部阵型"
-    )
-    body["patterns"] = summarize_pattern_rounds(rounds)
+    body["pattern_label"] = PATTERN_LABELS[selected_pattern]
     return body
 
 

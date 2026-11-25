@@ -50,14 +50,8 @@ const BET_COUNT_MAX = 10
 
 /** 临时预览用的筹码模式：初值仍来自设置页保存的默认值 */
 const mode = ref<ChipMode>('ladder')
-/** 回测阵型：决定 1/2/3 档注数与单注金额（6码 1-2-3 / 8码 2-3-3 / 12码 2-4-6 / 16码 3-6-7） */
-const patternMode = ref<'6' | '8' | '12' | '16'>('6')
-const patternModeOptions = [
-  { value: '6', label: '6码', hint: '1-2-3 · 20/10/5' },
-  { value: '8', label: '8码', hint: '2-3-3 · 10/5/5' },
-  { value: '12', label: '12码', hint: '2-4-6 · 10/5/5' },
-  { value: '16', label: '16码', hint: '3-6-7 · 10/5/5' },
-] as const
+/** 新推荐固定为四象平推：8码，每注5元。 */
+const patternMode = ref<'8'>('8')
 /** 临时预览：注数（档位 / 逆向 2-3-4 默认 9，可改；其它模式同样跟本页控件） */
 const betCount = ref(9)
 /** 档位尖刀：10 / 15 / 20，只影响第一注主攻（默认 10） */
@@ -421,76 +415,7 @@ const heatSelectedNumbers = computed(() => latticeSelected.value.map(pad))
 
 const latticeSelectedCount = computed(() => latticeSelected.value.length)
 
-/**
- * 勾选号排序：仍在本期 picks 里的保持引擎名次，其余自选号按号码升序接在后面。
- * 再按当前模式摊金额，生成投注串（与热力格勾选同步）。
- */
-const STAKE_ATTACK_SECOND = 10
-const STAKE_REGULAR = 5
-const STAKE_DEFENSE = 3
-/** 与后端 stake_ladder_tier_counts 同口径 */
-const STAKE_TIP_MAX = 2
-const STAKE_ATTACK_SECOND_MAX = 3
-const STAKE_REGULAR_MAX = 5
-/** 尖刀 10：5 元档最多 3 注（2 个 10 → 3 个 5 → 其余 3） */
-const STAKE_TIP10_FIVE_MAX = 3
-/** 注数达到该值才把一档升到 2；未满时保持 1 注尖刀（如 16 注 → 1+3+5+其余） */
-const STAKE_TIP_TWO_MIN_COUNT = 20
-
-function stakeLadderTierCounts(
-  count: number,
-  tip: number,
-): [number, number, number, number] {
-  const target = Math.max(0, Math.trunc(count))
-  if (target <= 0) return [0, 0, 0, 0]
-  // 尖刀 10：2 个 10 元 → 最多 3 个 5 元 → 其余 3 元
-  if (tip === 10) {
-    const tipN = Math.min(STAKE_TIP_MAX, target)
-    let rem = target - tipN
-    const fiveN = Math.min(STAKE_TIP10_FIVE_MAX, rem)
-    return [tipN, 0, fiveN, rem - fiveN]
-  }
-  const tipN = Math.min(
-    STAKE_TIP_MAX,
-    target >= STAKE_TIP_TWO_MIN_COUNT ? 2 : 1,
-    target,
-  )
-  let rem = target - tipN
-  const secondN = Math.min(STAKE_ATTACK_SECOND_MAX, rem)
-  rem -= secondN
-  const regularN = Math.min(STAKE_REGULAR_MAX, rem)
-  const defenseN = rem - regularN
-  return [tipN, secondN, regularN, defenseN]
-}
-
-function stakeLadderAmounts(top: number, count: number): number[] {
-  const tip = top === 15 || top === 20 ? top : 10
-  const n = Math.max(0, Math.min(49, Math.trunc(count)))
-  const [tipN, secondN, regularN, defenseN] = stakeLadderTierCounts(n, tip)
-  const rows: number[] = []
-  for (let i = 0; i < tipN; i += 1) rows.push(tip)
-  for (let i = 0; i < secondN; i += 1) rows.push(STAKE_ATTACK_SECOND)
-  for (let i = 0; i < regularN; i += 1) rows.push(STAKE_REGULAR)
-  for (let i = 0; i < defenseN; i += 1) rows.push(STAKE_DEFENSE)
-  return rows
-}
-
-/** 均注：余数补给前几注（与后端均注口径一致的展示版） */
-function evenAmounts(total: number, count: number, unit: number): number[] {
-  const n = Math.max(0, Math.trunc(count))
-  if (n <= 0) return []
-  const u = Math.max(1, Math.trunc(unit) || 1)
-  let budget = Math.max(0, Math.trunc(total))
-  budget = Math.floor(budget / u) * u
-  if (budget < u) return Array.from({ length: n }, () => 0)
-  const base = Math.floor(budget / n / u) * u
-  let rest = budget - base * n
-  return Array.from({ length: n }, () => {
-    const extra = rest >= u ? u : 0
-    rest -= extra
-    return base + extra
-  })
-}
+/** 热力格自定义投注串同样执行绝对平推，不再按筹码模式重算金额。 */
 
 function buildSelectionCopyText(picks: Array<{ number: number; amount: number }>): string {
   if (!picks.length) return ''
@@ -519,51 +444,15 @@ function buildSelectionCopyText(picks: Array<{ number: number; amount: number }>
 
 const selectionTicketPicks = computed(() => {
   const selected = new Set(latticeSelected.value)
-  if (!selected.size) return [] as Array<{ number: number; amount: number }>
-  /** 红色 = 本期预测且落在预测带外 → 投注串一律 3 元，不占尖刀 / 10 / 5 档 */
-  const redSet = new Set<number>()
-  for (const pick of result.value?.picks ?? []) {
-    if (pick.in_lattice_band === true) continue
-    const n = Number(pick.number)
-    if (!Number.isFinite(n)) continue
-    const num = Math.trunc(n)
-    if (selected.has(num)) redSet.add(num)
-  }
   const ordered: number[] = []
   for (const pick of result.value?.picks ?? []) {
-    const n = Number(pick.number)
-    if (!Number.isFinite(n)) continue
-    const num = Math.trunc(n)
+    const num = Math.trunc(Number(pick.number))
     if (selected.has(num) && !ordered.includes(num)) ordered.push(num)
   }
-  for (const n of [...selected].sort((a, b) => a - b)) {
-    if (!ordered.includes(n)) ordered.push(n)
+  for (const num of [...selected].sort((a, b) => a - b)) {
+    if (!ordered.includes(num)) ordered.push(num)
   }
-  const core = ordered.filter(n => !redSet.has(n))
-  const reds = ordered.filter(n => redSet.has(n))
-  const activeMode = result.value?.mode ?? mode.value
-  let coreAmounts: number[]
-  if (activeMode === 'ladder') {
-    coreAmounts = stakeLadderAmounts(stakeTop.value, core.length)
-  } else if (activeMode === 'single') {
-    const unit = Math.max(1, Number(result.value?.amount_unit) || 5)
-    const total = Math.max(0, Number(result.value?.total_amount) || 0)
-    const tip = Math.floor(total / unit) * unit
-    coreAmounts = core.map((_, i) => (i === 0 ? tip : 0))
-  } else {
-    const unit = Math.max(1, Number(result.value?.amount_unit) || 5)
-    const total = Math.max(0, Number(result.value?.total_amount) || 0)
-    coreAmounts = evenAmounts(total, core.length, unit)
-  }
-  const picks: Array<{ number: number; amount: number }> = []
-  for (let i = 0; i < core.length; i += 1) {
-    const amount = coreAmounts[i] ?? 0
-    picks.push({ number: core[i], amount: amount > 0 ? amount : STAKE_DEFENSE })
-  }
-  for (const number of reds) {
-    picks.push({ number, amount: STAKE_DEFENSE })
-  }
-  return picks
+  return ordered.map(number => ({ number, amount: 5 }))
 })
 
 /** 投注串：始终按热力格当前勾选重排（空选则空串） */
@@ -634,7 +523,7 @@ const waveTabs = [
 const roleBlocks: Array<{ key: 'primary' | 'secondary' | 'defense'; label: string; tone: 'aqua' | 'neutral' | 'nebula' }> = [
   { key: 'primary', label: '主推区', tone: 'aqua' },
   { key: 'secondary', label: '次选区', tone: 'neutral' },
-  { key: 'defense', label: '防守区', tone: 'nebula' },
+  { key: 'defense', label: '平推区', tone: 'nebula' },
 ]
 
 const activeWaveDist = computed<TrendWaveRoles | null>(() => {
@@ -1279,36 +1168,6 @@ async function generate() {
   }
 }
 
-/** 已生成的阵型直接复用；首次生成失败时回退 Tab，避免选中模式与旧结果不一致。 */
-async function changePattern(next: '6' | '8' | '12' | '16') {
-  if (next === patternMode.value || generateBusy.value) return
-  const previous = patternMode.value
-  generating.value = true
-  patternMode.value = next
-  await nextTick()
-  clearCopyFeedback()
-  rerollCount.value = 0
-  pickRerollCount.value = 0
-  try {
-    const payload = recommendPayload()
-    const cacheKey = JSON.stringify(payload)
-    const cached = recommendationCache.get(cacheKey)
-    if (cached) {
-      rawResult.value = cached
-      generateHit.fire()
-      return
-    }
-    rawResult.value = await api.recommend(payload)
-    recommendationCache.set(cacheKey, rawResult.value)
-    generateHit.fire()
-  } catch (err) {
-    patternMode.value = previous
-    throw err
-  } finally {
-    generating.value = false
-  }
-}
-
 /** 重新随机：换一个显式种子，得到另一份金额分配（仅随机分配模式可点） */
 async function reroll() {
   if (generateBusy.value) return
@@ -1719,32 +1578,13 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
             <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2">
                 <h2 class="text-base font-medium text-white">财富密码</h2>
-                <div
-                  role="radiogroup"
-                  aria-label="回测阵型"
-                  class="flex items-center gap-1 rounded-xl bg-white/[0.04] p-0.5 ring-1 ring-white/10"
-                >
-                  <button
-                    v-for="option in patternModeOptions"
-                    :key="option.value"
-                    type="button"
-                    role="radio"
-                    :aria-checked="patternMode === option.value"
-                    :title="option.hint"
-                    :disabled="generateBusy"
-                    class="rounded-lg px-2 py-1 text-[11px] font-medium transition disabled:cursor-wait disabled:opacity-60"
-                    :class="patternMode === option.value
-                      ? 'bg-aqua-400/20 text-aqua-200 ring-1 ring-aqua-400/40'
-                      : 'text-slate-400 hover:text-slate-200'"
-                    @click="changePattern(option.value)"
-                  >
-                    {{ option.label }}
-                  </button>
-                </div>
+                <span class="rounded-lg bg-aqua-400/10 px-2 py-1 text-[11px] font-medium text-aqua-200 ring-1 ring-aqua-400/25">
+                  四象平推 · 8码 × 5元
+                </span>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
                 <StatChip tone="neutral" size="xs">
-                  {{ result.pattern_mode || '6码模式' }}
+                  {{ result.pattern_mode || '8码模式' }}
                 </StatChip>
                 <StatChip
                   v-if="result.market_judgment"
@@ -1865,12 +1705,12 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                 </div>
               </div>
 
-              <!-- 3档 · 5元 防守 -->
+              <!-- 四象平推 · 5元×8 -->
               <div v-if="defensePicks.length" class="relative border-t border-white/[0.06] bg-gradient-to-r from-emerald-400/[0.16] via-emerald-400/[0.05] to-transparent px-2.5 py-2">
                 <span class="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-emerald-300 via-emerald-400/60 to-transparent" />
                 <div class="mb-1.5 flex items-center gap-2">
                   <span class="rounded-md bg-emerald-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-emerald-300 ring-1 ring-emerald-400/25">
-                    3档 · 防守
+                    四象平推
                   </span>
                   <span class="num text-[13px] font-bold text-emerald-300">¥{{ defensePicks[0].amount }}</span>
                   <span class="text-[10px] text-slate-500">× {{ defensePicks.length }} 注</span>

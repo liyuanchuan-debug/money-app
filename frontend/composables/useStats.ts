@@ -460,17 +460,11 @@ export interface PnlSummary {
   pending_rounds: number
 }
 
-export interface PnlPatternSummary extends PnlSummary {
-  pattern_mode: string
-  pattern_label: string
-}
-
 export interface PnlStats extends StatsEnvelope {
   odds: number
   odds_note?: string
   pattern_mode?: string | null
   pattern_label?: string
-  patterns?: PnlPatternSummary[]
   summary: PnlSummary
   series: PnlSeriesPoint[]
   recent: PnlRound[]
@@ -697,10 +691,10 @@ export function useStats() {
         body: payload,
       }),
 
-    /** 模拟收益仪表：按阵型筛选明细，同时返回四阵型收益对比 */
-    pnl: (recent = 20, pattern?: string | null) =>
+    /** 模拟收益仪表：固定只统计8码平推快照 */
+    pnl: (recent = 20) =>
       statsFetch<PnlStats>('/api/stats/pnl', {
-        query: { recent, ...(pattern ? { pattern } : {}) },
+        query: { recent },
       }),
   }
 }

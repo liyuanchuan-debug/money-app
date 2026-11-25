@@ -53,10 +53,8 @@ from services.lottery import (
     with_derived_settings,
 )
 from services.pnl import (
-    PATTERN_MODES,
     apply_settlement,
     build_pending_round,
-    normalize_pattern_mode,
 )
 
 logger = logging.getLogger(__name__)
@@ -285,7 +283,7 @@ async def post_recommend(
 
     payload = payload or RecommendRequest()
     store = await get_store()
-    _requested_pattern = normalize_pattern_mode(payload.pattern_mode)
+    _requested_pattern = "8码模式"
     _uid = actor_user_id(actor)
     draws, settings, _rounds = await asyncio.gather(
         store.list_draws(),
@@ -628,12 +626,13 @@ async def post_recommend(
         streak_stats["大盘反转熔断"] = "否（近两期冷热交替，按上期定阵营）"
 
     camp_direction = "heat"  # 默认顺热
-    if fuse_flip:
-        camp_direction = fuse_flip
-    elif z6_set and zodiac_map:
+    if z6_set and zodiac_map:
         latest_zodiac = zodiac_map.get(int(latest), "")
         if latest_zodiac and latest_zodiac not in z6_set:
             camp_direction = "cold"  # 上期跳出6肖 → 顺冷期
+    # 8码严格按上期生肖与最新6肖的关系定阵营，不用连开熔断覆盖该判断。
+    if _requested_pattern == "6码模式" and fuse_flip:
+        camp_direction = fuse_flip
 
     # --- 主攻阵营 / 排序基准（变盘反向 & 顺热连庄特权）---
     kb_hit = streak_stats.get("能量透支杀热切冷是否触发", "否") == "是"
@@ -822,9 +821,9 @@ async def post_recommend(
     allow_extreme_primary = True
     # 主攻优先级按新 Prompt：极品极寒（>80天）优先，极寒不可用时再取极热
     hot_first = False
-    # 防回马枪彻底废除：不再强制塞上期生肖
-    horse_guard = False
-    # 新 Prompt 不再禁买上期生肖（极寒破冰还要回补上期生肖的浅温号）
+    # 6码模式恢复防回马枪：阵营合法时，上期号固定占一个5元防守位。
+    horse_guard = _requested_pattern == "6码模式"
+    # 不禁买上期生肖（极寒破冰还要回补上期生肖的浅温号）
     ban_last_zodiac = False
     latest_gap = recent_gap_days[0] if recent_gap_days else None
     allow_last_zodiac_weak = False
@@ -839,7 +838,11 @@ async def post_recommend(
     streak_stats["温号熔断是否触发"] = "是" if warm_fuse else "否"
     streak_stats["允许极寒进主攻"] = "是" if allow_extreme_primary else "否"
     streak_stats["顺热极热优先"] = "是" if hot_first else "否"
-    streak_stats["防回马枪是否启用"] = "否（已废除）"
+    streak_stats["防回马枪是否启用"] = (
+        "是（8码至少1个上期同肖，各5元平推）"
+        if _requested_pattern == "8码模式"
+        else "是（6码上期号强制5元防守）"
+    )
     streak_stats["屏蔽上期生肖"] = "是" if ban_last_zodiac else "否"
     streak_stats["上期同肖暗箭例外"] = "是" if allow_last_zodiac_weak else "否"
 
@@ -852,6 +855,7 @@ async def post_recommend(
             missing_days=missing_days,
             recent_gap_days=recent_gap_days[:3],
             previous_numbers=previous_numbers,
+            recent_numbers=history_tail[:20],
             target_period=max(int(draw["period"]) for draw in draws) + 1 if draws else None,
             latest_gap=latest_gap,
             zodiac_map=zodiac_map,
@@ -871,7 +875,7 @@ async def post_recommend(
                 sorted(quadrant_aba_zodiacs)
                 if _requested_pattern != "6码模式" else None
             ),
-            pattern_mode=payload.pattern_mode,
+            pattern_mode=_requested_pattern,
         )
     except RuleEngineError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -883,7 +887,7 @@ async def post_recommend(
     market_judgment = ai_result.get("market_judgment", "")
     ai_attempts = 0
     ai_violations: list[str] = []
-    pattern_mode_out = str(ai_result.get("pattern_mode") or "6码模式")
+    pattern_mode_out = str(ai_result.get("pattern_mode") or "8码模式")
 
     # --- 补齐前端需要的元信息 ---
     small_max = int(settings["small_max"])
@@ -949,7 +953,7 @@ async def post_recommend(
                 "wave_type": wave_type,
                 "wave_label": WAVE_LABELS[wave_type],
                 "role": role,
-                "role_label": ROLE_LABELS.get(role, role),
+                "role_label": "平推" if _requested_pattern == "8码模式" else ROLE_LABELS.get(role, role),
                 "amount": int(p.get("amount", 0)),
                 "is_repeat_zodiac": is_repeat_zodiac,
                 "zodiac": z_code,
@@ -1007,8 +1011,21 @@ async def post_recommend(
 
     primary_tier = _tier_label(missing_days.get(primary_num, 0))
 
-    # logic_brief：阵营优先 + 定盘法则补充
-    if aba_fuse:
+    # logic_brief：8码只展示四象平推，不再出现主攻档位。
+    if _requested_pattern == "8码模式":
+        recent_two = recent_gap_days[:2]
+        fourth_pool = (
+            "2冷温/温号"
+            if camp_direction == "cold"
+            else (
+                "2温号"
+                if len(recent_two) == 2
+                and all(gap is not None and 20 <= gap <= 35 for gap in recent_two)
+                else "2极热"
+            )
+        )
+        logic_brief = f"{camp_label}·四象平推·8码各5元·2极寒+2深水+2浅温+{fourth_pool}·上期同肖防守"
+    elif aba_fuse:
         logic_brief = (
             f"杀规律期（近6期 A-B-A 出现 {len(_aba_hits)} 次，{sorted(aba_zodiacs)} 禁做主攻）"
             f"·资金转向极品极寒 {primary_num}（{primary_tier}）"
@@ -1208,8 +1225,12 @@ async def post_recommend(
                 _rejects.append(f"{_x:02d}(遗漏{_xd}天同肖已足额)")
         _da = missing_days.get(_a, 0)
         _db = missing_days.get(_b, 0)
-        _ra = {"primary": "主攻", "secondary": "次选", "defense": "防守"}.get(
-            _role_by_num.get(_a, ""), "主力"
+        _ra = (
+            "平推"
+            if _requested_pattern == "8码模式"
+            else {"primary": "主攻", "secondary": "次选", "defense": "防守"}.get(
+                _role_by_num.get(_a, ""), "主力"
+            )
         )
         if _b == cold_defense_num:
             _why_b = f"{_b:02d}遗漏{_db}天作极寒防守"
@@ -1237,7 +1258,11 @@ async def post_recommend(
         _group = [p for p in picks_out if p.get("role") == _role]
         if _group:
             _tier_parts.append(f"{_label} {_group[0]['amount']}元×{len(_group)}")
-    _tier_text = " + ".join(_tier_parts)
+    _tier_text = (
+        "四象平推 5元×8"
+        if _requested_pattern == "8码模式"
+        else " + ".join(_tier_parts)
+    )
 
     # --- 本地引擎算点阵 / 走势分布等纯统计展示字段 ---
     # AI 负责选号；本地引擎的 lattice / trend_distributions / wave_breakdown
@@ -1367,7 +1392,7 @@ async def post_recommend(
             "id": saved.get("id"),
             "period": saved.get("period"),
             "pattern_mode": saved.get("pattern_mode"),
-            "pattern_label": str(saved.get("pattern_mode") or "6码模式").replace("模式", ""),
+            "pattern_label": str(saved.get("pattern_mode") or "8码模式").replace("模式", ""),
             "status": saved.get("status"),
             "stake_mode": saved.get("stake_mode"),
             "cost": saved.get("cost"),
@@ -1385,10 +1410,10 @@ async def generate_all_pattern_recommendations(
     *,
     base_period: int,
 ) -> None:
-    """快捷录入后逐个生成下一期全部阵型；单阵型失败不阻断其他阵型。"""
+    """快捷录入后生成下一期8码平推；失败只记录日志，不影响开奖录入。"""
     store = await get_store()
     user_id = actor_user_id(actor)
-    for pattern_mode in PATTERN_MODES:
+    for pattern_mode in ("8码模式",):
         latest = await store.get_latest_draw()
         if latest is None or int(latest["period"]) != int(base_period):
             logger.info(

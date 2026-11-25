@@ -266,12 +266,12 @@ def test_quick_endpoint_queues_all_pattern_generation(client, monkeypatch):
         "status": "queued",
         "base_period": 100,
         "target_period": 101,
-        "patterns": [6, 8, 12, 16],
+        "patterns": [8],
     }
     assert [base_period for _, base_period in calls] == [100]
 
 
-def test_auto_all_patterns_continues_after_single_failure(monkeypatch):
+def test_auto_eight_pattern_failure_is_captured(monkeypatch):
     from routers import lottery as lottery_router
 
     store = MemoryStore()
@@ -295,7 +295,7 @@ def test_auto_all_patterns_continues_after_single_failure(monkeypatch):
         lottery_router.generate_all_pattern_recommendations(None, base_period=100)
     )
 
-    assert calls == ["6码模式", "8码模式", "12码模式", "16码模式"]
+    assert calls == ["8码模式"]
 
 
 def test_auto_all_patterns_stops_when_newer_draw_arrives(monkeypatch):
@@ -325,7 +325,7 @@ def test_auto_all_patterns_stops_when_newer_draw_arrives(monkeypatch):
         lottery_router.generate_all_pattern_recommendations(None, base_period=100)
     )
 
-    assert calls == ["6码模式"]
+    assert calls == ["8码模式"]
 
 
 def test_import_and_correct_do_not_schedule_auto_patterns(client, monkeypatch):

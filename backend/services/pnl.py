@@ -41,8 +41,9 @@ STAKE_MODE_LABELS = {
     STAKE_MODE_SKIPPED: "未买",
 }
 
+# 旧阵型仅为历史快照结算保留；新快照与收益仪表默认只看8码。
 PATTERN_MODES = ("6码模式", "8码模式", "12码模式", "16码模式")
-DEFAULT_PATTERN_MODE = PATTERN_MODES[0]
+DEFAULT_PATTERN_MODE = "8码模式"
 PATTERN_LABELS = {mode: mode.replace("模式", "") for mode in PATTERN_MODES}
 
 

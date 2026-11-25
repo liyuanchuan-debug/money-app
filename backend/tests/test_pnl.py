@@ -165,7 +165,7 @@ def test_stake_mode_defaults_simulated():
         mode="single",
     )
     assert pending["stake_mode"] == STAKE_MODE_SIMULATED
-    assert pending["pattern_mode"] == "6码模式"
+    assert pending["pattern_mode"] == "8码模式"
 
 
 def test_memory_store_keeps_patterns_independent_and_settles_all():
@@ -214,7 +214,7 @@ def test_memory_store_keeps_patterns_independent_and_settles_all():
     assert by_pattern["16码模式"]["status"] == STATUS_SETTLED
 
 
-def test_pnl_api_filters_pattern_and_compares_all_four(monkeypatch):
+def test_pnl_api_only_returns_eight_pattern(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "")
     monkeypatch.setenv("AUTH_ENFORCED", "false")
     reset_store()
@@ -250,19 +250,17 @@ def test_pnl_api_filters_pattern_and_compares_all_four(monkeypatch):
         assert len(body["recent"]) == 1
         assert body["recent"][0]["pattern_label"] == "8码"
 
-        comparisons = {row["pattern_label"]: row for row in body["patterns"]}
-        assert list(comparisons) == ["6码", "8码", "12码", "16码"]
-        assert comparisons["6码"]["hit_rounds"] == 1
-        assert comparisons["6码"]["total_payout"] == 470
-        assert comparisons["8码"]["miss_rounds"] == 1
-        assert comparisons["12码"]["pending_rounds"] == 1
-        assert comparisons["16码"]["settled_rounds"] == 0
-        assert comparisons["16码"]["hit_rate"] is None
+        assert "patterns" not in body
+        assert body["summary"]["pending_rounds"] == 0
 
+        # 不传筛选参数也只统计8码，旧6/12码快照不混入当前收益。
         all_body = client.get("/api/stats/pnl").json()
-        assert all_body["summary"]["settled_rounds"] == 2
-        assert all_body["summary"]["pending_rounds"] == 1
-        assert len(all_body["recent"]) == 3
+        assert all_body["pattern_mode"] == "8码模式"
+        assert all_body["summary"]["settled_rounds"] == 1
+        assert all_body["summary"]["pending_rounds"] == 0
+        assert len(all_body["recent"]) == 1
+        assert client.get("/api/stats/pnl", params={"pattern": 6}).status_code == 422
+        assert client.get("/api/stats/pnl", params={"pattern": 12}).status_code == 422
         assert client.get("/api/stats/pnl", params={"pattern": 7}).status_code == 422
 
     reset_store()
