@@ -539,12 +539,12 @@ def test_eight_enforces_camp_quota_and_previous_zodiac_guard(camp_direction, lat
     pools = EIGHT_COLD_POOLS if camp_direction == "cold" else EIGHT_POOLS
     assert eight_quota_actual(numbers, days, pools) == list(EIGHT_REGULAR_QUOTAS)
     assert all((zodiac_map[n] in z6_set) == (camp_direction == "heat") for n in numbers)
-    assert any(zodiac_map[n] == zodiac_map[latest_number] for n in numbers)
-    assert any("防回马枪" in pick["reason"] for pick in picks)
+    assert sum(zodiac_map[n] == zodiac_map[latest_number] for n in numbers) == 1
+    assert sum("防回马枪" in pick["reason"] for pick in picks) == 1
     assert {pick["amount"] for pick in picks} == {5}
 
 
-def test_eight_cold_camp_uses_cool_warm_and_same_zodiac_guard():
+def test_eight_cold_camp_limits_previous_zodiac_to_one_pick():
     days = {n: 70 for n in range(1, 50)}
     days.update({4: 115, 37: 113, 18: 46, 22: 60, 13: 19, 46: 18, 34: 17, 26: 11, 38: 10, 16: 76, 42: 21, 49: 0})
     zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
@@ -562,10 +562,11 @@ def test_eight_cold_camp_uses_cool_warm_and_same_zodiac_guard():
     )
     numbers = [pick["number"] for pick in result["picks"]]
 
-    assert set(numbers) == {4, 16, 37, 13, 18, 42, 34, 22}
+    assert {4, 37, 18, 22, 13, 34, 16}.issubset(numbers)
+    assert 42 not in numbers
     assert all(days[n] >= 10 for n in numbers)
     assert all(zodiac_map[n] not in z6_set for n in numbers)
-    assert [n for n in numbers if zodiac_map[n] == "牛"] == [18, 42]
+    assert [n for n in numbers if zodiac_map[n] == "牛"] == [18]
     assert "冷温回补期" in result["market_judgment"]
     _validate_pattern_constraints(
         "8码模式", [], [], numbers, days, zodiac_map, None,
@@ -589,6 +590,19 @@ def test_eight_validation_cannot_bypass_camp_or_previous_zodiac_guard():
         _validate_pattern_constraints(
             "8码模式", [], [], numbers, days, zodiac_map, None,
             [90, 9], {f"生肖{n}" for n in numbers}, "heat", 49,
+        )
+
+
+def test_eight_validation_rejects_two_previous_zodiac_picks():
+    result, days = generate_dynamic("8码模式", [90, 9])
+    numbers = [pick["number"] for pick in result["picks"]]
+    zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
+    zodiac_map.update({numbers[0]: "牛", numbers[1]: "牛", 49: "牛"})
+
+    with pytest.raises(RuleEngineError, match="必须恰好1个，实际2个"):
+        _validate_pattern_constraints(
+            "8码模式", [], [], numbers, days, zodiac_map, None,
+            [90, 9], set(zodiac_map.values()), "heat", 49,
         )
 
 

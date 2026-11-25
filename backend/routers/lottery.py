@@ -839,7 +839,7 @@ async def post_recommend(
     streak_stats["允许极寒进主攻"] = "是" if allow_extreme_primary else "否"
     streak_stats["顺热极热优先"] = "是" if hot_first else "否"
     streak_stats["防回马枪是否启用"] = (
-        "是（8码至少1个上期同肖，各5元平推）"
+        "是（8码上期同肖恰好1注，各5元平推）"
         if _requested_pattern == "8码模式"
         else "是（6码上期号强制5元防守）"
     )
@@ -1024,7 +1024,7 @@ async def post_recommend(
                 else "2极热"
             )
         )
-        logic_brief = f"{camp_label}·四象平推·8码各5元·2极寒+2深水+2浅温+{fourth_pool}·上期同肖防守"
+        logic_brief = f"{camp_label}·四象平推·8码各5元·2极寒+2深水+2浅温+{fourth_pool}·上期同肖1注防守"
     elif aba_fuse:
         logic_brief = (
             f"杀规律期（近6期 A-B-A 出现 {len(_aba_hits)} 次，{sorted(aba_zodiacs)} 禁做主攻）"

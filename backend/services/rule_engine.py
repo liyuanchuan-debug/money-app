@@ -65,7 +65,7 @@ PATTERN_CONFIG: dict[str, dict[str, Any]] = {
             "secondary": {"count": 0, "amount": 5, "key": "平推_5元"},
             "defense": {"count": 8, "amount": 5, "key": "平推_5元"},
         },
-        "pool_rule": "四象平推8码各5元；固定2极寒+2深水+2浅温；顺冷期2冷温/温号且浅温优先近20期仅出现1次的号码，其余近两期均20-35天则2温号、否则2极热；保留上期同肖防守",
+        "pool_rule": "四象平推8码各5元；固定2极寒+2深水+2浅温；顺冷期2冷温/温号且浅温优先近20期仅出现1次的号码，其余近两期均20-35天则2温号、否则2极热；上期同肖恰好1注防守",
     },
     "12码模式": {
         "pattern": "2-4-6",
@@ -278,8 +278,11 @@ def _validate_pattern_constraints(
             raise RuleEngineError(f"{pattern_mode}{rule}：{camp_violations}")
     if pattern_mode == "8码模式" and z6_set and latest_number is not None:
         latest_zodiac = zodiac_map.get(int(latest_number), "")
-        if latest_zodiac and not any(zodiac_map.get(n, "") == latest_zodiac for n in all_numbers):
-            raise RuleEngineError(f"8码模式防回马枪失败：至少保留1个上期同肖（{latest_zodiac}）号码")
+        guard_count = sum(zodiac_map.get(n, "") == latest_zodiac for n in all_numbers)
+        if latest_zodiac and guard_count != 1:
+            raise RuleEngineError(
+                f"8码模式防回马枪失败：上期同肖（{latest_zodiac}）必须恰好1个，实际{guard_count}个"
+            )
     if pattern_mode == "12码模式":
         if not (
             sum(missing_days.get(n, 999) > 80 for n in primary) == 1
@@ -355,6 +358,8 @@ def _solve_slots(
         zodiac = zodiac_map.get(number, "")
         if zodiac and zodiac_counts[zodiac] >= 2:
             return False
+        if zodiac and zodiac == required_zodiac and zodiac_counts[zodiac] >= 1:
+            return False
         group = slot.get("group")
         if group is not None:
             positions = group_positions.get(group, [])
@@ -372,7 +377,7 @@ def _solve_slots(
     def visit() -> bool:
         nonlocal cold_count
         if len(assigned) == len(slots):
-            return not required_zodiac or zodiac_counts[required_zodiac] >= 1
+            return not required_zodiac or zodiac_counts[required_zodiac] == 1
         remaining = [slot for slot in slots if slot["name"] not in assigned]
         choices = [(slot, options(slot)) for slot in remaining]
         if any(not values for _, values in choices):
