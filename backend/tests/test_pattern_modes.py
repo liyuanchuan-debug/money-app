@@ -5,11 +5,8 @@ from collections import Counter
 import pytest
 
 from services.rule_engine import (
-    EIGHT_COLD_POOLS,
     EIGHT_POOLS,
     EIGHT_REGULAR_QUOTAS,
-    EIGHT_WARM_CYCLE_QUOTAS,
-    EIGHT_WARM_POOLS,
     PATTERN_CONFIG,
     POOL_QUOTAS,
     SIX_WARM_CYCLE_QUOTAS,
@@ -36,7 +33,7 @@ CASES = {
         "days": {
             1: 90, 2: 85,
             3: 45, 4: 50,
-            5: 12, 6: 19,
+            5: 20, 6: 35,
             7: 3, 8: 7,
         },
     },
@@ -62,10 +59,13 @@ CASES = {
 def generate_case(pattern_mode: str, **overrides):
     days = {n: CASES[pattern_mode]["days"].get(n, 70) for n in range(1, 50)}
     days[49] = 0
+    zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
+    if pattern_mode == "8码模式":
+        zodiac_map[3] = zodiac_map[49]
     kwargs = {
         "latest_number": 49,
         "missing_days": days,
-        "zodiac_map": {n: f"生肖{n}" for n in range(1, 50)},
+        "zodiac_map": zodiac_map,
         "pattern_mode": pattern_mode,
         "cold_defense_num": 1 if pattern_mode == "6码模式" else None,
     }
@@ -154,10 +154,13 @@ def test_same_input_repeats_identical_result(pattern_mode):
         assert "【1档主攻】" in first["ai_context"]
 
 
-def test_dynamic_quota_cannot_be_bypassed():
+def test_eight_quota_cannot_be_bypassed():
     result, days = generate_case("8码模式")
+    days = dict(days)
     tiers = result["formation"]["tiers"]
-    with pytest.raises(RuleEngineError, match="温号回补期配额失败"):
+    numbers = [pick["number"] for pick in result["picks"]]
+    days[numbers[-1]] = 70
+    with pytest.raises(RuleEngineError, match="四区防守期配额失败"):
         _validate_pattern_constraints(
             "8码模式",
             tiers["1档"]["numbers"],
@@ -277,39 +280,42 @@ def test_backtracking_respects_zodiac_cap_across_pools():
 
 def test_every_pool_backfills_aba_when_candidates_are_insufficient():
     days = {n: 70 for n in range(1, 50)}
-    days.update({1: 100, 2: 90, 3: 60, 4: 50, 5: 12, 6: 19, 7: 3, 8: 7})
+    days.update({1: 100, 2: 90, 3: 60, 4: 50, 5: 12, 6: 19, 7: 3, 8: 7, 9: 20, 10: 35})
     zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
-    zodiac_map.update({1: "鼠", 3: "虎", 5: "兔"})
+    zodiac_map.update({1: "鼠", 3: "虎", 4: "生肖49", 5: "兔"})
     groups = _pattern_priority_groups(
         "8码模式", days, zodiac_map, aba_zodiacs={"鼠", "虎", "兔"}
     )
-    assert groups == [[2, 1], [4, 3], [6, 5], [7, 8]]
+    assert groups == [[1, 2], [4, 3], [9, 10], [7, 8]]
 
 
 def test_every_pool_prefers_non_aba_when_candidates_are_sufficient():
     days = {n: 70 for n in range(1, 50)}
     days.update({
-        1: 90, 2: 100, 3: 85,
+        1: 100, 2: 90, 3: 85,
         4: 50, 5: 60, 6: 55,
         7: 12, 8: 15, 9: 19,
         10: 1, 11: 2, 12: 7,
+        13: 20, 14: 35,
     })
     zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
-    zodiac_map.update({2: "鼠", 6: "虎", 9: "兔", 12: "龙"})
+    zodiac_map.update({2: "鼠", 4: "生肖49", 6: "虎", 9: "兔", 12: "龙"})
     groups = _pattern_priority_groups(
         "8码模式", days, zodiac_map, aba_zodiacs={"鼠", "虎", "兔", "龙"}
     )
-    assert groups == [[1, 3], [5, 4], [7, 8], [10, 11]]
+    assert groups == [[1, 3], [4, 5], [13, 14], [10, 11]]
 
 
 def test_true_shortage_is_diagnostic_and_does_not_relax_quota():
     days = {n: 70 for n in range(1, 50)}
-    days.update({1: 90, 3: 45, 4: 50, 5: 12, 6: 19, 7: 3, 8: 7})
+    days.update({1: 90, 3: 45, 4: 50, 5: 12, 6: 19, 7: 3, 8: 7, 9: 20, 10: 35})
+    zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
+    zodiac_map[3] = zodiac_map[49]
     with pytest.raises(RuleEngineError, match="极寒号需2个、仅1个"):
         generate_recommendation(
             latest_number=49,
             missing_days=days,
-            zodiac_map={n: f"生肖{n}" for n in range(1, 50)},
+            zodiac_map=zodiac_map,
             pattern_mode="8码模式",
         )
 
@@ -326,10 +332,13 @@ def dynamic_days():
 
 def generate_dynamic(pattern_mode, recent_gap_days, zodiac_map=None):
     days = dynamic_days()
+    zodiac_map = dict(zodiac_map or {n: f"生肖{n}" for n in range(1, 50)})
+    if pattern_mode == "8码模式":
+        zodiac_map[17] = zodiac_map[49]
     result = generate_recommendation(
         latest_number=49,
         missing_days=days,
-        zodiac_map=zodiac_map or {n: f"生肖{n}" for n in range(1, 50)},
+        zodiac_map=zodiac_map,
         pattern_mode=pattern_mode,
         cold_defense_num=1 if pattern_mode == "6码模式" else None,
         recent_gap_days=recent_gap_days,
@@ -355,18 +364,17 @@ def test_all_extreme_state_has_exact_quota_cold_cap_and_determinism(pattern_mode
     assert result == repeated
 
 
-def test_eight_warm_cycle_has_exact_quota_and_determinism():
+def test_eight_warm_cycle_history_keeps_fixed_four_zone_quota():
     result, days = generate_dynamic("8码模式", [25, 30, 9])
     repeated, _ = generate_dynamic("8码模式", [25, 30, 9])
     numbers = [pick["number"] for pick in result["picks"]]
 
-    assert eight_quota_actual(numbers, days, EIGHT_WARM_POOLS) == list(EIGHT_WARM_CYCLE_QUOTAS)
+    assert eight_quota_actual(numbers, days) == list(EIGHT_REGULAR_QUOTAS)
     assert len(numbers) == 8
     assert sum(20 <= days[n] <= 35 for n in numbers) == 2
-    assert sum(0 <= days[n] < 10 for n in numbers) == 0
     assert {pick["amount"] for pick in result["picks"]} == {5}
     assert sum(pick["amount"] for pick in result["picks"]) == 40
-    assert "温号回补期" in result["market_judgment"]
+    assert "四区防守期" in result["market_judgment"]
     assert result == repeated
 
 
@@ -375,7 +383,7 @@ def test_eight_all_extreme_history_keeps_regular_four_pool_quota():
     numbers = [pick["number"] for pick in result["picks"]]
 
     assert eight_quota_actual(numbers, days) == list(EIGHT_REGULAR_QUOTAS)
-    assert "极热连庄期" in result["market_judgment"]
+    assert "四区防守期" in result["market_judgment"]
 
 
 @pytest.mark.parametrize(
@@ -412,7 +420,7 @@ def test_insufficient_recent_history_uses_normal_quota():
     numbers = [pick["number"] for pick in result["picks"]]
 
     assert eight_quota_actual(numbers, days) == list(EIGHT_REGULAR_QUOTAS)
-    assert "极热连庄期" in result["market_judgment"]
+    assert "四区防守期" in result["market_judgment"]
 
 
 @pytest.mark.parametrize(
@@ -447,6 +455,13 @@ def test_pool_boundaries(days, expected):
         (10, "hot", False),
         (19, "recent", False),
         (20, "recent", True),
+        (0, "shallow_hot", True),
+        (9, "shallow_hot", True),
+        (10, "shallow_hot", True),
+        (19, "shallow_hot", True),
+        (20, "shallow_hot", False),
+        (36, "shallow_hot", False),
+        (61, "shallow_hot", False),
     ],
 )
 def test_eight_pool_boundaries_are_mutually_exclusive(days, pool, expected):
@@ -514,84 +529,98 @@ def test_six_enforces_whole_ticket_camp_filter(camp_direction):
     assert all((zodiac_map[n] in z6_set) == (camp_direction == "heat") for n in numbers)
 
 
-@pytest.mark.parametrize("camp_direction, latest_number", [("cold", 49), ("heat", 9)])
-def test_eight_enforces_camp_quota_and_previous_zodiac_guard(camp_direction, latest_number):
+def generate_eight_heat_case():
     days = dynamic_days()
     zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
-    z6_numbers = (
-        (1, 9, 17, 18, 19, 20)
-        if camp_direction == "cold"
-        else (1, 2, 17, 18, 41, 42, 9, 10)
-    )
-    z6_set = {f"生肖{n}" for n in z6_numbers}
+    zodiac_map[17] = zodiac_map[9]
+    z6_set = {f"生肖{n}" for n in (9, 17, 18, 19, 10, 11)}
     result = generate_recommendation(
-        latest_number=latest_number,
+        latest_number=9,
         missing_days=days,
         zodiac_map=zodiac_map,
         z6_set=z6_set,
-        camp_direction=camp_direction,
+        camp_direction="heat",
         pattern_mode="8码模式",
     )
+    return result, days, zodiac_map, z6_set
+
+
+def test_eight_enforces_four_zone_camps_and_hard_guards():
+    result, days, zodiac_map, z6_set = generate_eight_heat_case()
     picks = result["picks"]
     numbers = [pick["number"] for pick in picks]
 
     assert len(numbers) == 8
-    pools = EIGHT_COLD_POOLS if camp_direction == "cold" else EIGHT_POOLS
-    assert eight_quota_actual(numbers, days, pools) == list(EIGHT_REGULAR_QUOTAS)
-    assert all((zodiac_map[n] in z6_set) == (camp_direction == "heat") for n in numbers)
-    assert sum(zodiac_map[n] == zodiac_map[latest_number] for n in numbers) == 1
+    assert eight_quota_actual(numbers, days) == list(EIGHT_REGULAR_QUOTAS)
+    assert all(zodiac_map[n] not in z6_set for n in numbers if days[n] > 80)
+    assert all(zodiac_map[n] in z6_set for n in numbers if 40 <= days[n] <= 60)
+    assert all(zodiac_map[n] not in z6_set for n in numbers if 20 <= days[n] <= 35)
+    assert all(zodiac_map[n] in z6_set for n in numbers if days[n] < 20)
+    assert 1 in numbers
+    assert 9 not in numbers
+    assert [n for n in numbers if zodiac_map[n] == zodiac_map[9]] == [17]
+    assert 40 <= days[17] <= 60
     assert sum("防回马枪" in pick["reason"] for pick in picks) == 1
     assert {pick["amount"] for pick in picks} == {5}
+    assert "四区防守期" in result["market_judgment"]
 
 
-def test_eight_cold_camp_limits_previous_zodiac_to_one_pick():
-    days = {n: 70 for n in range(1, 50)}
-    days.update({4: 115, 37: 113, 18: 46, 22: 60, 13: 19, 46: 18, 34: 17, 26: 11, 38: 10, 16: 76, 42: 21, 49: 0})
-    zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
-    zodiac_map.update({9: "狗", 19: "鼠", 21: "猪", 18: "牛", 42: "牛", 49: "牛"})
-    z6_set = {"狗", "鼠", "猪"}
-
-    result = generate_recommendation(
-        latest_number=49,
-        missing_days=days,
-        zodiac_map=zodiac_map,
-        z6_set=z6_set,
-        camp_direction="cold",
-        pattern_mode="8码模式",
-        recent_numbers=[49, 13, 34, 46, 46],
-    )
-    numbers = [pick["number"] for pick in result["picks"]]
-
-    assert {4, 37, 18, 22, 13, 34, 16}.issubset(numbers)
-    assert 42 not in numbers
-    assert all(days[n] >= 10 for n in numbers)
-    assert all(zodiac_map[n] not in z6_set for n in numbers)
-    assert [n for n in numbers if zodiac_map[n] == "牛"] == [18]
-    assert "冷温回补期" in result["market_judgment"]
-    _validate_pattern_constraints(
-        "8码模式", [], [], numbers, days, zodiac_map, None,
-        [90, 9], z6_set, "cold", 49,
-    )
-
-
-def test_eight_validation_cannot_bypass_camp_or_previous_zodiac_guard():
-    result, days = generate_dynamic("8码模式", [90, 9])
-    numbers = [pick["number"] for pick in result["picks"]]
-    zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
-    z6_set = {f"生肖{n}" for n in numbers[:6]}
-
-    with pytest.raises(RuleEngineError, match="顺冷期禁选最新6肖"):
-        _validate_pattern_constraints(
-            "8码模式", [], [], numbers, days, zodiac_map, None,
-            [90, 9], z6_set, "cold", 49,
+def test_eight_cold_deep_cross_defense_conflict_is_not_relaxed():
+    _, days, zodiac_map, z6_set = generate_eight_heat_case()
+    with pytest.raises(RuleEngineError, match="深水区无上期同肖"):
+        generate_recommendation(
+            latest_number=49,
+            missing_days=days,
+            zodiac_map=zodiac_map,
+            z6_set=z6_set,
+            camp_direction="cold",
+            pattern_mode="8码模式",
         )
 
-    with pytest.raises(RuleEngineError, match="防回马枪失败"):
-        _validate_pattern_constraints(
-            "8码模式", [], [], numbers, days, zodiac_map, None,
-            [90, 9], {f"生肖{n}" for n in numbers}, "heat", 49,
+
+def test_eight_global_coldest_cannot_be_replaced_by_camp_coldest():
+    _, days, zodiac_map, z6_set = generate_eight_heat_case()
+    with pytest.raises(RuleEngineError, match="全场最冷号1"):
+        generate_recommendation(
+            latest_number=9,
+            missing_days=days,
+            zodiac_map=zodiac_map,
+            z6_set={*z6_set, zodiac_map[1]},
+            camp_direction="heat",
+            pattern_mode="8码模式",
         )
 
+
+def test_eight_validation_cannot_bypass_pool_camps_or_hard_guards():
+    result, days, zodiac_map, z6_set = generate_eight_heat_case()
+    numbers = [pick["number"] for pick in result["picks"]]
+
+    def validate(picks, zodiacs):
+        _validate_pattern_constraints(
+            "8码模式", [], [], picks, days, zodiacs, None,
+            [90, 9], z6_set, "heat", 9,
+        )
+
+    with pytest.raises(RuleEngineError, match="禁选上期原号"):
+        validate([*numbers[:-1], 9], zodiac_map)
+
+    without_coldest = list(numbers)
+    without_coldest[without_coldest.index(1)] = 3
+    with pytest.raises(RuleEngineError, match="必须包含全场最冷号：1"):
+        validate(without_coldest, zodiac_map)
+
+    warm_number = next(n for n in numbers if 20 <= days[n] <= 35)
+    hot_warm_map = {**zodiac_map, warm_number: "生肖10"}
+    with pytest.raises(RuleEngineError, match="温号必须选择非最新6肖"):
+        validate(numbers, hot_warm_map)
+
+    misplaced_guard_map = {
+        **zodiac_map,
+        1: zodiac_map[9],
+        17: "生肖17",
+    }
+    with pytest.raises(RuleEngineError, match="必须落在深水区"):
+        validate(numbers, misplaced_guard_map)
 
 def test_eight_validation_rejects_two_previous_zodiac_picks():
     result, days = generate_dynamic("8码模式", [90, 9])
@@ -684,14 +713,16 @@ def test_three_draw_trend_reversal_direction(latest, previous, expected):
 def test_three_draw_trend_prioritizes_opposite_side_without_changing_quota():
     days = {n: 70 for n in range(1, 50)}
     days.update({28: 100, 30: 110, 32: 120, 37: 130, 39: 140, 41: 150})
-    days.update({1: 40, 2: 50, 3: 10, 4: 19, 5: 1, 6: 7})
+    days.update({1: 40, 2: 50, 3: 10, 4: 19, 5: 1, 6: 7, 7: 20, 8: 35})
+    zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
+    zodiac_map[1] = zodiac_map[35]
 
     def generate(previous):
         return generate_recommendation(
             latest_number=35,
             previous_numbers=previous,
             missing_days=days,
-            zodiac_map={n: f"生肖{n}" for n in range(1, 50)},
+            zodiac_map=zodiac_map,
             pattern_mode="8码模式",
         )
 
@@ -700,7 +731,7 @@ def test_three_draw_trend_prioritizes_opposite_side_without_changing_quota():
     rising_numbers = {pick["number"] for pick in rising["picks"]}
     falling_numbers = {pick["number"] for pick in falling["picks"]}
 
-    assert {30, 32} <= rising_numbers
+    assert {32, 41} <= rising_numbers
     assert {39, 41} <= falling_numbers
     assert eight_quota_actual(rising_numbers, days) == list(EIGHT_REGULAR_QUOTAS)
     assert eight_quota_actual(falling_numbers, days) == list(EIGHT_REGULAR_QUOTAS)

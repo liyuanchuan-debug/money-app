@@ -446,6 +446,32 @@ def test_recommend_number_branch_with_insufficient_draws_returns_422(client):
     assert response.status_code == 422
 
 
+def test_recommend_latest_six_includes_latest_draw(client, monkeypatch):
+    from services import rule_engine
+
+    captured = {}
+
+    def stop_at_engine(**kwargs):
+        captured.update(kwargs)
+        raise rule_engine.RuleEngineError("数据口径检查完成")
+
+    monkeypatch.setattr(rule_engine, "generate_recommendation", stop_at_engine)
+    client.post(
+        "/api/draws/quick",
+        json={"special_number": 6, "period": 1, "draw_date": "2026-09-26"},
+    )
+    client.post(
+        "/api/draws/quick",
+        json={"special_number": 44, "period": 2, "draw_date": "2026-09-27"},
+    )
+
+    response = client.post("/api/recommend", json={})
+
+    assert response.status_code == 422
+    assert captured["z6_set"] == {"猪", "牛"}
+    assert captured["camp_direction"] == "heat"
+
+
 def test_recommend_number_branch_without_history_returns_422(client):
     response = client.post("/api/recommend", json={"number": 25, "mode": "single"})
 

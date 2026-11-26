@@ -358,13 +358,11 @@ async def post_recommend(
         history_tail = specials[1:]
     previous_numbers = history_tail[:5]
 
-    # 最新 6 肖：从「上期及更早」的开奖里取不重复的生肖
-    # 关键：排除最新一期本身（draws[0]）。否则上期生肖永远落在 6 肖里，
-    # 阵营判定（上期是否属于 6 肖）就永远为「是」，规则失效。
+    # 最新6肖：从最新一期开始倒序遍历，生肖去重后取前6个。
     zodiac_6_recent: list[dict] = []
     if ref_draw_date is not None and known_zodiac_years():
         seen_animals: set[str] = set()
-        for d in draws[1:13]:  # 跳过最新一期，最多再看 12 期
+        for d in draws[:13]:
             num = int(d["special_number"])
             dd = d.get("draw_date")
             if dd is None:
@@ -1011,20 +1009,12 @@ async def post_recommend(
 
     primary_tier = _tier_label(missing_days.get(primary_num, 0))
 
-    # logic_brief：8码只展示四象平推，不再出现主攻档位。
+    # logic_brief：8码只展示四区平推，不再出现主攻档位。
     if _requested_pattern == "8码模式":
-        recent_two = recent_gap_days[:2]
-        fourth_pool = (
-            "2冷温/温号"
-            if camp_direction == "cold"
-            else (
-                "2温号"
-                if len(recent_two) == 2
-                and all(gap is not None and 20 <= gap <= 35 for gap in recent_two)
-                else "2极热"
-            )
+        logic_brief = (
+            f"{camp_label}·四区平推·8码各5元·2极寒+2深水+2温号+2浅温/极热"
+            "·极寒含全场最冷·深水同肖1注防守"
         )
-        logic_brief = f"{camp_label}·四象平推·8码各5元·2极寒+2深水+2浅温+{fourth_pool}·上期同肖1注防守"
     elif aba_fuse:
         logic_brief = (
             f"杀规律期（近6期 A-B-A 出现 {len(_aba_hits)} 次，{sorted(aba_zodiacs)} 禁做主攻）"

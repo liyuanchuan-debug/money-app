@@ -22,16 +22,13 @@ POOLS = (
     ("warm", "温号"),
 )
 
-EIGHT_BASE_POOLS = (
+EIGHT_POOLS = (
     ("extreme_cold", "极寒号"),
     ("deep", "深水号"),
-    ("shallow", "浅温号"),
+    ("warm", "温号"),
+    ("shallow_hot", "浅温/极热号"),
 )
-EIGHT_POOLS = (*EIGHT_BASE_POOLS, ("hot", "极热号"))
-EIGHT_WARM_POOLS = (*EIGHT_BASE_POOLS, ("warm", "温号"))
-EIGHT_COLD_POOLS = (*EIGHT_BASE_POOLS, ("cool_warm", "冷温/温号"))
 EIGHT_REGULAR_QUOTAS = (2, 2, 2, 2)
-EIGHT_WARM_CYCLE_QUOTAS = (2, 2, 2, 2)
 
 TWELVE_POOLS = (
     ("extreme_cold", "极寒号"),
@@ -65,7 +62,7 @@ PATTERN_CONFIG: dict[str, dict[str, Any]] = {
             "secondary": {"count": 0, "amount": 5, "key": "平推_5元"},
             "defense": {"count": 8, "amount": 5, "key": "平推_5元"},
         },
-        "pool_rule": "四象平推8码各5元；固定2极寒+2深水+2浅温；顺冷期2冷温/温号且浅温优先近20期仅出现1次的号码，其余近两期均20-35天则2温号、否则2极热；上期同肖恰好1注防守",
+        "pool_rule": "四区平推8码各5元；2极寒（非6肖且含全场最冷）+2深水（6肖且上期同肖恰好1注）+2温号（非6肖）+2浅温/极热；上期原号禁选，同肖最多2注",
     },
     "12码模式": {
         "pattern": "2-4-6",
@@ -123,8 +120,8 @@ def _in_pool(days: int, pool: str) -> bool:
         return 0 <= days < 10
     if pool == "recent":
         return 0 <= days < 10 or 20 <= days <= 35
-    if pool == "cool_warm":
-        return 20 <= days < 40 or 60 < days <= 80
+    if pool == "shallow_hot":
+        return 0 <= days < 20
     return _pool_of(days) == pool
 
 
@@ -155,15 +152,23 @@ def _trend_reversal(latest_number: int, previous_numbers: list[int] | None) -> i
     return 0
 
 
+def _eight_pool_rules(camp_direction: str) -> list[tuple[str, str, int, bool]]:
+    """8码四区及各自阵营；生成与终检共用，禁止整票覆盖这些例外。"""
+    return [
+        ("extreme_cold", "极寒号", 2, False),
+        ("deep", "深水号", 2, True),
+        ("warm", "温号", 2, False),
+        ("shallow_hot", "浅温/极热号", 2, camp_direction == "heat"),
+    ]
+
+
 def _pool_state_label(
     pattern_mode: str,
     recent_gap_days: list[int | None] | None,
     camp_direction: str = "heat",
 ) -> str:
     if pattern_mode == "8码模式":
-        if camp_direction == "cold":
-            return "冷温回补期"
-        return "温号回补期" if _is_recent_two_warm(recent_gap_days) else "极热连庄期"
+        return "四区防守期"
     if pattern_mode in ("12码模式", "16码模式"):
         return f"{pattern_mode[:2]}码标准期"
     if pattern_mode == "6码模式" and _is_recent_two_warm(recent_gap_days):
@@ -177,15 +182,9 @@ def _pool_specs(
     camp_direction: str = "heat",
 ) -> list[tuple[str, str, int]]:
     if pattern_mode == "8码模式":
-        warm_cycle = _is_recent_two_warm(recent_gap_days)
-        if camp_direction == "cold":
-            pools = EIGHT_COLD_POOLS
-        else:
-            pools = EIGHT_WARM_POOLS if warm_cycle else EIGHT_POOLS
-        quotas = EIGHT_WARM_CYCLE_QUOTAS if warm_cycle else EIGHT_REGULAR_QUOTAS
         return [
             (key, label, quota)
-            for (key, label), quota in zip(pools, quotas)
+            for key, label, quota, _ in _eight_pool_rules(camp_direction)
         ]
     if pattern_mode == "12码模式":
         return [
@@ -267,7 +266,7 @@ def _validate_pattern_constraints(
             raise RuleEngineError(f"杀ABA规律失败：主攻号码 {violations} 属于禁选生肖")
         if missing_days.get(defense[0], 0) <= 80:
             raise RuleEngineError("6码模式防守第一槽必须为极寒兜底号")
-    if pattern_mode in ("6码模式", "8码模式") and z6_set and camp_direction in ("cold", "heat"):
+    if pattern_mode == "6码模式" and z6_set and camp_direction in ("cold", "heat"):
         expect_hot = camp_direction == "heat"
         camp_violations = [
             n for n in all_numbers
@@ -276,13 +275,20 @@ def _validate_pattern_constraints(
         if camp_violations:
             rule = "顺热期只能选最新6肖" if expect_hot else "顺冷期禁选最新6肖"
             raise RuleEngineError(f"{pattern_mode}{rule}：{camp_violations}")
-    if pattern_mode == "8码模式" and z6_set and latest_number is not None:
+    if pattern_mode == "8码模式" and latest_number is not None:
+        if latest_number in all_numbers:
+            raise RuleEngineError(f"8码模式禁选上期原号：{latest_number}")
         latest_zodiac = zodiac_map.get(int(latest_number), "")
-        guard_count = sum(zodiac_map.get(n, "") == latest_zodiac for n in all_numbers)
-        if latest_zodiac and guard_count != 1:
-            raise RuleEngineError(
-                f"8码模式防回马枪失败：上期同肖（{latest_zodiac}）必须恰好1个，实际{guard_count}个"
-            )
+        if latest_zodiac:
+            guard_numbers = [
+                n for n in all_numbers if zodiac_map.get(n, "") == latest_zodiac
+            ]
+            if len(guard_numbers) != 1:
+                raise RuleEngineError(
+                    f"8码模式防回马枪失败：上期同肖（{latest_zodiac}）必须恰好1个，实际{len(guard_numbers)}个"
+                )
+            if not 40 <= missing_days.get(guard_numbers[0], 999) <= 60:
+                raise RuleEngineError("8码模式防回马枪失败：上期同肖必须落在深水区40-60天")
     if pattern_mode == "12码模式":
         if not (
             sum(missing_days.get(n, 999) > 80 for n in primary) == 1
@@ -306,6 +312,22 @@ def _validate_pattern_constraints(
             f"{pattern_mode}{state}配额失败：{labels}实际为 "
             f"{'/'.join(map(str, quota_actual))}，必须为 {'/'.join(map(str, quotas))}"
         )
+    if pattern_mode == "8码模式":
+        coldest = max(range(1, 50), key=lambda n: (missing_days.get(n, 999), -n))
+        if coldest not in all_numbers:
+            raise RuleEngineError(f"8码模式极寒区必须包含全场最冷号：{coldest}")
+        if z6_set:
+            for pool, label, _, expect_hot in _eight_pool_rules(camp_direction):
+                violations = [
+                    n for n in all_numbers
+                    if _in_pool(missing_days.get(n, 999), pool)
+                    and (zodiac_map.get(n, "") in z6_set) != expect_hot
+                ]
+                if violations:
+                    expected = "最新6肖" if expect_hot else "非最新6肖"
+                    raise RuleEngineError(
+                        f"8码模式{label}必须选择{expected}，违规号码：{violations}"
+                    )
 
 
 def _primary_order(days: int, number: int) -> tuple[int, int, int]:
@@ -432,11 +454,21 @@ def _select_pools(
     slots: list[dict[str, Any]] = []
     shortages: list[str] = []
     order = 0
+    eight_camps = {
+        pool: expect_hot
+        for pool, _, _, expect_hot in _eight_pool_rules(camp_direction)
+    }
+    required_zodiac = (
+        zodiac_map.get(latest_number, "") if pattern_mode == "8码模式" else ""
+    )
+    coldest = max(range(1, 50), key=lambda n: (missing_days.get(n, 999), -n))
 
-    def camp_ok(number: int) -> bool:
-        if pattern_mode not in ("6码模式", "8码模式") or not z6_set:
+    def camp_ok(number: int, pool: str | None = None) -> bool:
+        if not z6_set or pattern_mode not in ("6码模式", "8码模式"):
             return True
         in_hot_camp = zodiac_map.get(number, "") in z6_set
+        if pattern_mode == "8码模式":
+            return pool is not None and in_hot_camp == eight_camps[pool]
         if camp_direction == "cold":
             return not in_hot_camp
         if camp_direction == "heat":
@@ -447,32 +479,19 @@ def _select_pools(
         candidates = [
             n
             for n in range(1, 50)
-            if (n != latest_number or pattern_mode in ("6码模式", "8码模式"))
-            and camp_ok(n)
+            if (n != latest_number or pattern_mode == "6码模式")
+            and camp_ok(n, pool)
             and _in_pool(missing_days.get(n, 999), pool)
         ]
-        if (
-            pattern_mode == "8码模式"
-            and camp_direction == "cold"
-            and pool == "shallow"
-            and recent_numbers
-        ):
-            recent_counts = Counter(recent_numbers[:20])
-            active_candidates = [n for n in candidates if recent_counts[n] == 1]
-            if len(active_candidates) >= quota:
-                candidates = active_candidates
         candidates.sort(
             key=lambda n: (
                 zodiac_map.get(n, "") in aba_zodiacs,
                 (
                     0
                     if pattern_mode == "8码模式"
-                    and z6_set
-                    and zodiac_map.get(n, "") == zodiac_map.get(latest_number, "")
-                    and (
-                        pool != "cool_warm"
-                        or 20 <= missing_days.get(n, 999) <= 35
-                    )
+                    and pool == "deep"
+                    and required_zodiac
+                    and zodiac_map.get(n, "") == required_zodiac
                     else 1
                 ),
                 (
@@ -491,17 +510,34 @@ def _select_pools(
                 ),
                 (
                     -missing_days.get(n, 999)
-                    if pool in ("extreme", "extreme_cold", "deep", "cool_warm")
-                    or (
-                        pattern_mode == "8码模式"
-                        and camp_direction == "cold"
-                        and pool == "shallow"
-                    )
+                    if pool in ("extreme", "extreme_cold", "deep")
                     else missing_days.get(n, 999)
                 ),
                 n,
             )
         )
+        if (
+            pattern_mode == "8码模式"
+            and pool == "extreme_cold"
+            and coldest not in candidates
+        ):
+            raise _no_solution(
+                pattern_mode,
+                f"{state}全场最冷号{coldest}必须是非6肖极寒号且不能是上期原号",
+            )
+        guard_candidates = [
+            n for n in candidates if zodiac_map.get(n, "") == required_zodiac
+        ]
+        if (
+            pattern_mode == "8码模式"
+            and pool == "deep"
+            and required_zodiac
+            and not guard_candidates
+        ):
+            raise _no_solution(
+                pattern_mode,
+                f"{state}深水区无上期同肖（{required_zodiac}）防守号",
+            )
         if len(candidates) < quota:
             shortages.append(f"{label}需{quota}个、仅{len(candidates)}个")
         for index in range(quota):
@@ -513,13 +549,29 @@ def _select_pools(
                 and camp_ok(latest_number)
                 and _in_pool(missing_days.get(latest_number, 999), "extreme")
             )
+            pin_coldest = (
+                pattern_mode == "8码模式"
+                and pool == "extreme_cold"
+                and index == 0
+            )
+            pin_deep_guard = (
+                pattern_mode == "8码模式"
+                and pool == "deep"
+                and index == 0
+                and bool(required_zodiac)
+            )
             if pin_latest:
                 # 防回马枪优先占一个极端名额，避免被其他极热号挤出。
                 slot_candidates = [latest_number]
+            elif pin_coldest:
+                slot_candidates = [coldest]
+            elif pin_deep_guard:
+                slot_candidates = guard_candidates
+            pinned = pin_latest or pin_coldest or pin_deep_guard
             slots.append(
                 {
                     "name": f"{pool}_{index}",
-                    "group": None if pin_latest else pool,
+                    "group": None if pinned else pool,
                     "candidates": slot_candidates,
                     "order": order,
                     "pool_index": pool_index,
@@ -528,17 +580,6 @@ def _select_pools(
             order += 1
     if shortages:
         raise _no_solution(pattern_mode, f"{state}：" + "；".join(shortages))
-    required_zodiac = (
-        zodiac_map.get(latest_number, "")
-        if pattern_mode == "8码模式" and z6_set
-        else None
-    )
-    if required_zodiac and not any(
-        zodiac_map.get(n, "") == required_zodiac
-        for slot in slots
-        for n in slot["candidates"]
-    ):
-        raise _no_solution(pattern_mode, f"{state}阵营与四象配额内无上期同肖（{required_zodiac}）防守号")
     solved = _solve_slots(
         slots,
         zodiac_map,

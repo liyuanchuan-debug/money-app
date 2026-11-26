@@ -47,6 +47,16 @@ def test_settle_hit_formula():
     assert [p["hit"] for p in hit["picks"]] == [False, True, False]
 
 
+def test_settle_eight_flat_pick_hit_at_configured_odds():
+    picks = [{"number": n, "amount": 5, "role": "defense"} for n in range(1, 9)]
+    hit = settle_picks(picks, special_number=7, odds=47)
+
+    assert hit["cost"] == 40
+    assert hit["payout"] == 235
+    assert hit["profit"] == 195
+    assert sum(p["hit"] for p in hit["picks"]) == 1
+
+
 def test_settle_miss_formula():
     """未命中：兑付 0，净盈亏 = −成本。"""
     picks = [
