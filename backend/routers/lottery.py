@@ -837,7 +837,7 @@ async def post_recommend(
     streak_stats["允许极寒进主攻"] = "是" if allow_extreme_primary else "否"
     streak_stats["顺热极热优先"] = "是" if hot_first else "否"
     streak_stats["防回马枪是否启用"] = (
-        "是（8码上期同肖恰好1注，各5元平推）"
+        "否（8码不强制上期同肖，仅限制任意同肖最多2注）"
         if _requested_pattern == "8码模式"
         else "是（6码上期号强制5元防守）"
     )
@@ -1009,11 +1009,11 @@ async def post_recommend(
 
     primary_tier = _tier_label(missing_days.get(primary_num, 0))
 
-    # logic_brief：8码只展示四区平推，不再出现主攻档位。
+    # logic_brief：8码只展示终极4:4分组平推，不再出现主攻档位。
     if _requested_pattern == "8码模式":
         logic_brief = (
-            f"{camp_label}·四区平推·8码各5元·2极寒+2深水+2温号+2浅温/极热"
-            "·极寒含全场最冷·深水同肖1注防守"
+            f"{camp_label}·终极4:4平推·8码各5元·2极寒+2深水+2近期热号+2浅温/温号"
+            "·近期热号1-24天且至少1个1-9天·浅温/温号10-24天·杀上期原号及25-35天"
         )
     elif aba_fuse:
         logic_brief = (
