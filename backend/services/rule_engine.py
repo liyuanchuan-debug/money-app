@@ -23,12 +23,12 @@ POOLS = (
 )
 
 EIGHT_POOLS = (
-    ("extreme_cold", "极寒区"),
+    ("secondary_cold", "次级极寒区"),
     ("deep", "深水区"),
     ("recent_hot", "近期热号区"),
     ("shallow_warm", "浅温/温号区"),
 )
-EIGHT_REGULAR_QUOTAS = (2, 2, 2, 2)
+EIGHT_REGULAR_QUOTAS = (1, 2, 2, 3)
 
 TWELVE_POOLS = (
     ("extreme_cold", "极寒号"),
@@ -62,7 +62,7 @@ PATTERN_CONFIG: dict[str, dict[str, Any]] = {
             "secondary": {"count": 0, "amount": 5, "key": "平推_5元"},
             "defense": {"count": 8, "amount": 5, "key": "平推_5元"},
         },
-        "pool_rule": "严格4+4平推8码各5元；2极寒>80天优先全场最冷+2深水40-60天+2近期热号1-9天+2浅温/温号10-24天；热号优先3-4天，浅温高位优先、温号优先接近22天并交错补位；杀上期原号及25-35天死温区，任意同肖最多2注",
+        "pool_rule": "30期动态防连庄平推8码各5元；2极热<10天+3浅温10-24天+2深水40-60天+1次级极寒80-120天；上期原号开出前遗漏≥30期才允许进入热区，否则禁选；不杀上期生肖，同肖最多2注；杀25-35天死温区；次级极寒优先90-99天，否则最冷优先",
     },
     "12码模式": {
         "pattern": "2-4-6",
@@ -114,6 +114,8 @@ def _pool_label(days: int) -> str:
 def _in_pool(days: int, pool: str) -> bool:
     if pool == "extreme_cold":
         return days > 80
+    if pool == "secondary_cold":
+        return 80 <= days <= 120
     if pool == "shallow":
         return 10 <= days < 20
     if pool == "hot":
@@ -121,7 +123,7 @@ def _in_pool(days: int, pool: str) -> bool:
     if pool == "recent":
         return 0 <= days < 10 or 20 <= days <= 35
     if pool == "recent_hot":
-        return 1 <= days <= 9
+        return 0 <= days <= 9
     if pool == "shallow_warm":
         return 10 <= days <= 24
     return _pool_of(days) == pool
@@ -142,6 +144,11 @@ def _is_recent_two_warm(recent_gap_days: list[int | None] | None) -> bool:
     )
 
 
+def _allow_latest_repeat(recent_gap_days: list[int | None] | None) -> bool:
+    gaps = list(recent_gap_days or [])
+    return bool(gaps and gaps[0] is not None and gaps[0] >= 30)
+
+
 def _trend_reversal(latest_number: int, previous_numbers: list[int] | None) -> int:
     """返回反转偏好：-1 偏小、1 偏大、0 无连续三期严格趋势。"""
     recent = [latest_number, *(int(n) for n in list(previous_numbers or [])[:2])]
@@ -160,7 +167,7 @@ def _pool_state_label(
     camp_direction: str = "heat",
 ) -> str:
     if pattern_mode == "8码模式":
-        return "4:4分组期"
+        return "30期动态防连庄期"
     if pattern_mode in ("12码模式", "16码模式"):
         return f"{pattern_mode[:2]}码标准期"
     if pattern_mode == "6码模式" and _is_recent_two_warm(recent_gap_days):
@@ -199,6 +206,8 @@ def _pool_specs(
 
 
 def _cold_cap(pattern_mode: str) -> int:
+    if pattern_mode == "8码模式":
+        return 1
     return 3 if pattern_mode == "16码模式" else 2
 
 
@@ -271,8 +280,12 @@ def _validate_pattern_constraints(
         dead_warm = [n for n in all_numbers if 25 <= missing_days.get(n, 999) <= 35]
         if dead_warm:
             raise RuleEngineError(f"8码模式禁选25-35天死温区：{dead_warm}")
-        if latest_number is not None and latest_number in all_numbers:
-            raise RuleEngineError(f"8码模式禁选上期原号：{latest_number}")
+        if (
+            latest_number is not None
+            and latest_number in all_numbers
+            and not _allow_latest_repeat(recent_gap_days)
+        ):
+            raise RuleEngineError(f"8码模式上期原号开出前遗漏不足30期，禁选：{latest_number}")
     if pattern_mode == "12码模式":
         if not (
             sum(missing_days.get(n, 999) > 80 for n in primary) == 1
@@ -419,15 +432,7 @@ def _select_pools(
     slots: list[dict[str, Any]] = []
     shortages: list[str] = []
     order = 0
-    defense_zodiacs: list[str] = []
-    if pattern_mode == "8码模式":
-        latest_zodiac = zodiac_map.get(latest_number, "")
-        for number in list(previous_numbers or [])[:4]:
-            zodiac = zodiac_map.get(int(number), "")
-            if zodiac and zodiac != latest_zodiac and zodiac not in defense_zodiacs:
-                defense_zodiacs.append(zodiac)
-            if len(defense_zodiacs) == 2:
-                break
+    allow_latest_repeat = pattern_mode == "8码模式" and _allow_latest_repeat(recent_gap_days)
 
     def camp_ok(number: int, pool: str | None = None) -> bool:
         if not z6_set or pattern_mode != "6码模式":
@@ -443,7 +448,7 @@ def _select_pools(
         candidates = [
             n
             for n in range(1, 50)
-            if (n != latest_number or pattern_mode == "6码模式")
+            if (n != latest_number or pattern_mode == "6码模式" or allow_latest_repeat)
             and (
                 pattern_mode != "8码模式"
                 or not 25 <= missing_days.get(n, 999) <= 35
@@ -454,16 +459,20 @@ def _select_pools(
         candidates.sort(
             key=lambda n: (
                 (
+                    0
+                    if (
+                        pattern_mode == "8码模式"
+                        and pool == "secondary_cold"
+                        and 90 <= missing_days.get(n, 999) <= 99
+                    )
+                    else 1
+                ),
+                (
                     -missing_days.get(n, 999)
-                    if pattern_mode == "8码模式" and pool == "extreme_cold"
+                    if pattern_mode == "8码模式" and pool == "secondary_cold"
                     else 0
                 ),
                 zodiac_map.get(n, "") in aba_zodiacs,
-                (
-                    pattern_mode == "8码模式"
-                    and bool(zodiac_map.get(n, ""))
-                    and zodiac_map.get(n, "") == zodiac_map.get(latest_number, "")
-                ),
                 (
                     abs(2 * missing_days.get(n, 999) - 7)
                     if pattern_mode == "8码模式" and pool == "recent_hot"
@@ -478,15 +487,6 @@ def _select_pools(
                     )
                 ),
                 (
-                    defense_zodiacs.index(zodiac_map.get(n, ""))
-                    if (
-                        pattern_mode == "8码模式"
-                        and pool == "deep"
-                        and zodiac_map.get(n, "") in defense_zodiacs
-                    )
-                    else len(defense_zodiacs)
-                ),
-                (
                     0
                     if (pattern_mode == "8码模式" and camp_direction == "cold")
                     or trend == 0
@@ -496,13 +496,14 @@ def _select_pools(
                 ),
                 (
                     0
-                    if pool not in ("extreme", "extreme_cold")
+                    if pool == "secondary_cold"
+                    or pool not in ("extreme", "extreme_cold")
                     or missing_days.get(n, 999) > 80
                     else 1
                 ),
                 (
                     -missing_days.get(n, 999)
-                    if pool in ("extreme", "extreme_cold", "deep")
+                    if pool in ("extreme", "extreme_cold", "secondary_cold", "deep")
                     else (
                         n
                         if (
@@ -903,6 +904,13 @@ def generate_recommendation(
     zodiac_map = dict(zodiac_map or {})
     missing_days = {int(n): int(d) for n, d in missing_days.items()}
     latest_number = int(latest_number)
+    if latest_gap is not None:
+        normalized_gaps = list(recent_gap_days or [])
+        if normalized_gaps:
+            normalized_gaps[0] = latest_gap
+        else:
+            normalized_gaps = [latest_gap]
+        recent_gap_days = normalized_gaps
     groups = _select_pools(
         pattern_mode,
         missing_days,
