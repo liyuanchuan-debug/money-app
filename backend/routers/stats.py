@@ -30,6 +30,7 @@ from services.analytics import (
     backtest_stats,
     backtest_sweep,
     frequency_stats,
+    market_overview_stats,
     trend_stats,
     zodiac_trend_stats,
 )
@@ -110,6 +111,17 @@ async def get_zodiac_trend(
 ) -> dict:
     """生肖序列 + 连出统计 + 最近窗口覆盖 / 轮转情况。公开只读。"""
     return zodiac_trend_stats(await _draws_ascending(limit), recent_window=recent)
+
+
+@router.get("/market-overview")
+async def get_market_overview(
+    limit: int | None = Query(default=200, ge=1, le=LIMIT_MAX),
+    trend_limit: int = Query(default=35, ge=2, le=200),
+) -> dict:
+    """49码五维量化看盘聚合数据。公开只读，不参与选号。"""
+    return market_overview_stats(
+        await _draws_ascending(limit), trend_window=trend_limit
+    )
 
 
 @router.get("/pnl")

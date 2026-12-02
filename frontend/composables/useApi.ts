@@ -1400,6 +1400,55 @@ export interface RegisterResult {
   message: string
 }
 
+export interface MarketTrendPoint {
+  period: number
+  draw_date: string
+  special_number: number
+}
+
+export interface MarketNumberStat {
+  number: number
+  current_omission: number
+  average_omission: number | null
+  deviation: number | null
+  seen: boolean
+  appearances: number
+}
+
+export interface MarketZoneStat {
+  key: string
+  label: string
+  start: number
+  end: number
+  count: number
+  is_pressure: boolean
+  is_support: boolean
+}
+
+export interface MarketZodiacStat {
+  zodiac: string
+  zodiac_label: string
+  recent_10: number
+  recent_30: number
+  max_omission: number | null
+  max_omission_lower_bound: boolean
+}
+
+export interface MarketOverview {
+  scope: string
+  sample_size: number
+  data_status: 'OK' | 'INSUFFICIENT'
+  data_status_label: string
+  trend: MarketTrendPoint[]
+  numbers: MarketNumberStat[]
+  zones: MarketZoneStat[]
+  zodiacs: MarketZodiacStat[]
+  trend_window: { requested: number, used: number }
+  zone_window: { requested: number, used: number }
+  zodiac_windows: number[]
+  notes: string[]
+}
+
 export function useApi() {
   const config = useRuntimeConfig()
   const baseURL = config.public.apiBase as string
@@ -1507,6 +1556,12 @@ export function useApi() {
     latticeHitRate: (recentLimit = 20) =>
       apiFetch<LatticeHitRate>('/api/lattice/hit-rate', {
         query: { recent_limit: recentLimit },
+      }),
+
+    /** 49码五维量化看盘：只读样本统计，不参与选号 */
+    marketOverview: (limit = 200, trendLimit = 35) =>
+      apiFetch<MarketOverview>('/api/stats/market-overview', {
+        query: { limit, trend_limit: trendLimit },
       }),
 
     /** 收益仪表：可按阵型筛选，响应同时包含四阵型对比 */

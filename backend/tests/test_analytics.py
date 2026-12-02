@@ -25,6 +25,7 @@ from services.analytics import (
     backtest_stats,
     build_walk_forward_config_space,
     frequency_stats,
+    market_overview_stats,
     trend_stats,
     walk_forward_axes_size,
     walk_forward_config_search,
@@ -63,6 +64,7 @@ STATS_GET_PATHS = (
     "/api/stats/frequency",
     "/api/stats/trend",
     "/api/stats/zodiac-trend",
+    "/api/stats/market-overview",
 )
 
 
@@ -274,6 +276,48 @@ def test_zodiac_trend_full_window_has_no_insufficient_note():
     assert result["recent_window"]["used"] == 12
     assert result["recent_window"]["distinct_count"] == 2
     assert not any("数据不足" in note for note in result["notes"])
+
+
+# --------------------------------------------------------------------------- #
+# 5. 49码量化看盘
+# --------------------------------------------------------------------------- #
+def test_market_overview_known_omissions_deviation_and_windows():
+    result = market_overview_stats(
+        _draws([1, 2, 1, 3, 2]), trend_window=3, zone_window=30
+    )
+
+    assert result["sample_size"] == 5
+    assert [row["special_number"] for row in result["trend"]] == [1, 3, 2]
+    assert result["trend_window"] == {"requested": 3, "used": 3}
+
+    numbers = {row["number"]: row for row in result["numbers"]}
+    assert numbers[1] == {
+        "number": 1,
+        "current_omission": 2,
+        "average_omission": 0.5,
+        "deviation": 4.0,
+        "seen": True,
+        "appearances": 2,
+    }
+    assert numbers[2]["current_omission"] == 0
+    assert numbers[2]["average_omission"] == 1.5
+    assert numbers[2]["deviation"] == 0.0
+    assert numbers[3]["deviation"] == pytest.approx(1 / 3, abs=0.0001)
+    assert numbers[4]["current_omission"] == 5
+    assert numbers[4]["average_omission"] is None
+    assert numbers[4]["deviation"] is None
+    assert numbers[4]["seen"] is False
+
+    assert [row["count"] for row in result["zones"]] == [5, 0, 0, 0]
+    assert [row["is_pressure"] for row in result["zones"]] == [True, False, False, False]
+    assert [row["is_support"] for row in result["zones"]] == [False, True, True, True]
+
+    zodiacs = {row["zodiac"]: row for row in result["zodiacs"]}
+    assert zodiacs["HORSE"]["recent_10"] == 2
+    assert zodiacs["SNAKE"]["recent_30"] == 2
+    assert zodiacs["DRAGON"]["recent_10"] == 1
+    assert zodiacs["HORSE"]["max_omission"] == 5
+    assert zodiacs["HORSE"]["max_omission_lower_bound"] is True
 
 
 # --------------------------------------------------------------------------- #
@@ -621,6 +665,11 @@ def test_pure_functions_with_zero_draws_do_not_crash():
     assert zodiac_trend_stats([])["series"] == []
     assert zodiac_trend_stats([])["recent_window"]["used"] == 0
 
+    assert market_overview_stats([])["trend"] == []
+    assert market_overview_stats([])["numbers"] == []
+    assert market_overview_stats([])["zones"] == []
+    assert market_overview_stats([])["zodiacs"] == []
+
     assert backtest_stats([])["evaluated"] == 0
 
 
@@ -687,6 +736,17 @@ def test_stats_endpoints_against_real_200_draws(client):
     assert len(zodiac_trend["series"]) == 200
     assert zodiac_trend["recent_window"]["used"] == 12
     assert zodiac_trend["recent_window"]["distinct_count"] <= 12
+
+    market = client.get("/api/stats/market-overview").json()
+    assert market["sample_size"] == 200
+    assert len(market["trend"]) == 35
+    assert len(market["numbers"]) == 49
+    assert len(market["zones"]) == 4
+    assert sum(row["count"] for row in market["zones"]) == 30
+    assert len(market["zodiacs"]) == 12
+    assert sum(row["recent_10"] for row in market["zodiacs"]) == 10
+    assert sum(row["recent_30"] for row in market["zodiacs"]) == 30
+    assert all(row["current_omission"] >= 0 for row in market["numbers"])
 
 
 def test_backtest_against_real_200_draws(client):

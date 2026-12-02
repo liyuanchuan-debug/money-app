@@ -1944,8 +1944,12 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
           </GlassPanel>
         </MotionReveal>
 
+        <MotionReveal :index="7" class="min-w-0">
+          <QuantMarketBoard />
+        </MotionReveal>
+
         <!-- 01 - 49 出现热度：点选主入口，与上方预测点阵连线同步 -->
-        <MotionReveal :index="7">
+        <MotionReveal :index="8">
           <GlassPanel padding="md" rounded="3xl">
             <div class="mb-2 flex flex-wrap items-end justify-between gap-x-3 gap-y-1.5">
               <div class="space-y-0.5">
@@ -2002,7 +2006,7 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
         </MotionReveal>
 
         <!-- 走势分布参考：默认折叠，完整三档仍可展开查阅（与卡片内点阵互补） -->
-        <MotionReveal v-if="result.trend_distributions" :index="8">
+        <MotionReveal v-if="result.trend_distributions" :index="9">
           <GlassPanel padding="lg" rounded="3xl" class="space-y-3">
             <button
               type="button"
@@ -2114,7 +2118,7 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
         </MotionReveal>
 
         <!-- 说明 -->
-        <MotionReveal v-if="(result.notes ?? []).length" :index="11">
+        <MotionReveal v-if="(result.notes ?? []).length" :index="12">
           <GlassPanel variant="soft" padding="lg" rounded="3xl" class="space-y-1.5">
             <p v-for="note in (result.notes ?? [])" :key="note" class="text-xs leading-relaxed text-slate-400">
               · {{ note }}

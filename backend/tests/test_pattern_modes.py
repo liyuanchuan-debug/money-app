@@ -825,10 +825,11 @@ def test_three_draw_trend_reversal_direction(latest, previous, expected):
     assert _trend_reversal(latest, previous) == expected
 
 
-def test_three_draw_trend_prioritizes_opposite_side_without_changing_quota():
+@pytest.mark.parametrize("camp_direction", ["heat", "cold"])
+def test_three_draw_trend_prioritizes_opposite_side_without_changing_quota(camp_direction):
     days = {n: 70 for n in range(1, 50)}
     days.update({28: 100, 30: 110, 32: 120, 37: 130, 39: 140, 41: 150})
-    days.update({1: 40, 2: 50, 3: 4, 4: 19, 5: 1, 6: 7, 7: 20, 8: 24, 9: 30, 10: 35})
+    days.update({1: 40, 2: 50, 3: 4, 4: 19, 5: 4, 6: 7, 7: 20, 8: 24, 9: 30, 10: 35, 40: 4})
     zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
 
     def generate(previous):
@@ -837,6 +838,7 @@ def test_three_draw_trend_prioritizes_opposite_side_without_changing_quota():
             previous_numbers=previous,
             missing_days=days,
             zodiac_map=zodiac_map,
+            camp_direction=camp_direction,
             pattern_mode="8码模式",
         )
 
@@ -847,6 +849,8 @@ def test_three_draw_trend_prioritizes_opposite_side_without_changing_quota():
 
     assert {n for n in rising_numbers if 80 <= days[n] <= 120} == {32}
     assert {n for n in falling_numbers if 80 <= days[n] <= 120} == {32}
+    assert {n for n in rising_numbers if 0 <= days[n] < 10} == {3, 5}
+    assert {n for n in falling_numbers if 0 <= days[n] < 10} == {3, 40}
     assert eight_quota_actual(rising_numbers, days) == list(EIGHT_REGULAR_QUOTAS)
     assert eight_quota_actual(falling_numbers, days) == list(EIGHT_REGULAR_QUOTAS)
     assert "连升反转偏小" in rising["market_judgment"]

@@ -577,6 +577,164 @@ def zodiac_trend_stats(
 
 
 # --------------------------------------------------------------------------- #
+# 5. 49码量化看盘（走势 / 遗漏 / 区间 / 偏离度 / 生肖）
+# --------------------------------------------------------------------------- #
+def market_overview_stats(
+    draws: Iterable[dict[str, Any]],
+    trend_window: int = 35,
+    zone_window: int = 30,
+) -> dict[str, Any]:
+    """五维看盘数据；遗漏均按期数计，最新期开出为 0。
+
+    历史平均遗漏只使用已经结束的遗漏段：首次开出前的前导段，以及相邻两次
+    开出之间的完整段；当前尚未结束的遗漏段不混入历史均值。样本内未出现的
+    号码以样本期数作为当前遗漏下界，平均遗漏和偏离度保持 ``None``。
+    """
+    series = normalize_draws(draws)
+    sample_size = len(series)
+    trend_window = max(2, int(trend_window))
+    zone_window = max(1, int(zone_window))
+    result = _envelope(sample_size)
+
+    if sample_size == 0:
+        result.update(
+            {
+                "trend": [],
+                "numbers": [],
+                "zones": [],
+                "zodiacs": [],
+                "trend_window": {"requested": trend_window, "used": 0},
+                "zone_window": {"requested": zone_window, "used": 0},
+                "zodiac_windows": [10, 30],
+                "notes": _empty_note(),
+            }
+        )
+        return result
+
+    positions: dict[int, list[int]] = {number: [] for number in NUMBERS}
+    for index, draw in enumerate(series):
+        positions[draw["special_number"]].append(index)
+
+    numbers: list[dict[str, Any]] = []
+    current_by_number: dict[int, int] = {}
+    seen_by_number: dict[int, bool] = {}
+    for number in NUMBERS:
+        appearances = positions[number]
+        gaps: list[int] = []
+        previous_index = -1
+        for index in appearances:
+            gaps.append(index - previous_index - 1)
+            previous_index = index
+
+        seen = bool(appearances)
+        current = sample_size - 1 - appearances[-1] if seen else sample_size
+        average = sum(gaps) / len(gaps) if gaps else None
+        deviation = (
+            current / average
+            if average is not None and average > 0
+            else None
+        )
+        current_by_number[number] = current
+        seen_by_number[number] = seen
+        numbers.append(
+            {
+                "number": number,
+                "current_omission": current,
+                "average_omission": (
+                    round(average, 4) if average is not None else None
+                ),
+                "deviation": round(deviation, 4) if deviation is not None else None,
+                "seen": seen,
+                "appearances": len(appearances),
+            }
+        )
+
+    trend_rows = [
+        {
+            "period": draw["period"],
+            "draw_date": draw["draw_date"].isoformat(),
+            "special_number": draw["special_number"],
+        }
+        for draw in series[-trend_window:]
+    ]
+
+    zone_draws = series[-zone_window:]
+    zone_counts = Counter(draw["special_number"] for draw in zone_draws)
+    zone_specs = ((1, 12), (13, 24), (25, 36), (37, 49))
+    raw_zone_counts = [
+        sum(zone_counts[number] for number in range(start, end + 1))
+        for start, end in zone_specs
+    ]
+    highest = max(raw_zone_counts)
+    lowest = min(raw_zone_counts)
+    zones: list[dict[str, Any]] = []
+    for (start, end), count in zip(zone_specs, raw_zone_counts):
+        zones.append(
+            {
+                "key": f"{start:02d}-{end:02d}",
+                "label": f"{start:02d}-{end:02d}",
+                "start": start,
+                "end": end,
+                "count": count,
+                "is_pressure": count == highest and highest != lowest,
+                "is_support": count == lowest and highest != lowest,
+            }
+        )
+
+    recent_10 = Counter(draw["zodiac"] for draw in series[-10:])
+    recent_30 = Counter(draw["zodiac"] for draw in series[-30:])
+    latest_table = zodiac_table(series[-1]["draw_date"]) or {}
+    zodiacs: list[dict[str, Any]] = []
+    for code in ZODIACS:
+        zodiac_numbers = latest_table.get(code, [])
+        zodiacs.append(
+            {
+                "zodiac": code,
+                "zodiac_label": ZODIAC_LABELS.get(code),
+                "recent_10": recent_10.get(code, 0),
+                "recent_30": recent_30.get(code, 0),
+                "max_omission": (
+                    max(
+                        (current_by_number[number] for number in zodiac_numbers),
+                        default=None,
+                    )
+                ),
+                "max_omission_lower_bound": any(
+                    not seen_by_number[number] for number in zodiac_numbers
+                ),
+            }
+        )
+
+    result.update(
+        {
+            "trend": trend_rows,
+            "numbers": numbers,
+            "zones": zones,
+            "zodiacs": zodiacs,
+            "trend_window": {
+                "requested": trend_window,
+                "used": len(trend_rows),
+            },
+            "zone_window": {
+                "requested": zone_window,
+                "used": len(zone_draws),
+            },
+            "zodiac_windows": [10, 30],
+            "notes": [
+                f"五维看盘只覆盖本池已导入的 {sample_size} 期特码样本。",
+                "当前遗漏按期数计：最新期开出为 0，每向后追溯一期未开出则加 1；"
+                "样本内未出现的号码以样本期数作为遗漏下界。",
+                "历史平均遗漏 = 首次开出前的前导段与相邻开出间完整遗漏段的算术平均；"
+                "当前未结束段不计入。历史均值为 0 或从未出现时，偏离度留空。",
+                "偏离度 = 当前遗漏 / 历史平均遗漏；区间与生肖频次只是样本内观察，"
+                "不构成板块轮动或变盘承诺。",
+            ],
+        }
+    )
+    return result
+
+
+# --------------------------------------------------------------------------- #
 # 6. 走步回测（walk-forward，严格无未来函数）
 # --------------------------------------------------------------------------- #
 def backtest_stats(

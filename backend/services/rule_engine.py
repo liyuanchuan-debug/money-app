@@ -488,8 +488,7 @@ def _select_pools(
                 ),
                 (
                     0
-                    if (pattern_mode == "8码模式" and camp_direction == "cold")
-                    or trend == 0
+                    if trend == 0
                     or (trend < 0 and n < latest_number)
                     or (trend > 0 and n > latest_number)
                     else 1

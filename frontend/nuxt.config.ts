@@ -22,6 +22,8 @@ const publicApiBase = (process.env.NUXT_PUBLIC_API_URL || '').replace(/\/$/, '')
 
 export default defineNuxtConfig({
   compatibilityDate: '2024-11-01',
+  // 避免生产构建覆盖开发服务器的虚拟模块清单与客户端缓存。
+  buildDir: process.env.NODE_ENV === 'production' ? '.nuxt-production' : '.nuxt',
   devtools: { enabled: true },
 
   // 默认有时只听 ::1，浏览器访问 127.0.0.1:3000 会失败；显式绑 IPv4 本机
