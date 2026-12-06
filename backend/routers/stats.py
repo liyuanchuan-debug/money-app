@@ -118,7 +118,7 @@ async def get_market_overview(
     limit: int | None = Query(default=200, ge=1, le=LIMIT_MAX),
     trend_limit: int = Query(default=35, ge=2, le=200),
 ) -> dict:
-    """49码五维量化看盘聚合数据。公开只读，不参与选号。"""
+    """49码六维量化看盘聚合数据。公开只读，不参与选号。"""
     return market_overview_stats(
         await _draws_ascending(limit), trend_window=trend_limit
     )

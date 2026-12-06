@@ -1434,6 +1434,19 @@ export interface MarketZodiacStat {
   max_omission_lower_bound: boolean
 }
 
+export interface MarketTailStat {
+  tail: number
+  recent_30: number
+  max_omission: number
+  max_omission_lower_bound: boolean
+}
+
+export interface MarketSameTail {
+  latest_number: number
+  tail: number
+  numbers: number[]
+}
+
 export interface MarketOverview {
   scope: string
   sample_size: number
@@ -1443,9 +1456,12 @@ export interface MarketOverview {
   numbers: MarketNumberStat[]
   zones: MarketZoneStat[]
   zodiacs: MarketZodiacStat[]
+  tails: MarketTailStat[]
+  same_tail: MarketSameTail | null
   trend_window: { requested: number, used: number }
   zone_window: { requested: number, used: number }
   zodiac_windows: number[]
+  tail_window: { requested: number, used: number }
   notes: string[]
 }
 
@@ -1558,7 +1574,7 @@ export function useApi() {
         query: { recent_limit: recentLimit },
       }),
 
-    /** 49码五维量化看盘：只读样本统计，不参与选号 */
+    /** 49码六维量化看盘：只读样本统计，不参与选号 */
     marketOverview: (limit = 200, trendLimit = 35) =>
       apiFetch<MarketOverview>('/api/stats/market-overview', {
         query: { limit, trend_limit: trendLimit },

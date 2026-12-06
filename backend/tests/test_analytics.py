@@ -320,6 +320,24 @@ def test_market_overview_known_omissions_deviation_and_windows():
     assert zodiacs["HORSE"]["max_omission_lower_bound"] is True
 
 
+def test_market_overview_tail_frequency_omission_and_same_tail():
+    result = market_overview_stats(_draws([10, 20, 30, 40, 14]))
+
+    tails = {row["tail"]: row for row in result["tails"]}
+    assert list(tails) == list(range(10))
+    assert tails[0]["recent_30"] == 4
+    assert tails[0]["max_omission"] == 4
+    assert tails[0]["max_omission_lower_bound"] is False
+    assert tails[7]["max_omission"] == 5
+    assert tails[7]["max_omission_lower_bound"] is True
+    assert result["tail_window"] == {"requested": 30, "used": 5}
+    assert result["same_tail"] == {
+        "latest_number": 14,
+        "tail": 4,
+        "numbers": [4, 24, 34, 44],
+    }
+
+
 # --------------------------------------------------------------------------- #
 # 6. 回测（走步）
 # --------------------------------------------------------------------------- #
@@ -669,6 +687,9 @@ def test_pure_functions_with_zero_draws_do_not_crash():
     assert market_overview_stats([])["numbers"] == []
     assert market_overview_stats([])["zones"] == []
     assert market_overview_stats([])["zodiacs"] == []
+    assert market_overview_stats([])["tails"] == []
+    assert market_overview_stats([])["same_tail"] is None
+    assert market_overview_stats([])["tail_window"]["used"] == 0
 
     assert backtest_stats([])["evaluated"] == 0
 
@@ -747,6 +768,18 @@ def test_stats_endpoints_against_real_200_draws(client):
     assert sum(row["recent_10"] for row in market["zodiacs"]) == 10
     assert sum(row["recent_30"] for row in market["zodiacs"]) == 30
     assert all(row["current_omission"] >= 0 for row in market["numbers"])
+    assert [row["tail"] for row in market["tails"]] == list(range(10))
+    assert sum(row["recent_30"] for row in market["tails"]) == 30
+    assert all(row["max_omission"] >= 0 for row in market["tails"])
+    assert market["tail_window"] == {"requested": 30, "used": 30}
+    latest_number = market["trend"][-1]["special_number"]
+    assert market["same_tail"]["latest_number"] == latest_number
+    assert market["same_tail"]["tail"] == latest_number % 10
+    assert latest_number not in market["same_tail"]["numbers"]
+    assert all(
+        number % 10 == latest_number % 10
+        for number in market["same_tail"]["numbers"]
+    )
 
 
 def test_backtest_against_real_200_draws(client):

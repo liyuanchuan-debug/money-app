@@ -577,14 +577,14 @@ def zodiac_trend_stats(
 
 
 # --------------------------------------------------------------------------- #
-# 5. 49码量化看盘（走势 / 遗漏 / 区间 / 偏离度 / 生肖）
+# 5. 49码量化看盘（走势 / 遗漏 / 区间 / 偏离度 / 生肖 / 尾数）
 # --------------------------------------------------------------------------- #
 def market_overview_stats(
     draws: Iterable[dict[str, Any]],
     trend_window: int = 35,
     zone_window: int = 30,
 ) -> dict[str, Any]:
-    """五维看盘数据；遗漏均按期数计，最新期开出为 0。
+    """六维看盘数据；遗漏均按期数计，最新期开出为 0。
 
     历史平均遗漏只使用已经结束的遗漏段：首次开出前的前导段，以及相邻两次
     开出之间的完整段；当前尚未结束的遗漏段不混入历史均值。样本内未出现的
@@ -603,9 +603,12 @@ def market_overview_stats(
                 "numbers": [],
                 "zones": [],
                 "zodiacs": [],
+                "tails": [],
+                "same_tail": None,
                 "trend_window": {"requested": trend_window, "used": 0},
                 "zone_window": {"requested": zone_window, "used": 0},
                 "zodiac_windows": [10, 30],
+                "tail_window": {"requested": 30, "used": 0},
                 "notes": _empty_note(),
             }
         )
@@ -681,6 +684,36 @@ def market_overview_stats(
             }
         )
 
+    tail_draws = series[-30:]
+    tail_counts = Counter(draw["special_number"] % 10 for draw in tail_draws)
+    tails: list[dict[str, Any]] = []
+    for tail in range(10):
+        tail_numbers = [number for number in NUMBERS if number % 10 == tail]
+        tails.append(
+            {
+                "tail": tail,
+                "recent_30": tail_counts.get(tail, 0),
+                "max_omission": max(
+                    current_by_number[number] for number in tail_numbers
+                ),
+                "max_omission_lower_bound": any(
+                    not seen_by_number[number] for number in tail_numbers
+                ),
+            }
+        )
+
+    latest_number = series[-1]["special_number"]
+    latest_tail = latest_number % 10
+    same_tail = {
+        "latest_number": latest_number,
+        "tail": latest_tail,
+        "numbers": [
+            number
+            for number in NUMBERS
+            if number % 10 == latest_tail and number != latest_number
+        ],
+    }
+
     recent_10 = Counter(draw["zodiac"] for draw in series[-10:])
     recent_30 = Counter(draw["zodiac"] for draw in series[-30:])
     latest_table = zodiac_table(series[-1]["draw_date"]) or {}
@@ -711,6 +744,8 @@ def market_overview_stats(
             "numbers": numbers,
             "zones": zones,
             "zodiacs": zodiacs,
+            "tails": tails,
+            "same_tail": same_tail,
             "trend_window": {
                 "requested": trend_window,
                 "used": len(trend_rows),
@@ -720,8 +755,9 @@ def market_overview_stats(
                 "used": len(zone_draws),
             },
             "zodiac_windows": [10, 30],
+            "tail_window": {"requested": 30, "used": len(tail_draws)},
             "notes": [
-                f"五维看盘只覆盖本池已导入的 {sample_size} 期特码样本。",
+                f"六维看盘只覆盖本池已导入的 {sample_size} 期特码样本。",
                 "当前遗漏按期数计：最新期开出为 0，每向后追溯一期未开出则加 1；"
                 "样本内未出现的号码以样本期数作为遗漏下界。",
                 "历史平均遗漏 = 首次开出前的前导段与相邻开出间完整遗漏段的算术平均；"

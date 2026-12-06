@@ -2,7 +2,7 @@
 import type { ECharts, EChartsOption } from 'echarts'
 import type { MarketOverview } from '~/composables/useApi'
 
-type ChartKey = 'trend' | 'omission' | 'zones' | 'deviation' | 'zodiac'
+type ChartKey = 'trend' | 'omission' | 'zones' | 'deviation' | 'zodiac' | 'tail'
 
 const api = useApi()
 const { data: market, pending, error, refresh } = await useAsyncData<MarketOverview>(
@@ -15,12 +15,13 @@ const omissionEl = ref<HTMLDivElement | null>(null)
 const zonesEl = ref<HTMLDivElement | null>(null)
 const deviationEl = ref<HTMLDivElement | null>(null)
 const zodiacEl = ref<HTMLDivElement | null>(null)
+const tailEl = ref<HTMLDivElement | null>(null)
 const rootEl = ref<HTMLElement | null>(null)
 const chartError = ref('')
 const isFullscreen = ref(false)
 const fallbackFullscreen = ref(false)
 
-const CHART_KEYS: ChartKey[] = ['trend', 'omission', 'zones', 'deviation', 'zodiac']
+const CHART_KEYS: ChartKey[] = ['trend', 'omission', 'zones', 'deviation', 'zodiac', 'tail']
 const instances: Partial<Record<ChartKey, ECharts>> = {}
 let echartsModule: typeof import('echarts') | null = null
 let resizeObserver: ResizeObserver | null = null
@@ -339,12 +340,95 @@ function zodiacOption(): EChartsOption {
   }
 }
 
+function tailOption(): EChartsOption {
+  const rows = market.value?.tails ?? []
+  const latestTail = market.value?.same_tail?.tail ?? null
+  return {
+    ...baseOption(),
+    color: ['#fb365f', '#24a8ff'],
+    legend: {
+      top: 0,
+      right: 4,
+      itemWidth: 16,
+      itemHeight: 8,
+      textStyle: { color: '#94a3b8', fontSize: 10 },
+      data: ['近30期频次', '尾数最大遗漏'],
+    },
+    grid: { left: 44, right: 52, top: 48, bottom: 38 },
+    xAxis: {
+      type: 'category',
+      data: rows.map(row => String(row.tail)),
+      ...axisStyle,
+      splitLine: { show: false },
+    },
+    yAxis: [
+      {
+        type: 'value',
+        min: 0,
+        minInterval: 1,
+        name: '频次',
+        nameTextStyle: { color: '#64748b', fontSize: 10 },
+        ...axisStyle,
+      },
+      {
+        type: 'value',
+        min: 0,
+        minInterval: 1,
+        name: '最大遗漏',
+        nameTextStyle: { color: '#64748b', fontSize: 10 },
+        ...axisStyle,
+        splitLine: { show: false },
+      },
+    ],
+    series: [
+      {
+        name: '近30期频次',
+        type: 'bar',
+        data: rows.map(row => ({
+          value: row.recent_30,
+          itemStyle: {
+            color: row.tail === latestTail ? '#facc15' : '#fb365f',
+            borderRadius: [4, 4, 0, 0],
+          },
+        })),
+        barMaxWidth: 32,
+        label: { show: true, position: 'top', color: '#cbd5e1', fontSize: 10 },
+      },
+      {
+        name: '尾数最大遗漏',
+        type: 'line',
+        yAxisIndex: 1,
+        data: rows.map(row => ({
+          value: row.max_omission,
+          symbolSize: row.tail === latestTail ? 12 : 7,
+          itemStyle: { color: row.tail === latestTail ? '#facc15' : '#24a8ff' },
+        })),
+        lineStyle: { width: 2, color: '#24a8ff' },
+        itemStyle: { color: '#24a8ff' },
+      },
+    ],
+    tooltip: {
+      ...baseOption().tooltip,
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (params: any) => {
+        const row = rows[params?.[0]?.dataIndex ?? 0]
+        if (!row) return ''
+        const omission = `${row.max_omission_lower_bound ? '≥ ' : ''}${row.max_omission} 期`
+        const highlight = row.tail === latestTail ? '<br/>上期同尾已高亮' : ''
+        return `尾数 <b>${row.tail}</b><br/>近30期：<b>${row.recent_30}</b> 次<br/>当前最大遗漏：<b>${omission}</b>${highlight}`
+      },
+    },
+  }
+}
+
 const optionBuilders: Record<ChartKey, () => EChartsOption> = {
   trend: trendOption,
   omission: omissionOption,
   zones: zonesOption,
   deviation: deviationOption,
   zodiac: zodiacOption,
+  tail: tailOption,
 }
 
 function elementFor(key: ChartKey): HTMLDivElement | null {
@@ -354,6 +438,7 @@ function elementFor(key: ChartKey): HTMLDivElement | null {
     zones: zonesEl.value,
     deviation: deviationEl.value,
     zodiac: zodiacEl.value,
+    tail: tailEl.value,
   }[key]
 }
 
@@ -458,7 +543,7 @@ onBeforeUnmount(() => {
             </span>
           </div>
           <p class="text-xs leading-relaxed text-slate-500">
-            将01–49视作49个交易标的，观察号码震荡、遗漏温度、区间强弱、偏离振幅与生肖轮动。
+            将01–49视作49个交易标的，观察号码震荡、遗漏温度、区间强弱、偏离振幅、生肖轮动与尾数追踪。
           </p>
         </div>
         <div class="flex flex-wrap gap-2 text-[10px]">
@@ -545,7 +630,33 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div v-if="pending" class="text-xs text-slate-500" role="status">正在计算五维样本指标…</div>
+      <section class="chart-card">
+        <div class="chart-heading">
+          <div><span class="chart-index">06 / TAIL</span><h3>尾数热度与同尾追踪图</h3></div>
+          <span class="chart-unit">近30期 / 当前遗漏</span>
+        </div>
+        <div ref="tailEl" class="tail-chart" role="img" aria-label="0到9尾数近30期频次柱状图与当前最大遗漏折线图" />
+        <div class="chart-foot flex flex-wrap gap-x-4 gap-y-1">
+          <span><i class="bg-[#fb365f]" />近30期频次</span>
+          <span><i class="bg-[#24a8ff]" />尾数最大遗漏</span>
+          <span><i class="bg-[#facc15]" />上期同尾</span>
+        </div>
+        <div
+          v-if="market?.same_tail"
+          class="mx-3.5 mb-3.5 flex flex-wrap items-center gap-2 rounded-xl border border-amber-300/20 bg-amber-300/5 px-3 py-2.5 text-[11px] text-amber-100"
+          role="status"
+        >
+          <span>上期开出尾{{ market.same_tail.tail }}，同尾</span>
+          <span
+            v-for="number in market.same_tail.numbers"
+            :key="number"
+            class="rounded-md border border-amber-300/35 bg-amber-300/15 px-2 py-1 font-mono font-semibold text-amber-200"
+          >{{ String(number).padStart(2, '0') }}</span>
+          <span>已高亮；仅为历史形态提示。</span>
+        </div>
+      </section>
+
+      <div v-if="pending" class="text-xs text-slate-500" role="status">正在计算六维样本指标…</div>
       <p class="border-t border-white/5 pt-3 text-[10px] leading-relaxed text-slate-600">
         {{ market?.scope || '本池样本' }}；遗漏按开奖期数计。压力/支撑、超买/超跌仅为技术形态标签，不代表真实概率，也不构成变盘或命中承诺。
       </p>
@@ -617,6 +728,11 @@ onBeforeUnmount(() => {
   height: 210px;
 }
 
+.tail-chart {
+  width: 100%;
+  height: 280px;
+}
+
 .chart-foot {
   display: flex;
   min-height: 30px;
@@ -676,6 +792,11 @@ onBeforeUnmount(() => {
   .market-board-root.market-fallback-fullscreen .side-chart {
     height: calc((100vh - 310px) / 2);
     min-height: 210px;
+  }
+
+  .market-board-root:fullscreen .tail-chart,
+  .market-board-root.market-fallback-fullscreen .tail-chart {
+    height: 320px;
   }
 }
 

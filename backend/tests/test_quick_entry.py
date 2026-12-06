@@ -429,9 +429,9 @@ def test_next_period_endpoint_prefills_form(client, monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
-# 4. /api/recommend：历史不足时明确拒绝，不静默放松硬规则
+# 4. /api/recommend：无历史仍拒绝；历史不足按五铁律返回短票，不放松号码过滤
 # --------------------------------------------------------------------------- #
-def test_recommend_number_branch_with_insufficient_draws_returns_422(client):
+def test_recommend_number_branch_with_insufficient_draws_allows_partial_ticket(client):
     client.post(
         "/api/draws/quick",
         json={"special_number": 24, "period": 1, "draw_date": "2026-06-01"},
@@ -443,7 +443,10 @@ def test_recommend_number_branch_with_insufficient_draws_returns_422(client):
 
     response = client.post("/api/recommend", json={"number": 25, "mode": "single"})
 
-    assert response.status_code == 422
+    assert response.status_code == 200
+    picks = response.json()["picks"]
+    assert 0 < len(picks) <= 8
+    assert {pick["amount"] for pick in picks} == {5}
 
 
 def test_recommend_latest_six_includes_latest_draw(client, monkeypatch):
@@ -478,7 +481,7 @@ def test_recommend_number_branch_without_history_returns_422(client):
     assert response.status_code == 422
 
 
-def test_recommend_without_number_with_insufficient_draws_returns_422(client):
+def test_recommend_without_number_with_insufficient_draws_allows_partial_ticket(client):
     client.post(
         "/api/draws/quick",
         json={"special_number": 24, "period": 1, "draw_date": "2026-06-01"},
@@ -490,7 +493,10 @@ def test_recommend_without_number_with_insufficient_draws_returns_422(client):
 
     response = client.post("/api/recommend", json={})
 
-    assert response.status_code == 422
+    assert response.status_code == 200
+    picks = response.json()["picks"]
+    assert 0 < len(picks) <= 8
+    assert {pick["amount"] for pick in picks} == {5}
 
 
 def test_recommend_without_any_draws_returns_400(client):

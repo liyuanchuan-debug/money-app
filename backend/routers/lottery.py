@@ -837,7 +837,7 @@ async def post_recommend(
     streak_stats["允许极寒进主攻"] = "是" if allow_extreme_primary else "否"
     streak_stats["顺热极热优先"] = "是" if hot_first else "否"
     streak_stats["防回马枪是否启用"] = (
-        "动态（8码原号开出前遗漏≥30期才允许，任意同肖最多2注）"
+        "五铁律顺序选号（8码同肖最多2注）"
         if _requested_pattern == "8码模式"
         else "是（6码上期号强制5元防守）"
     )
@@ -853,7 +853,7 @@ async def post_recommend(
             missing_days=missing_days,
             recent_gap_days=recent_gap_days[:3],
             previous_numbers=previous_numbers,
-            recent_numbers=history_tail[:20],
+            recent_numbers=history_tail[:30],
             target_period=max(int(draw["period"]) for draw in draws) + 1 if draws else None,
             latest_gap=latest_gap,
             zodiac_map=zodiac_map,
@@ -1009,12 +1009,12 @@ async def post_recommend(
 
     primary_tier = _tier_label(missing_days.get(primary_num, 0))
 
-    # logic_brief：8码展示30期动态防连庄与四区配额平推。
+    # logic_brief：8码展示五铁律动态热冷区与顺序配额。
     if _requested_pattern == "8码模式":
         logic_brief = (
-            f"{camp_label}·30期动态防连庄·8码各5元·2极热+3浅温+2深水+1次级极寒"
-            "·原号开出前遗漏≥30期才放行·不杀上期生肖·次级极寒80-120天"
-            "·杀25-35天·同肖最多2注"
+            f"{camp_label}·五铁律动态追踪·8码各5元·近30期热冷区"
+            "·热区4+死温1+同肖1+热尾1+冷区1·40-60天深水补位"
+            "·剔除遗漏≥100天·同肖最多2注·候选不足允许少于8码"
         )
     elif aba_fuse:
         logic_brief = (
