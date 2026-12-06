@@ -104,7 +104,7 @@ def test_all_patterns_have_exact_tiers_amounts_and_json(pattern_mode):
         3 if pattern_mode == "16码模式" else 1 if pattern_mode == "8码模式" else 2
     )
     if pattern_mode == "8码模式":
-        assert numbers == [1, 5, 9, 26, 37, 38, 39, 40]
+        assert numbers == [5, 7, 9, 26, 37, 38, 39, 40]
         assert len(picks) == 8
         assert {p["amount"] for p in picks} == {5}
         assert sum(p["amount"] for p in picks) == 40
@@ -485,6 +485,25 @@ def test_eight_dynamic_hot_and_cold_zones_use_recent_thirty():
     assert groups["hot_zone"] == [13, 14, 15, 16]
     # 01-12零次为冷区，13-24频次最高为热区。
     assert groups["cold_zone"] == [1]
+
+
+def test_eight_prioritizes_five_to_twenty_day_warm_hot_candidates():
+    days = {n: 70 for n in range(1, 50)}
+    days.update({
+        2: 12, 3: 15, 5: 25,
+        37: 2, 38: 7, 39: 45, 40: 9, 41: 50, 42: 18, 49: 0,
+    })
+    groups = _select_eight_five_rules(
+        days,
+        {n: f"生肖{n}" for n in range(1, 50)},
+        49,
+        [37, 42],
+        None,
+    )
+
+    assert groups["hot_zone"] == [38, 40, 37, 39]
+    assert groups["hot_tail"] == [2]
+    assert groups["cold_zone"] == [3]
 
 
 def test_eight_hot_tail_uses_top_two_and_skips_invalid_first_tail():

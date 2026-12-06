@@ -65,7 +65,7 @@ PATTERN_CONFIG: dict[str, dict[str, Any]] = {
             "secondary": {"count": 0, "amount": 5, "key": "平推_5元"},
             "defense": {"count": 8, "amount": 5, "key": "平推_5元"},
         },
-        "pool_rule": "五铁律8码各5元；近30期动态热冷区；热区极热/深水最多4个+25-35天死温1个+上期同肖<20天1个+近10期前2热尾1个+冷区1个；剔除遗漏≥100天；40-60天深水顺序补位；同肖最多2注且双温必须换一个80-100天次极寒，无次极寒才用极寒兜底；候选不足允许少于8码",
+        "pool_rule": "五铁律8码各5元；近30期动态热冷区；热区极热/深水最多4个+25-35天死温1个+上期同肖<20天1个+近10期前2热尾1个+冷区1个；各阶段遗漏5-20天温热号优先；剔除遗漏≥100天；40-60天深水顺序补位；同肖最多2注且双温必须换一个80-100天次极寒，无次极寒才用极寒兜底；候选不足允许少于8码",
     },
     "12码模式": {
         "pattern": "2-4-6",
@@ -479,6 +479,10 @@ def _select_eight_five_rules(
         if pick_count <= 0:
             return
         added = 0
+        candidates = sorted(
+            candidates,
+            key=lambda n: (not 5 <= missing_days.get(n, 999) <= 20, n),
+        )
         for number in candidates:
             selected = [n for numbers in groups.values() for n in numbers]
             if number in selected:
@@ -1123,7 +1127,7 @@ def generate_recommendation(
     market_judgment = (
         (
             f"本地规则·{camp_text}{state}·动态热区4+死温1+同肖1+热尾1+冷区1，"
-            "40-60天深水补位·同肖最多2注·双温必换次极寒，无则极寒兜底"
+            "40-60天深水补位·5-20天温热号各阶段优先·同肖最多2注·双温必换次极寒，无则极寒兜底"
         )
         if pattern_mode == "8码模式"
         else (
