@@ -504,6 +504,49 @@ def test_eight_hot_tail_uses_top_two_and_skips_invalid_first_tail():
     assert all(days[n] < 100 for numbers in groups.values() for n in numbers)
 
 
+@pytest.mark.parametrize("cold_days, expected_tail", [(85, [7]), (120, [7]), (None, [])])
+def test_eight_same_zodiac_double_warm_requires_cold(cold_days, expected_tail):
+    days = {n: 70 for n in range(1, 50)}
+    days.update({1: 5, 5: 25, 6: 25, 49: 0})
+    if cold_days is not None:
+        days[7] = cold_days
+    zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
+    zodiac_map.update({5: "蛇", 6: "蛇", 7: "蛇"})
+
+    groups = _select_eight_five_rules(days, zodiac_map, 49, [6, 1], None)
+
+    assert groups["dead_zone"] == [5]
+    assert groups["hot_tail"] == expected_tail
+    assert 6 not in {n for numbers in groups.values() for n in numbers}
+    result = generate_recommendation(
+        latest_number=49,
+        missing_days=days,
+        zodiac_map=zodiac_map,
+        recent_numbers=[6, 1],
+        pattern_mode="8码模式",
+    )
+    numbers = [pick["number"] for pick in result["picks"]]
+    assert 6 not in numbers
+    assert (7 in numbers) == (cold_days is not None)
+
+
+def test_eight_validation_rejects_warm_pair_and_unnecessary_extreme_fallback():
+    days = {n: 70 for n in range(1, 50)}
+    days.update({5: 25, 6: 25, 7: 120})
+    zodiac_map = {n: f"生肖{n}" for n in range(1, 50)}
+    zodiac_map.update({5: "蛇", 6: "蛇", 7: "蛇"})
+    with pytest.raises(RuleEngineError, match="同肖双温"):
+        _validate_pattern_constraints(
+            "8码模式", [], [], [5, 6], days, zodiac_map, None,
+        )
+
+    days[6] = 85
+    with pytest.raises(RuleEngineError, match="剔除遗漏≥100天"):
+        _validate_pattern_constraints(
+            "8码模式", [], [], [5, 7], days, zodiac_map, None,
+        )
+
+
 def test_eight_candidate_shortage_returns_partial_ticket():
     days = {n: 100 for n in range(1, 50)}
     days.update({3: 45, 5: 25, 14: 5})

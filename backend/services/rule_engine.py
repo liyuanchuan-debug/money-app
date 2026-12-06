@@ -65,7 +65,7 @@ PATTERN_CONFIG: dict[str, dict[str, Any]] = {
             "secondary": {"count": 0, "amount": 5, "key": "平推_5元"},
             "defense": {"count": 8, "amount": 5, "key": "平推_5元"},
         },
-        "pool_rule": "五铁律8码各5元；近30期动态热冷区；热区极热/深水最多4个+25-35天死温1个+上期同肖<20天1个+近10期前2热尾1个+冷区1个；剔除遗漏≥100天；40-60天深水顺序补位；同肖最多2注；候选不足允许少于8码",
+        "pool_rule": "五铁律8码各5元；近30期动态热冷区；热区极热/深水最多4个+25-35天死温1个+上期同肖<20天1个+近10期前2热尾1个+冷区1个；剔除遗漏≥100天；40-60天深水顺序补位；同肖最多2注且双温必须换一个80-100天次极寒，无次极寒才用极寒兜底；候选不足允许少于8码",
     },
     "12码模式": {
         "pattern": "2-4-6",
@@ -273,9 +273,45 @@ def _validate_pattern_constraints(
             rule = "顺热期只能选最新6肖" if expect_hot else "顺冷期禁选最新6肖"
             raise RuleEngineError(f"{pattern_mode}{rule}：{camp_violations}")
     if pattern_mode == "8码模式":
-        extreme_cold = [n for n in all_numbers if missing_days.get(n, 999) >= 100]
+        numbers_by_zodiac: dict[str, list[int]] = {}
+        for number in all_numbers:
+            zodiac = zodiac_map.get(number, "")
+            if zodiac:
+                numbers_by_zodiac.setdefault(zodiac, []).append(number)
+        warm_pairs = {
+            zodiac: numbers
+            for zodiac, numbers in numbers_by_zodiac.items()
+            if len(numbers) == 2
+            and all(20 <= missing_days.get(n, 999) <= 35 for n in numbers)
+        }
+        if warm_pairs:
+            raise RuleEngineError(
+                "8码模式同肖双温必须换一个80-100天次极寒号，"
+                f"无次极寒才用极寒号兜底：{warm_pairs}"
+            )
+        extreme_cold = []
+        for number in all_numbers:
+            if missing_days.get(number, 999) < 100:
+                continue
+            zodiac = zodiac_map.get(number, "")
+            pair = numbers_by_zodiac.get(zodiac, [])
+            has_warm_mate = len(pair) == 2 and any(
+                n != number and 20 <= missing_days.get(n, 999) <= 35
+                for n in pair
+            )
+            has_secondary_cold = any(
+                n != number
+                and zodiac_map.get(n, "") == zodiac
+                and 80 <= missing_days.get(n, 999) < 100
+                for n in range(1, 50)
+            )
+            if not has_warm_mate or has_secondary_cold:
+                extreme_cold.append(number)
         if extreme_cold:
-            raise RuleEngineError(f"8码模式剔除遗漏≥100天号码：{extreme_cold}")
+            raise RuleEngineError(
+                "8码模式剔除遗漏≥100天号码；仅同肖双温无次极寒时可用极寒兜底："
+                f"{extreme_cold}"
+            )
         return
     if pattern_mode == "12码模式":
         if not (
@@ -504,6 +540,49 @@ def _select_eight_five_rules(
         8 - len(selected),
         "deep_fill",
     )
+
+    # 同肖双温不能原样保留：后进入的低优先级温号换成同肖次极寒，
+    # 没有80-100天次极寒才允许使用≥100天极寒；两者都没有则撤掉该温号。
+    locations = {
+        number: (group_index, number_index)
+        for group_index, (_, numbers) in enumerate(groups.items())
+        for number_index, number in enumerate(numbers)
+    }
+    selected = set(locations)
+    numbers_by_zodiac: dict[str, list[int]] = {}
+    for number in selected:
+        zodiac = zodiac_map.get(number, "")
+        if zodiac:
+            numbers_by_zodiac.setdefault(zodiac, []).append(number)
+    for zodiac, pair in numbers_by_zodiac.items():
+        if len(pair) != 2 or not all(
+            20 <= missing_days.get(n, 999) <= 35 for n in pair
+        ):
+            continue
+        cold_candidates = [
+            n for n in range(1, 50)
+            if n not in selected
+            and zodiac_map.get(n, "") == zodiac
+            and 80 <= missing_days.get(n, 999) < 100
+        ]
+        if not cold_candidates:
+            cold_candidates = [
+                n for n in range(1, 50)
+                if n not in selected
+                and zodiac_map.get(n, "") == zodiac
+                and missing_days.get(n, 999) >= 100
+            ]
+        cold_candidates.sort(key=lambda n: (abs(missing_days[n] - 90), n))
+        replacement = cold_candidates[0] if cold_candidates else None
+        removed = max(pair, key=lambda n: locations[n])
+        group_index, number_index = locations[removed]
+        group = EIGHT_POOLS[group_index][0]
+        selected.remove(removed)
+        if replacement is None:
+            groups[group].pop(number_index)
+        else:
+            groups[group][number_index] = replacement
+            selected.add(replacement)
     return groups
 
 
@@ -1044,7 +1123,7 @@ def generate_recommendation(
     market_judgment = (
         (
             f"本地规则·{camp_text}{state}·动态热区4+死温1+同肖1+热尾1+冷区1，"
-            "40-60天深水补位·剔除遗漏≥100天·同肖最多2注"
+            "40-60天深水补位·同肖最多2注·双温必换次极寒，无则极寒兜底"
         )
         if pattern_mode == "8码模式"
         else (
