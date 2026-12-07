@@ -486,6 +486,7 @@ const currentHeavyCopyText = computed(() => {
   if (!selectionTicketPicks.value.length) return ''
   const baseNumbers = selectionTicketPicks.value.map(pick => pad(pick.number)).join('、')
   const lines = [
+    `【${patternMode.value}码】`,
     `基础平推（${selectionTicketPicks.value.length}码）：`,
     `${baseNumbers}：各5元；`,
     '重炮加注：',
@@ -514,11 +515,12 @@ const generatedSelectionActive = computed(() => {
   const selected = latticeSelected.value
   return generated.size === selected.length && selected.every(n => generated.has(n))
 })
-const currentCopyText = computed(() =>
-  generatedSelectionActive.value
+const currentCopyText = computed(() => {
+  const text = generatedSelectionActive.value
     ? result.value?.copy_text || displayCopyText.value
-    : displayCopyText.value,
-)
+    : displayCopyText.value
+  return text ? `【${patternMode.value}码】\n${text}` : ''
+})
 const displayTicketTotal = computed(() =>
   generatedSelectionActive.value
     ? result.value?.staked_total ?? result.value?.total_amount ?? 0
