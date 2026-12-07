@@ -129,8 +129,8 @@ async def get_pnl(
     recent: int = Query(default=20, ge=1, le=100, description="近期明细条数"),
     pattern: str = Query(
         default="8",
-        pattern="^8$",
-        description="阵型固定为8码",
+        pattern="^(8|12|16|24)$",
+        description="按8、12、16或24码阵型筛选",
     ),
     actor=Depends(require_vip),
 ) -> dict:

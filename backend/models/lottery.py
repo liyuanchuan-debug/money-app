@@ -324,9 +324,9 @@ class RecommendRequest(BaseModel):
     stake_top: int | None = Field(
         default=None, description="临场尖刀金额，只允许 10 / 15 / 20；不落库"
     )
-    # 新推荐固定为四象平推8码；历史6/12/16码快照仍由PnL模块结算。
+    # 双极轮动支持 8 / 12 / 16 / 24 码；历史 6 码快照仍可由 PnL 结算。
     pattern_mode: str | None = Field(
         default="8码模式",
-        pattern=r"^8(码(模式)?)?$",
-        description="推荐阵型：仅8码模式",
+        pattern=r"^(8|12|16|24)(码(模式)?)?$",
+        description="推荐阵型：8、12、16 或 24 码",
     )

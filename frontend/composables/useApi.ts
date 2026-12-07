@@ -166,6 +166,10 @@ export interface Pick {
   role: 'primary' | 'secondary' | 'defense'
   role_label: string
   amount: number
+  /** 基础平推固定5元；重炮额外加注后，amount 为两者合计。 */
+  base_amount?: number
+  add_amount?: number
+  heavy_label?: '' | '绝杀主攻' | '极寒接力' | '同尾奇兵' | '明牌妖王'
   /** AI 给这一注的推荐理由（可选） */
   reason?: string
   is_repeat_zodiac: boolean
@@ -251,10 +255,14 @@ export interface TrendDistributions {
 /** 角色配额的三个分组（与后端 ``ROLE_ORDER`` 一致：主推 / 次选 / 防守） */
 type RoleQuotaKey = 'primary' | 'secondary' | 'defense'
 
-export interface MainlineResult {
-  active_pool: number[]
-  extreme_pool: number[]
-  final_8_codes: number[]
+export interface HeavyPick {
+  number: number
+  label: '绝杀主攻' | '极寒接力' | '同尾奇兵' | '明牌妖王'
+  zodiac: string
+  base_amount: number
+  add_amount: number
+  amount: number
+  reason: string
 }
 
 export interface RecommendResult {
@@ -313,10 +321,16 @@ export interface RecommendResult {
   settings: LotterySettings
   mode: string
   mode_label: string
-  /** 回测阵型：6码模式 / 8码模式 / 12码模式 / 16码模式（老后端可能缺该字段） */
+  /** 双极轮动阵型：8码 / 12码 / 16码 / 24码 */
   pattern_mode?: string
-  /** 阵型短标签：6码 / 8码 / 12码 / 16码 */
   pattern_label?: string
+  final_codes?: number[]
+  active_pool?: number[]
+  warm_pool?: number[]
+  extreme_pool?: number[]
+  banned_codes?: number[]
+  heavy_picks?: HeavyPick[]
+  heavy_copy_text?: string
   /** 本期阵型及各档位号码（老后端可能缺该字段） */
   formation?: {
     pattern_mode: string
@@ -1554,18 +1568,13 @@ export function useApi() {
         trend_bias?: TrendBias
         trend_window?: number
         stake_top?: number
-        /** 回测阵型：6 / 8 / 12 / 16（也接受「6码模式」写法） */
+        /** 双极轮动阵型：8 / 12 / 16 / 24（也接受「24码模式」写法） */
         pattern_mode?: string
       } = {},
     ) =>
       apiFetch<RecommendResult>('/api/recommend', {
         method: 'POST',
         body: options,
-      }),
-
-    generateMainline: () =>
-      apiFetch<MainlineResult>('/api/mainline/generate', {
-        method: 'POST',
       }),
 
     /**

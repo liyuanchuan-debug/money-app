@@ -1,13 +1,8 @@
 from __future__ import annotations
 
-import asyncio
-from datetime import date, timedelta
-
 import pytest
-from fastapi.testclient import TestClient
 
-from repository import MemoryStore
-from services.mainline import generate_8_codes
+from services.mainline import QuantLotterySelector
 
 
 SAMPLE_OMISSION = {
@@ -21,115 +16,85 @@ SAMPLE_OMISSION = {
 }
 
 
-@pytest.fixture(autouse=True)
-def test_env(monkeypatch):
-    monkeypatch.setenv("DATABASE_URL", "")
-    monkeypatch.setenv("AUTH_ENFORCED", "false")
-
-
-@pytest.fixture
-def client():
-    from main import app
-
-    with TestClient(app) as test_client:
-        yield test_client
-
-
-def install_store(monkeypatch, draws: list[dict]) -> MemoryStore:
-    from routers import lottery as lottery_router
-
-    store = MemoryStore()
-    asyncio.run(store.import_draws(draws))
-
-    async def fake_get_store():
-        return store
-
-    monkeypatch.setattr(lottery_router, "get_store", fake_get_store)
-    return store
-
-
-def test_generate_8_codes_matches_provided_sample_and_is_deterministic():
-    result = generate_8_codes(SAMPLE_OMISSION, last_win_num=27)
-
-    # 37 与 27 同尾、39 与 27 同肖，因此优先于遗漏更大的其他极寒号。
-    assert result == {
-        "active_pool": [3, 6, 13, 22, 23, 24],
-        "extreme_pool": [37, 39],
-        "final_8_codes": [3, 6, 13, 22, 23, 24, 37, 39],
+def test_quant_selector_prints_and_validates_all_sample_modes():
+    selector = QuantLotterySelector(SAMPLE_OMISSION, last_win_num=27)
+    expected_pool_sizes = {
+        8: (6, 0, 2),
+        12: (6, 4, 2),
+        16: (8, 6, 2),
+        # 样例仅6个温号，缺少的4个由剩余活跃号补齐。
+        24: (16, 6, 2),
     }
-    assert generate_8_codes(SAMPLE_OMISSION, 27) == result
-    assert all(not 40 <= SAMPLE_OMISSION[n] < 80 for n in result["final_8_codes"])
+
+    for mode in (8, 12, 16, 24):
+        result = selector.generate(mode=mode)
+        print(f"{mode}码模式：{result}")
+        assert list(result) == [
+            "final_codes", "active_pool", "warm_pool", "extreme_pool", "banned_codes"
+        ]
+        assert len(result["final_codes"]) == mode
+        assert result["final_codes"] == sorted(set(result["final_codes"]))
+        assert sorted(
+            result["active_pool"] + result["warm_pool"] + result["extreme_pool"]
+        ) == result["final_codes"]
+        assert not set(result["final_codes"]) & set(result["banned_codes"])
+        assert (
+            len(result["active_pool"]),
+            len(result["warm_pool"]),
+            len(result["extreme_pool"]),
+        ) == expected_pool_sizes[mode]
 
 
-def test_generate_8_codes_respects_active_group_boundaries():
+def test_quant_selector_matches_provided_eight_code_sample_and_is_deterministic():
+    result = QuantLotterySelector(SAMPLE_OMISSION, last_win_num=27).generate()
+
+    # 37与27同尾、39与27同肖，因此优先于其他极寒号。
+    assert result["active_pool"] == [3, 6, 13, 22, 23, 24]
+    assert result["warm_pool"] == []
+    assert result["extreme_pool"] == [37, 39]
+    assert result["final_codes"] == [3, 6, 13, 22, 23, 24, 37, 39]
+    assert result["banned_codes"] == [
+        8, 9, 10, 11, 18, 19, 25, 28, 30, 32, 33, 35, 36, 40, 49
+    ]
+    assert QuantLotterySelector(SAMPLE_OMISSION, 27).generate(8) == result
+
+
+def test_quant_selector_respects_active_group_boundaries():
     days = {number: 40 for number in range(1, 50)}
     days.update({
         1: 80, 2: 90, 3: 0, 4: 5, 5: 15, 6: 16, 7: 25,
         8: 26, 9: 39, 10: 4, 11: 12,
     })
 
-    result = generate_8_codes(days)
+    result = QuantLotterySelector(days).generate(8)
 
     assert result["active_pool"] == [3, 4, 5, 6, 10, 11]
-    assert result["extreme_pool"] == [1, 2]
-    assert 8 not in result["final_8_codes"]  # 已有足够活跃号，不额外消耗补位温号
-    assert all(not 40 <= days[n] < 80 for n in result["final_8_codes"])
+    assert result["extreme_pool"] == [1, 2]  # 输出升序；选择时2因遗漏更大而先入选
+    assert result["warm_pool"] == []
+    assert 8 not in result["final_codes"]
 
 
-def test_generate_8_codes_shares_warm_fallback_without_duplicates():
+def test_quant_selector_uses_warm_numbers_when_extreme_pool_is_short():
     days = {number: 79 for number in range(1, 50)}
-    days.update({1: 100, 2: 5, 3: 6, 4: 7, 5: 8, 6: 26, 7: 27, 8: 28, 9: 29})
+    days.update({1: 100, 2: 5, 3: 6, 4: 7, 5: 8, 6: 9, 7: 10, 8: 26, 9: 27})
 
-    result = generate_8_codes(days)
+    result = QuantLotterySelector(days).generate(8)
 
-    assert result == {
-        "active_pool": [2, 3, 4, 5, 7, 8],
-        "extreme_pool": [1, 6],
-        "final_8_codes": [1, 2, 3, 4, 5, 6, 7, 8],
-    }
-    assert len(set(result["final_8_codes"])) == 8
+    assert result["active_pool"] == [2, 3, 4, 5, 6, 7]
+    assert result["extreme_pool"] == [1]
+    assert result["warm_pool"] == [8]
+    assert result["final_codes"] == list(range(1, 9))
 
 
-def test_generate_8_codes_rejects_instead_of_using_dead_water_or_duplicates():
+def test_quant_selector_rejects_instead_of_using_dead_water_or_duplicates():
     days = {number: 40 for number in range(1, 50)}
-    days.update({1: 80, 2: 3, 3: 26})
+    days.update({1: 80, 2: 3, 3: 5, 4: 6, 5: 7, 6: 8, 7: 9})
 
-    with pytest.raises(ValueError, match="合法号码不足 8 个"):
-        generate_8_codes(days)
-
-
-def test_mainline_endpoint_returns_three_fields_without_calling_old_engine(client, monkeypatch):
-    base = date(2026, 6, 20)
-    specials = [27, 3, 6, 13, 22, 24, 2, 5, 7, 14, 20, 26]
-    install_store(monkeypatch, [
-        {
-            "period": len(specials) - index,
-            "draw_date": base - timedelta(days=index * 5),
-            "special_number": number,
-        }
-        for index, number in enumerate(specials)
-    ])
-
-    def old_engine_must_not_run(**kwargs):
-        raise AssertionError("主线买入法不应调用旧五铁律引擎")
-
-    monkeypatch.setattr(
-        "services.rule_engine.generate_recommendation", old_engine_must_not_run
-    )
-    response = client.post("/api/mainline/generate")
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "active_pool": [3, 6, 13, 22, 24, 27],
-        "extreme_pool": [2, 5],
-        "final_8_codes": [2, 3, 5, 6, 13, 22, 24, 27],
-    }
+    with pytest.raises(ValueError, match="合法号码不足8个"):
+        QuantLotterySelector(days).generate(8)
 
 
-def test_mainline_endpoint_rejects_empty_history(client, monkeypatch):
-    install_store(monkeypatch, [])
-
-    response = client.post("/api/mainline/generate")
-
-    assert response.status_code == 400
-    assert "暂无开奖记录" in response.json()["detail"]
+@pytest.mark.parametrize("mode", [0, 6, 9, 32])
+def test_quant_selector_rejects_unsupported_modes(mode):
+    with pytest.raises(ValueError, match="仅支持"):
+        QuantLotterySelector(SAMPLE_OMISSION).generate(mode)

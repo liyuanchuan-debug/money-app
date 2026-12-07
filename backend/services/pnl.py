@@ -41,17 +41,17 @@ STAKE_MODE_LABELS = {
     STAKE_MODE_SKIPPED: "未买",
 }
 
-# 旧阵型仅为历史快照结算保留；新快照与收益仪表默认只看8码。
-PATTERN_MODES = ("6码模式", "8码模式", "12码模式", "16码模式")
+# 6码仅为历史快照结算保留；新推荐支持8/12/16/24码，默认8码。
+PATTERN_MODES = ("6码模式", "8码模式", "12码模式", "16码模式", "24码模式")
 DEFAULT_PATTERN_MODE = "8码模式"
 PATTERN_LABELS = {mode: mode.replace("模式", "") for mode in PATTERN_MODES}
 
 
 def normalize_pattern_mode(value: Any = None) -> str:
-    """把 6/8/12/16、「6码」「8码模式」等写法统一成「N码模式」。"""
+    """把 6/8/12/16/24、「8码」「24码模式」等统一成「N码模式」。"""
     text = str(value or "").strip()
     digits = "".join(ch for ch in text if ch.isdigit())
-    if digits in ("6", "8", "12", "16"):
+    if digits in ("6", "8", "12", "16", "24"):
         return f"{digits}码模式"
     return DEFAULT_PATTERN_MODE
 

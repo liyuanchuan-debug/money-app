@@ -9,13 +9,13 @@
  * 可见性（与后端访问矩阵对齐，**不看 AUTH_ENFORCED**）：
  *   - 未登录：公开只读入口可见（首页 / 生肖表 / 历史）+ 醒目登录 CTA；
  *   - USER+：设置；
- *   - VIP+：波浪买入法、主线买入法、收益仪表；
+ *   - VIP+：波浪买入法、收益仪表；
  *   - ADMIN：开奖导入、开奖号录入、用户管理。
  *   特码/冷热/生肖走势等公开统计入口在首页卡片，不占主导航。
  *
  * 入口排序（「波浪买入法」是主推业务入口）：
- *   - 顶栏：首页 → **波浪买入法（重点样式）** → 主线买入法 → 公开只读 → 个人能力 / 管理；
- *   - 底栏：**波浪买入法（实心主 CTA，最左）** → 主线买入法 → 首页 → 模拟收益 → 更多。
+ *   - 顶栏：首页 → **波浪买入法（重点样式）** → 公开只读 → 个人能力 / 管理；
+ *   - 底栏：**波浪买入法（实心主 CTA，最左）** → 首页 → 模拟收益 → 更多。
  *   重点样式只改外观，不放开门控：未登录 / 非 VIP 时该入口**不渲染**，
  *   由「登录」CTA 与首页登录引导承担文案，不出现点了才知道没权限的诱饵入口。
  */
@@ -46,7 +46,6 @@ interface NavLink {
 const desktopLinks: NavLink[] = [
   { to: '/', label: '首页' },
   { to: '/recommend', label: '波浪买入法', hint: '需 VIP', role: 'VIP', accent: true },
-  { to: '/mainline', label: '主线买入法', hint: '需 VIP', role: 'VIP' },
   { to: '/zodiac', label: '生肖表' },
   { to: '/history', label: '历史' },
   { to: '/stats/pnl', label: '模拟收益', hint: '模拟买入 / 模拟盈亏', role: 'VIP' },
@@ -64,7 +63,6 @@ const desktopLinks: NavLink[] = [
  */
 const mobileTabs: NavLink[] = [
   { to: '/recommend', label: '波浪买入法', role: 'VIP', accent: true },
-  { to: '/mainline', label: '主线买入法', role: 'VIP' },
   { to: '/', label: '首页' },
   { to: '/stats/pnl', label: '模拟收益', role: 'VIP' },
 ]

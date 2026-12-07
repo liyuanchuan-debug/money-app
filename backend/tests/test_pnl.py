@@ -57,6 +57,22 @@ def test_settle_eight_flat_pick_hit_at_configured_odds():
     assert sum(p["hit"] for p in hit["picks"]) == 1
 
 
+def test_settle_heavy_pick_uses_combined_amount_without_double_counting():
+    amounts = {26: 15, 39: 15, 17: 10, 37: 10}
+    codes = [3, 6, 13, 15, 17, 21, 22, 23, 24, 26, 31, 34, 37, 39, 43, 46]
+    picks = [
+        {"number": n, "amount": amounts.get(n, 5), "role": "defense"}
+        for n in codes
+    ]
+
+    hit = settle_picks(picks, special_number=26, odds=47)
+
+    assert hit["cost"] == 110
+    assert hit["payout"] == 15 * 47
+    assert hit["profit"] == 15 * 47 - 110
+    assert sum(p["hit"] for p in hit["picks"]) == 1
+
+
 def test_settle_miss_formula():
     """未命中：兑付 0，净盈亏 = −成本。"""
     picks = [
@@ -224,7 +240,7 @@ def test_memory_store_keeps_patterns_independent_and_settles_all():
     assert by_pattern["16码模式"]["status"] == STATUS_SETTLED
 
 
-def test_pnl_api_only_returns_eight_pattern(monkeypatch):
+def test_pnl_api_defaults_eight_and_filters_supported_patterns(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "")
     monkeypatch.setenv("AUTH_ENFORCED", "false")
     reset_store()
@@ -270,7 +286,12 @@ def test_pnl_api_only_returns_eight_pattern(monkeypatch):
         assert all_body["summary"]["pending_rounds"] == 0
         assert len(all_body["recent"]) == 1
         assert client.get("/api/stats/pnl", params={"pattern": 6}).status_code == 422
-        assert client.get("/api/stats/pnl", params={"pattern": 12}).status_code == 422
+        twelve = client.get("/api/stats/pnl", params={"pattern": 12})
+        assert twelve.status_code == 200
+        assert twelve.json()["pattern_mode"] == "12码模式"
+        assert twelve.json()["summary"]["pending_rounds"] == 1
+        assert client.get("/api/stats/pnl", params={"pattern": 16}).status_code == 200
+        assert client.get("/api/stats/pnl", params={"pattern": 24}).status_code == 200
         assert client.get("/api/stats/pnl", params={"pattern": 7}).status_code == 422
 
     reset_store()

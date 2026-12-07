@@ -50,8 +50,15 @@ const BET_COUNT_MAX = 10
 
 /** 临时预览用的筹码模式：初值仍来自设置页保存的默认值 */
 const mode = ref<ChipMode>('ladder')
-/** 新推荐固定为四象平推：8码，每注5元。 */
-const patternMode = ref<'8'>('8')
+/** 双极轮动覆盖阵型：8 / 12 / 16 / 24 码，每注5元。 */
+type PatternMode = '8' | '12' | '16' | '24'
+const patternMode = ref<PatternMode>('8')
+const patternOptions: Array<{ value: PatternMode; label: string }> = [
+  { value: '8', label: '8码 · 狙击' },
+  { value: '12', label: '12码 · 散弹' },
+  { value: '16', label: '16码 · 大网' },
+  { value: '24', label: '24码 · 复式' },
+]
 /** 临时预览：注数（档位 / 逆向 2-3-4 默认 9，可改；其它模式同样跟本页控件） */
 const betCount = ref(9)
 /** 档位尖刀：10 / 15 / 20，只影响第一注主攻（默认 10） */
@@ -64,7 +71,7 @@ const activeWaveTab = ref<'small' | 'normal' | 'big'>('small')
 const trendDistExpanded = ref(false)
 const copied = ref(false)
 /** 最近一次复制来源，用于对应按钮显示「已复制」 */
-const copiedSource = ref<'ticket' | 'ai' | ''>('')
+const copiedSource = ref<'ticket' | 'heavy' | 'ai' | ''>('')
 const copyError = ref('')
 const generateHit = useHitPulse()
 const copyHit = useHitPulse()
@@ -444,6 +451,8 @@ function buildSelectionCopyText(picks: Array<{ number: number; amount: number }>
 
 const selectionTicketPicks = computed(() => {
   const selected = new Set(latticeSelected.value)
+  const originalPicks = new Map((result.value?.picks ?? []).map(pick => [pick.number, pick]))
+  const heavyReasons = new Map((result.value?.heavy_picks ?? []).map(pick => [pick.number, pick.reason]))
   const ordered: number[] = []
   for (const pick of result.value?.picks ?? []) {
     const num = Math.trunc(Number(pick.number))
@@ -452,7 +461,44 @@ const selectionTicketPicks = computed(() => {
   for (const num of [...selected].sort((a, b) => a - b)) {
     if (!ordered.includes(num)) ordered.push(num)
   }
-  return ordered.map(number => ({ number, amount: 5 }))
+  return ordered.map(number => {
+    const original = originalPicks.get(number)
+    return {
+      number,
+      base_amount: 5,
+      add_amount: original?.add_amount ?? 0,
+      amount: original?.amount ?? 5,
+      heavy_label: original?.heavy_label ?? '',
+      heavy_reason: heavyReasons.get(number) ?? '',
+    }
+  })
+})
+
+const heavyTicketPicks = computed(() =>
+  selectionTicketPicks.value.filter(pick => pick.add_amount > 0 && pick.heavy_label),
+)
+const heavyAddTotal = computed(() =>
+  heavyTicketPicks.value.reduce((sum, pick) => sum + pick.add_amount, 0),
+)
+
+/** 重炮单与当前勾选共用一份号码和最终金额，取消勾选后不会残留加注。 */
+const currentHeavyCopyText = computed(() => {
+  if (!selectionTicketPicks.value.length) return ''
+  const baseNumbers = selectionTicketPicks.value.map(pick => pad(pick.number)).join('、')
+  const lines = [
+    `基础平推（${selectionTicketPicks.value.length}码）：`,
+    `${baseNumbers}：各5元；`,
+    '重炮加注：',
+  ]
+  if (heavyTicketPicks.value.length) {
+    for (const pick of heavyTicketPicks.value) {
+      lines.push(`${pad(pick.number)}（${pick.heavy_label}）：再加${pick.add_amount}元，单压${pick.amount}元；`)
+    }
+  } else {
+    lines.push('本期无合格重炮，不加注；')
+  }
+  lines.push(`加注小计：${heavyAddTotal.value}元；总投注：${selectionTicketTotal.value}元。`)
+  return lines.join('\n')
 })
 
 /** 投注串：始终按热力格当前勾选重排（空选则空串） */
@@ -1230,7 +1276,7 @@ function marketTone(judgment: string): 'emerald' | 'amber' | 'bloom' {
 const chipModes = CHIP_MODE_OPTIONS
 const trendWindowOptions = TREND_WINDOW_OPTIONS
 
-async function writeClipboard(text: string, source: 'ticket' | 'ai') {
+async function writeClipboard(text: string, source: 'ticket' | 'heavy' | 'ai') {
   if (!text) return
   try {
     await navigator.clipboard.writeText(text)
@@ -1253,6 +1299,12 @@ async function copy() {
   const text = currentCopyText.value
   if (!text) return
   await writeClipboard(text, 'ticket')
+}
+
+async function copyHeavyTicket() {
+  const text = currentHeavyCopyText.value
+  if (!text) return
+  await writeClipboard(text, 'heavy')
 }
 
 /** 一键复制本期数据与当前推荐，供手动粘贴给 AI 复核 */
@@ -1536,10 +1588,26 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
 
           <!-- 主行动：显式重新生成（首屏自动生成一次的行为保留；按钮常驻，任何状态下都能点） -->
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p class="text-xs leading-relaxed text-slate-500">
-              打开本页会自动生成一期默认样本；再点右侧按钮会换一批号码（同期可复现的换批种子）。
-              这里不会改动设置页保存的默认值。
-            </p>
+            <div>
+              <div class="mb-2 flex flex-wrap items-center gap-1.5">
+                <span class="mr-1 text-xs text-slate-500">覆盖阵型</span>
+                <button
+                  v-for="option in patternOptions"
+                  :key="option.value"
+                  type="button"
+                  class="rounded-lg px-2.5 py-1.5 text-[11px] ring-1 transition"
+                  :class="patternMode === option.value
+                    ? 'bg-aqua-400/15 text-aqua-200 ring-aqua-400/35'
+                    : 'bg-white/[0.03] text-slate-400 ring-white/10 hover:text-slate-200'"
+                  @click="patternMode = option.value"
+                >
+                  {{ option.label }}
+                </button>
+              </div>
+              <p class="text-xs leading-relaxed text-slate-500">
+                选择覆盖面后点击生成；相同遗漏与上期号码会得到同一组号码。这里不会改动设置页默认值。
+              </p>
+            </div>
             <div class="relative inline-flex shrink-0 rounded-[14px]">
               <GlassButton
                 variant="primary"
@@ -1549,7 +1617,7 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                 :disabled="generateBusy"
                 @click="generate"
               >
-                {{ generateBusy ? '生成中…' : (pickRerollCount > 0 ? `换一批（第 ${pickRerollCount} 批）` : '生成财富密码') }}
+                {{ generateBusy ? '生成中…' : '生成财富密码' }}
               </GlassButton>
               <PulseRing :trigger="generateHit.key" tone="aqua" :rings="2" />
             </div>
@@ -1579,7 +1647,7 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
               <div class="flex flex-wrap items-center gap-2">
                 <h2 class="text-base font-medium text-white">财富密码</h2>
                 <span class="rounded-lg bg-aqua-400/10 px-2 py-1 text-[11px] font-medium text-aqua-200 ring-1 ring-aqua-400/25">
-                  四象平推 · 8码 × 5元
+                  双极轮动 · {{ result.pattern_label || '8码' }} · 基础5元
                 </span>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
@@ -1705,15 +1773,16 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                 </div>
               </div>
 
-              <!-- 四象平推 · 5元×8 -->
+              <!-- 双极轮动平推 · 每注5元 -->
               <div v-if="defensePicks.length" class="relative border-t border-white/[0.06] bg-gradient-to-r from-emerald-400/[0.16] via-emerald-400/[0.05] to-transparent px-2.5 py-2">
                 <span class="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-emerald-300 via-emerald-400/60 to-transparent" />
                 <div class="mb-1.5 flex items-center gap-2">
                   <span class="rounded-md bg-emerald-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-emerald-300 ring-1 ring-emerald-400/25">
-                    四象平推
+                    双极轮动平推
                   </span>
-                  <span class="num text-[13px] font-bold text-emerald-300">¥{{ defensePicks[0].amount }}</span>
+                  <span class="num text-[13px] font-bold text-emerald-300">基础 ¥5</span>
                   <span class="text-[10px] text-slate-500">× {{ defensePicks.length }} 注</span>
+                  <span v-if="heavyAddTotal" class="text-[10px] font-medium text-amber-300">重炮 +¥{{ heavyAddTotal }}</span>
                 </div>
                 <div class="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
                   <div
@@ -1724,6 +1793,9 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                     <SpecialBall :number="pick.number" size="xs" tone="nebula" :glow="false" />
                     <div class="min-w-0 flex-1">
                       <div class="text-[10px] font-medium text-slate-200">{{ pickZodiac(pick) || '—' }}</div>
+                      <div v-if="pick.heavy_label" class="mt-0.5 text-[10px] font-semibold text-amber-300">
+                        {{ pick.heavy_label }} · +{{ pick.add_amount }}元 / 合计{{ pick.amount }}元
+                      </div>
                       <div
                         v-if="pick.reason"
                         class="text-[10px] leading-4 text-slate-500"
@@ -1734,6 +1806,29 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                     </div>
                   </div>
                 </div>
+              </div>
+
+              <div v-if="heavyTicketPicks.length" class="mt-3 rounded-xl border border-amber-300/20 bg-amber-300/[0.05] p-3">
+                <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-semibold text-amber-200">重炮加注</span>
+                    <span class="num text-xs text-amber-300">额外 +¥{{ heavyAddTotal }}</span>
+                  </div>
+                  <GlassButton size="sm" variant="ghost" @click="copyHeavyTicket">
+                    {{ copied && copiedSource === 'heavy' ? '已复制' : '复制重炮单' }}
+                  </GlassButton>
+                </div>
+                <div class="grid gap-2 sm:grid-cols-2">
+                  <div v-for="pick in heavyTicketPicks" :key="pick.number" class="rounded-lg bg-black/15 p-2 ring-1 ring-amber-300/10">
+                    <div class="flex items-center gap-2">
+                      <SpecialBall :number="pick.number" size="xs" tone="bloom" :glow="false" />
+                      <span class="text-xs font-medium text-amber-200">{{ pick.heavy_label }}</span>
+                      <span class="num ml-auto text-xs text-white">+{{ pick.add_amount }}元 / 共{{ pick.amount }}元</span>
+                    </div>
+                    <p class="mt-1 text-[10px] leading-4 text-slate-400">{{ pick.heavy_reason }}</p>
+                  </div>
+                </div>
+                <code class="mt-2 block whitespace-pre-wrap break-words font-mono text-[10px] leading-4 text-slate-400">{{ currentHeavyCopyText }}</code>
               </div>
             </div>
 
@@ -1762,6 +1857,12 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                 </GlassButton>
               </div>
             </div>
+            <p v-if="copyError && copiedSource === 'heavy'" class="mt-1 text-[10px] text-bloom-300">
+              {{ copyError }}
+            </p>
+            <p v-else-if="copied && copiedSource === 'heavy'" class="mt-1 text-[10px] text-emerald-300">
+              已复制基础平推与重炮加注单
+            </p>
             <p v-if="copyError && copiedSource === 'ticket'" class="mt-1 text-[10px] text-bloom-300">
               {{ copyError }}
             </p>

@@ -429,9 +429,9 @@ def test_next_period_endpoint_prefills_form(client, monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
-# 4. /api/recommend：无历史仍拒绝；历史不足按五铁律返回短票，不放松号码过滤
+# 4. /api/recommend：历史不足也按完整遗漏生成8码，不产出短票
 # --------------------------------------------------------------------------- #
-def test_recommend_number_branch_with_insufficient_draws_allows_partial_ticket(client):
+def test_recommend_number_branch_with_insufficient_draws_returns_complete_ticket(client):
     client.post(
         "/api/draws/quick",
         json={"special_number": 24, "period": 1, "draw_date": "2026-06-01"},
@@ -445,7 +445,7 @@ def test_recommend_number_branch_with_insufficient_draws_allows_partial_ticket(c
 
     assert response.status_code == 200
     picks = response.json()["picks"]
-    assert 0 < len(picks) <= 8
+    assert len(picks) == 8
     assert {pick["amount"] for pick in picks} == {5}
 
 
@@ -481,7 +481,7 @@ def test_recommend_number_branch_without_history_returns_422(client):
     assert response.status_code == 422
 
 
-def test_recommend_without_number_with_insufficient_draws_allows_partial_ticket(client):
+def test_recommend_without_number_with_insufficient_draws_returns_complete_ticket(client):
     client.post(
         "/api/draws/quick",
         json={"special_number": 24, "period": 1, "draw_date": "2026-06-01"},
@@ -495,8 +495,41 @@ def test_recommend_without_number_with_insufficient_draws_allows_partial_ticket(
 
     assert response.status_code == 200
     picks = response.json()["picks"]
-    assert 0 < len(picks) <= 8
+    assert len(picks) == 8
     assert {pick["amount"] for pick in picks} == {5}
+
+
+@pytest.mark.parametrize("mode", [8, 12, 16, 24])
+def test_recommend_supports_all_double_pole_patterns(client, mode):
+    client.post(
+        "/api/draws/quick",
+        json={"special_number": 24, "period": 1, "draw_date": "2026-06-01"},
+    )
+    client.post(
+        "/api/draws/quick",
+        json={"special_number": 12, "period": 2, "draw_date": "2026-06-02"},
+    )
+
+    response = client.post("/api/recommend", json={"pattern_mode": str(mode)})
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["pattern_mode"] == f"{mode}码模式"
+    assert body["final_codes"] == sorted(body["final_codes"])
+    assert len(body["final_codes"]) == mode
+    assert len(set(body["final_codes"])) == mode
+    heavy_total = sum(p["add_amount"] for p in body["heavy_picks"])
+    assert body["staked_total"] == mode * 5 + heavy_total
+    assert all(p["number"] in body["final_codes"] for p in body["heavy_picks"])
+    assert all(p["amount"] == p["base_amount"] + p["add_amount"] for p in body["picks"])
+    assert "总投注" in body["heavy_copy_text"]
+    assert not set(body["final_codes"]) & set(body["banned_codes"])
+    assert "双极轮动" in body["logic_brief"]
+
+
+def test_recommend_rejects_legacy_six_pattern(client):
+    response = client.post("/api/recommend", json={"pattern_mode": "6"})
+    assert response.status_code == 422
 
 
 def test_recommend_without_any_draws_returns_400(client):

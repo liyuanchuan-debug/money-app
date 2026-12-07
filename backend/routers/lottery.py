@@ -55,6 +55,7 @@ from services.lottery import (
 from services.pnl import (
     apply_settlement,
     build_pending_round,
+    normalize_pattern_mode,
 )
 
 logger = logging.getLogger(__name__)
@@ -241,50 +242,6 @@ async def update_settings(payload: SettingsPatch, actor=Depends(require_actor)):
     return with_derived_settings(saved)
 
 
-@router.post("/mainline/generate")
-async def post_mainline_generate(actor=Depends(require_vip)):
-    """主线买入法：只读生成双极轮动 8 码，不写推荐轮次或设置。"""
-    from services.mainline import generate_8_codes
-
-    store = await get_store()
-    draws = await store.list_draws()
-    if not draws:
-        raise HTTPException(status_code=400, detail="暂无开奖记录，请先录入开奖数据")
-
-    dated_draws = [draw for draw in draws if draw.get("draw_date") is not None]
-    if not dated_draws:
-        raise HTTPException(status_code=400, detail="开奖记录缺少日期，无法计算遗漏天数")
-
-    def draw_date(draw) -> date:
-        value = draw["draw_date"]
-        return value if isinstance(value, date) else date.fromisoformat(str(value))
-
-    reference_date = draw_date(dated_draws[0])
-    oldest_date = draw_date(dated_draws[-1])
-    last_seen: dict[int, date] = {}
-    for draw in dated_draws:
-        number = int(draw["special_number"])
-        if number not in last_seen:
-            last_seen[number] = draw_date(draw)
-
-    omission_data = {
-        number: max(
-            0,
-            (reference_date - last_seen[number]).days
-            if number in last_seen
-            else (reference_date - oldest_date).days + 1,
-        )
-        for number in range(1, 50)
-    }
-    try:
-        return generate_8_codes(
-            omission_data,
-            last_win_num=int(draws[0]["special_number"]),
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
 @router.post("/recommend")
 async def post_recommend(
     payload: RecommendRequest | None = None, actor=Depends(require_vip)
@@ -327,7 +284,7 @@ async def post_recommend(
 
     payload = payload or RecommendRequest()
     store = await get_store()
-    _requested_pattern = "8码模式"
+    _requested_pattern = normalize_pattern_mode(payload.pattern_mode)
     _uid = actor_user_id(actor)
     draws, settings, _rounds = await asyncio.gather(
         store.list_draws(),
@@ -880,11 +837,7 @@ async def post_recommend(
     streak_stats["温号熔断是否触发"] = "是" if warm_fuse else "否"
     streak_stats["允许极寒进主攻"] = "是" if allow_extreme_primary else "否"
     streak_stats["顺热极热优先"] = "是" if hot_first else "否"
-    streak_stats["防回马枪是否启用"] = (
-        "五铁律顺序选号（8码同肖最多2注）"
-        if _requested_pattern == "8码模式"
-        else "是（6码上期号强制5元防守）"
-    )
+    streak_stats["防回马枪是否启用"] = "双极轮动过滤（活跃+温号+极寒）"
     streak_stats["屏蔽上期生肖"] = "是" if ban_last_zodiac else "否"
     streak_stats["上期同肖暗箭例外"] = "是" if allow_last_zodiac_weak else "否"
 
@@ -897,7 +850,6 @@ async def post_recommend(
             missing_days=missing_days,
             recent_gap_days=recent_gap_days[:3],
             previous_numbers=previous_numbers,
-            recent_numbers=history_tail[:30],
             target_period=max(int(draw["period"]) for draw in draws) + 1 if draws else None,
             latest_gap=latest_gap,
             zodiac_map=zodiac_map,
@@ -995,7 +947,10 @@ async def post_recommend(
                 "wave_type": wave_type,
                 "wave_label": WAVE_LABELS[wave_type],
                 "role": role,
-                "role_label": "平推" if _requested_pattern == "8码模式" else ROLE_LABELS.get(role, role),
+                "role_label": "平推",
+                "base_amount": int(p.get("base_amount", 5)),
+                "add_amount": int(p.get("add_amount", 0)),
+                "heavy_label": str(p.get("heavy_label", "")),
                 "amount": int(p.get("amount", 0)),
                 "is_repeat_zodiac": is_repeat_zodiac,
                 "zodiac": z_code,
@@ -1053,41 +1008,8 @@ async def post_recommend(
 
     primary_tier = _tier_label(missing_days.get(primary_num, 0))
 
-    # logic_brief：8码展示五铁律动态热冷区与顺序配额。
-    if _requested_pattern == "8码模式":
-        logic_brief = (
-            f"{camp_label}·五铁律动态追踪·8码各5元·近30期热冷区"
-            "·热区4+死温1+同肖1+热尾1+冷区1·40-60天死水补位"
-            "·5-20天温热号各阶段优先·40-60天死水降权·同肖最多2注·双温必换80-100天次极寒，无则极寒兜底·候选不足允许少于8码"
-        )
-    elif aba_fuse:
-        logic_brief = (
-            f"杀规律期（近6期 A-B-A 出现 {len(_aba_hits)} 次，{sorted(aba_zodiacs)} 禁做主攻）"
-            f"·资金转向极品极寒 {primary_num}（{primary_tier}）"
-        )
-    elif return_zodiac:
-        logic_brief = (
-            f"{camp_label}·回头肖 A-B-A（{return_zodiac}→{return_mid_zodiac}→{return_zodiac}）"
-            f"，1档跨阵营强抓{return_zodiac}·{primary_num}（{primary_tier}）"
-        )
-    elif cb == "是":
-        logic_brief = f"{camp_label}·极寒连三变盘，主攻切回{primary_tier}{primary_num}（{primary_z}）"
-    elif pb == "是":
-        _pb_same = bool(last_zodiac_name and primary_z == last_zodiac_name)
-        _pb_scope = f"上期极寒号同肖（{last_zodiac_name}）" if _pb_same else "非上期同肖的三线区间"
-        logic_brief = f"{camp_label}·极寒破冰回补，主攻选{_pb_scope}{primary_tier}{primary_num}（{primary_z}）"
-    elif kb == "是":
-        _lb_tag = "反向切" if _reversed else "守在"
-        logic_brief = f"{camp_label}·盘面过热（{kb_reason}），主攻{_lb_tag}{z6_desc}{primary_tier}{primary_num}（{primary_z}）"
-    elif warm_fuse:
-        logic_brief = f"{camp_label}·温号熔断，主攻强制避开通杀温区，抓{primary_tier}{primary_num}（{primary_z}）"
-    elif hot_first and 1 <= missing_days.get(primary_num, 0) <= 7:
-        logic_brief = f"{camp_label}·顺热极热优先，主攻抓{primary_tier}{primary_num}（{primary_z}）"
-    else:
-        if camp_direction == "heat":
-            logic_brief = f"{camp_label}·主攻顺应最新6肖{primary_tier}{primary_num}（{primary_z}）"
-        else:
-            logic_brief = f"{camp_label}·主攻选非最新6肖{primary_tier}{primary_num}（{primary_z}）"
+    # 逻辑简述与选号统一来自双极轮动引擎，不再拼接旧策略文案。
+    logic_brief = str(ai_result.get("logic_brief") or "")
 
     # --- 代码硬生成每个 pick 的 reason（彻底覆盖 AI 编造的数字）---
     # 先把 AI 原始理由留存为 ai_reason，供复盘对照
@@ -1262,10 +1184,6 @@ async def post_recommend(
         _db = missing_days.get(_b, 0)
         _ra = (
             "平推"
-            if _requested_pattern == "8码模式"
-            else {"primary": "主攻", "secondary": "次选", "defense": "防守"}.get(
-                _role_by_num.get(_a, ""), "主力"
-            )
         )
         if _b == cold_defense_num:
             _why_b = f"{_b:02d}遗漏{_db}天作极寒防守"
@@ -1285,19 +1203,18 @@ async def post_recommend(
             + f"因{_a:02d}遗漏{_da}天属{_tier_label(_da)}任{_ra}；{_why_b}。"
         )
 
+    # 双极轮动不再使用旧同肖双选对比解释。
+    same_zodiac_comparison = []
     total_amount = sum(p["amount"] for p in picks_out)
 
-    # 回测阵型：把 6/8/12/16 码模式与各档实际注数写回结果
+    # 双极轮动：基础每注 5 元，重炮金额已合并进最终 picks。
     _tier_parts: list[str] = []
     for _role, _label in (("primary", "1档"), ("secondary", "2档"), ("defense", "3档")):
         _group = [p for p in picks_out if p.get("role") == _role]
         if _group:
             _tier_parts.append(f"{_label} {_group[0]['amount']}元×{len(_group)}")
-    _tier_text = (
-        "四象平推 5元×8"
-        if _requested_pattern == "8码模式"
-        else " + ".join(_tier_parts)
-    )
+    _heavy_extra = sum(int(p.get("add_amount", 0)) for p in picks_out)
+    _tier_text = f"基础平推 5元×{len(picks_out)} + 重炮加注 {_heavy_extra}元"
 
     # --- 本地引擎算点阵 / 走势分布等纯统计展示字段 ---
     # AI 负责选号；本地引擎的 lattice / trend_distributions / wave_breakdown
@@ -1370,7 +1287,14 @@ async def post_recommend(
         "pattern_mode": pattern_mode_out,
         "pattern_label": pattern_mode_out.replace("模式", ""),
         "formation": ai_result.get("formation") or build_pattern_payload(pattern_mode_out, picks_out),
+        "final_codes": ai_result.get("final_codes", []),
+        "active_pool": ai_result.get("active_pool", []),
+        "warm_pool": ai_result.get("warm_pool", []),
+        "extreme_pool": ai_result.get("extreme_pool", []),
+        "banned_codes": ai_result.get("banned_codes", []),
         "picks": picks_out,
+        "heavy_picks": ai_result.get("heavy_picks", []),
+        "heavy_copy_text": ai_result.get("heavy_copy_text", ""),
         "copy_text": copy_text,
         "staked_total": total_amount,
         "settings": settings,

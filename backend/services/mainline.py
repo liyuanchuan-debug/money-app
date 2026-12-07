@@ -1,88 +1,128 @@
-"""主线买入法：双极轮动过滤阵型。
+"""财富密码：双极轮动过滤阵型（8 / 12 / 16 / 24 码）。
 
-本模块与现有五铁律推荐完全独立，只提供确定性的 8 码选号纯函数。
+选号只依赖完整遗漏数据与上期号码；不使用随机数、网络或当前时间。
 """
 
 from __future__ import annotations
 
 
-def generate_8_codes(
-    omission_data: dict[int, int],
-    last_win_num: int | None = None,
-) -> dict[str, list[int]]:
-    """按活跃主攻 6 个、极寒防守 2 个生成 8 码。
+class QuantLotterySelector:
+    """按活跃、温号、极寒三类池生成固定覆盖面的特码阵型。"""
 
-    遗漏 40–79 天的死水号绝不进入候选；两个池不足时，依次使用
-    25<遗漏<40 的剩余温号补位。相同输入必定返回相同结果。
-    """
-    try:
-        days = {number: int(omission_data[number]) for number in range(1, 50)}
-    except (KeyError, TypeError, ValueError) as exc:
-        raise ValueError("omission_data 必须包含 1–49 的完整遗漏天数") from exc
-    if any(value < 0 for value in days.values()):
-        raise ValueError("遗漏天数不能为负数")
-    if last_win_num is not None and not 1 <= int(last_win_num) <= 49:
-        raise ValueError("last_win_num 必须在 1–49 之间")
+    # mode: (活跃区数量, 温号区基础配额, 极寒区数量)
+    MODE_QUOTAS = {
+        8: (6, 0, 2),
+        12: (6, 4, 2),
+        16: (8, 6, 2),
+        24: (12, 10, 2),
+    }
 
-    used: set[int] = set()
-    warm_fallback = [
-        number for number in range(1, 50)
-        if 25 < days[number] < 40
-    ]
+    def __init__(
+        self,
+        omission_data: dict[int, int],
+        last_win_num: int | None = None,
+    ) -> None:
+        try:
+            self.omission_data = {
+                number: int(omission_data[number]) for number in range(1, 50)
+            }
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("omission_data 必须包含 1–49 的完整遗漏天数") from exc
+        if any(days < 0 for days in self.omission_data.values()):
+            raise ValueError("遗漏天数不能为负数")
+        if last_win_num is not None:
+            try:
+                last_win_num = int(last_win_num)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("last_win_num 必须在 1–49 之间") from exc
+            if not 1 <= last_win_num <= 49:
+                raise ValueError("last_win_num 必须在 1–49 之间")
+        self.last_win_num = last_win_num
 
-    def fill_warm(pool: list[int], target: int) -> None:
-        """用尚未入选的温号补足指定池，绝不重复使用号码。"""
-        for number in warm_fallback:
-            if len(pool) >= target:
-                break
-            if number in used:
-                continue
-            pool.append(number)
-            used.add(number)
+    def _active_order(self, number: int) -> tuple[int, int]:
+        days = self.omission_data[number]
+        if 5 <= days <= 15:
+            priority = 0  # 黄金起爆点
+        elif 0 <= days <= 4:
+            priority = 1
+        else:
+            priority = 2  # 16–25 天
+        return priority, number
 
-    # 极寒防守：同肖（相差 12）或同尾优先，其余按遗漏最大、号码最小排序。
-    def extreme_order(number: int) -> tuple[int, int, int]:
+    def _extreme_order(self, number: int) -> tuple[int, int, int]:
+        last = self.last_win_num
         matched = bool(
-            last_win_num is not None
+            last is not None
             and (
-                abs(number - int(last_win_num)) % 12 == 0
-                or number % 10 == int(last_win_num) % 10
+                abs(number - last) % 12 == 0  # 同肖
+                or number % 10 == last % 10  # 同尾
             )
         )
-        return (0 if matched else 1, -days[number], number)
+        return (0 if matched else 1, -self.omission_data[number], number)
 
-    extreme_candidates = sorted(
-        (number for number in range(1, 50) if days[number] >= 80),
-        key=extreme_order,
-    )
-    extreme_pool = extreme_candidates[:2]
-    used.update(extreme_pool)
-    fill_warm(extreme_pool, 2)
+    def generate(self, mode: int = 8) -> dict[str, list[int]]:
+        """生成指定模式；合法候选不足时抛出 ValueError，不降低配额。"""
+        if mode not in self.MODE_QUOTAS:
+            raise ValueError("mode 仅支持 8、12、16、24")
+        active_quota, warm_quota, extreme_quota = self.MODE_QUOTAS[mode]
+        days = self.omission_data
 
-    # 活跃主攻：黄金起爆点 5–15 天优先，其次 0–4 天热号，最后 16–25 天温号。
-    def active_order(number: int) -> tuple[int, int]:
-        value = days[number]
-        if 5 <= value <= 15:
-            rank = 0
-        elif 0 <= value < 5:
-            rank = 1
-        else:
-            rank = 2
-        return (rank, number)
+        banned_codes = [n for n in range(1, 50) if 40 <= days[n] <= 79]
+        active_candidates = sorted(
+            (n for n in range(1, 50) if days[n] <= 25),
+            key=self._active_order,
+        )
+        if len(active_candidates) < active_quota:
+            raise ValueError(
+                f"{mode}码模式活跃号不足：需{active_quota}个，仅{len(active_candidates)}个"
+            )
+        active_pool = active_candidates[:active_quota]
 
-    active_candidates = sorted(
-        (number for number in range(1, 50) if days[number] <= 25),
-        key=active_order,
-    )
-    active_pool = active_candidates[:6]
-    used.update(active_pool)
-    fill_warm(active_pool, 6)
+        extreme_candidates = sorted(
+            (n for n in range(1, 50) if days[n] >= 80),
+            key=self._extreme_order,
+        )
+        extreme_pool = extreme_candidates[:extreme_quota]
 
-    if len(active_pool) != 6 or len(extreme_pool) != 2:
-        raise ValueError("排除 40–79 天死水区后，合法号码不足 8 个")
+        # 极寒不足只允许用温号补位；温号同时不能重复承担基础配额。
+        warm_needed = warm_quota + extreme_quota - len(extreme_pool)
+        used = {*active_pool, *extreme_pool}
+        warm_candidates = [
+            n for n in range(1, 50) if 26 <= days[n] <= 39 and n not in used
+        ]
+        warm_pool = warm_candidates[:warm_needed]
 
-    return {
-        "active_pool": sorted(active_pool),
-        "extreme_pool": sorted(extreme_pool),
-        "final_8_codes": sorted([*active_pool, *extreme_pool]),
-    }
+        # 样例等大覆盖模式可能出现温号不足：先完成各池配额，再用剩余非死水号
+        # 按活跃 → 温号 → 极寒补位，绝不靠死水号或重复号凑数。
+        pools = {
+            "active": active_pool,
+            "warm": warm_pool,
+            "extreme": extreme_pool,
+        }
+        for candidates, pool in (
+            (active_candidates, active_pool),
+            (warm_candidates, warm_pool),
+            (extreme_candidates, extreme_pool),
+        ):
+            for number in candidates:
+                if sum(map(len, pools.values())) >= mode:
+                    break
+                if number not in used and number not in pool:
+                    pool.append(number)
+                    used.add(number)
+        used.update(warm_pool)
+
+        active_pool.sort()
+        warm_pool.sort()
+        extreme_pool.sort()
+        final_codes = sorted([*active_pool, *warm_pool, *extreme_pool])
+        if len(final_codes) != mode or len(set(final_codes)) != mode:
+            raise ValueError(f"{mode}码模式合法号码不足{mode}个")
+
+        return {
+            "final_codes": final_codes,
+            "active_pool": active_pool,
+            "warm_pool": warm_pool,
+            "extreme_pool": extreme_pool,
+            "banned_codes": banned_codes,
+        }
