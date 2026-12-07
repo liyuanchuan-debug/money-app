@@ -38,6 +38,7 @@ def test_quant_selector_prints_and_validates_all_sample_modes():
             result["active_pool"] + result["warm_pool"] + result["extreme_pool"]
         ) == result["final_codes"]
         assert not set(result["final_codes"]) & set(result["banned_codes"])
+        assert all(0 <= SAMPLE_OMISSION[n] <= 25 for n in result["active_pool"])
         assert (
             len(result["active_pool"]),
             len(result["warm_pool"]),
@@ -84,6 +85,27 @@ def test_quant_selector_uses_warm_numbers_when_extreme_pool_is_short():
     assert result["extreme_pool"] == [1]
     assert result["warm_pool"] == [8]
     assert result["final_codes"] == list(range(1, 9))
+
+
+@pytest.mark.parametrize(
+    ("boundary", "is_banned"),
+    [(39, False), (40, True), (79, True), (80, False)],
+)
+def test_quant_selector_dead_water_filter_includes_both_boundaries(boundary, is_banned):
+    days = {number: 0 for number in range(1, 50)}
+    days[1] = boundary
+
+    result = QuantLotterySelector(days).generate(8)
+
+    assert (1 in result["banned_codes"]) is is_banned
+    assert not any(40 <= days[n] <= 79 for n in result["final_codes"])
+
+
+def test_quant_selector_final_guard_rejects_any_dead_water_number():
+    selector = QuantLotterySelector(SAMPLE_OMISSION)
+
+    with pytest.raises(ValueError, match="最终阵型包含40–79天绝对死水号：08、30"):
+        selector._assert_no_dead_water([3, 8, 30], selector.omission_data)
 
 
 def test_quant_selector_rejects_instead_of_using_dead_water_or_duplicates():

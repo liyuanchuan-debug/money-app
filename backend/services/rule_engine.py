@@ -397,7 +397,7 @@ def generate_recommendation(
         "formation": build_pattern_payload(normalized, picks),
         "market_judgment": (
             f"本地规则·双极轮动过滤期·{actual_quota}，"
-            "5-15天黄金起爆点优先·极寒同肖同尾优先·40-79天死水绝对禁选"
+            "0-25天活跃区优先·5-15天黄金起爆点优先·极寒同肖同尾优先·40-79天死水绝对禁选"
         ),
         "logic_brief": (
             f"{MODE_NAMES[mode]}·双极轮动{active_quota}+{warm_quota}+{extreme_quota}"

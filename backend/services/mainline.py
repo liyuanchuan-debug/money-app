@@ -60,6 +60,13 @@ class QuantLotterySelector:
         )
         return (0 if matched else 1, -self.omission_data[number], number)
 
+    @staticmethod
+    def _assert_no_dead_water(final_codes: list[int], days: dict[int, int]) -> None:
+        dead_water = [n for n in final_codes if 40 <= days[n] <= 79]
+        if dead_water:
+            codes = "、".join(f"{n:02d}" for n in dead_water)
+            raise ValueError(f"最终阵型包含40–79天绝对死水号：{codes}")
+
     def generate(self, mode: int = 8) -> dict[str, list[int]]:
         """生成指定模式；合法候选不足时抛出 ValueError，不降低配额。"""
         if mode not in self.MODE_QUOTAS:
@@ -67,9 +74,12 @@ class QuantLotterySelector:
         active_quota, warm_quota, extreme_quota = self.MODE_QUOTAS[mode]
         days = self.omission_data
 
+        # 最高优先级：先从全量池彻底剔除死水号，再建立任何候选与排序。
         banned_codes = [n for n in range(1, 50) if 40 <= days[n] <= 79]
+        banned_set = set(banned_codes)
+        candidate_numbers = [n for n in range(1, 50) if n not in banned_set]
         active_candidates = sorted(
-            (n for n in range(1, 50) if days[n] <= 25),
+            (n for n in candidate_numbers if 0 <= days[n] <= 25),
             key=self._active_order,
         )
         if len(active_candidates) < active_quota:
@@ -79,7 +89,7 @@ class QuantLotterySelector:
         active_pool = active_candidates[:active_quota]
 
         extreme_candidates = sorted(
-            (n for n in range(1, 50) if days[n] >= 80),
+            (n for n in candidate_numbers if days[n] >= 80),
             key=self._extreme_order,
         )
         extreme_pool = extreme_candidates[:extreme_quota]
@@ -88,7 +98,7 @@ class QuantLotterySelector:
         warm_needed = warm_quota + extreme_quota - len(extreme_pool)
         used = {*active_pool, *extreme_pool}
         warm_candidates = [
-            n for n in range(1, 50) if 26 <= days[n] <= 39 and n not in used
+            n for n in candidate_numbers if 26 <= days[n] <= 39 and n not in used
         ]
         warm_pool = warm_candidates[:warm_needed]
 
@@ -116,6 +126,7 @@ class QuantLotterySelector:
         warm_pool.sort()
         extreme_pool.sort()
         final_codes = sorted([*active_pool, *warm_pool, *extreme_pool])
+        self._assert_no_dead_water(final_codes, days)
         if len(final_codes) != mode or len(set(final_codes)) != mode:
             raise ValueError(f"{mode}码模式合法号码不足{mode}个")
 
