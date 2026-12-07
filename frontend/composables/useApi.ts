@@ -251,6 +251,12 @@ export interface TrendDistributions {
 /** 角色配额的三个分组（与后端 ``ROLE_ORDER`` 一致：主推 / 次选 / 防守） */
 type RoleQuotaKey = 'primary' | 'secondary' | 'defense'
 
+export interface MainlineResult {
+  active_pool: number[]
+  extreme_pool: number[]
+  final_8_codes: number[]
+}
+
 export interface RecommendResult {
   /**
    * 出票状态（英文枚举）：
@@ -1555,6 +1561,11 @@ export function useApi() {
       apiFetch<RecommendResult>('/api/recommend', {
         method: 'POST',
         body: options,
+      }),
+
+    generateMainline: () =>
+      apiFetch<MainlineResult>('/api/mainline/generate', {
+        method: 'POST',
       }),
 
     /**

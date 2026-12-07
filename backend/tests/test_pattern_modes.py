@@ -104,7 +104,7 @@ def test_all_patterns_have_exact_tiers_amounts_and_json(pattern_mode):
         3 if pattern_mode == "16码模式" else 1 if pattern_mode == "8码模式" else 2
     )
     if pattern_mode == "8码模式":
-        assert numbers == [5, 7, 9, 26, 37, 38, 39, 40]
+        assert numbers == [5, 7, 9, 26, 37, 38, 39, 49]
         assert len(picks) == 8
         assert {p["amount"] for p in picks} == {5}
         assert sum(p["amount"] for p in picks) == 40
@@ -449,7 +449,7 @@ def test_eight_five_rules_stage_order_and_sorted_output():
 
     groups = _select_eight_five_rules(days, zodiac_map, 49, [49], None)
     assert groups == {
-        "hot_zone": [37, 38, 39, 40],
+        "hot_zone": [37, 49, 38, 39],
         "dead_zone": [5],
         "same_zodiac": [26],
         "hot_tail": [9],
@@ -465,7 +465,7 @@ def test_eight_five_rules_stage_order_and_sorted_output():
         pattern_mode="8码模式",
     )
     numbers = [pick["number"] for pick in result["picks"]]
-    assert numbers == [1, 5, 9, 26, 37, 38, 39, 40]
+    assert numbers == [1, 5, 9, 26, 37, 38, 39, 49]
     assert sum(pick["amount"] for pick in result["picks"]) == 40
     assert "五铁律动态追踪期" in result["market_judgment"]
 
@@ -501,9 +501,24 @@ def test_eight_prioritizes_five_to_twenty_day_warm_hot_candidates():
         None,
     )
 
-    assert groups["hot_zone"] == [38, 40, 37, 39]
+    assert groups["hot_zone"] == [38, 40, 37, 49]
     assert groups["hot_tail"] == [2]
     assert groups["cold_zone"] == [3]
+
+
+def test_eight_deprioritizes_forty_to_sixty_day_dead_water():
+    days = {n: 70 for n in range(1, 50)}
+    days.update({1: 45, 2: 50, 3: 2, 4: 7, 5: 60, 49: 0})
+
+    groups = _select_eight_five_rules(
+        days,
+        {n: f"生肖{n}" for n in range(1, 50)},
+        49,
+        [1],
+        None,
+    )
+
+    assert groups["hot_zone"] == [4, 3, 1, 2]
 
 
 def test_eight_hot_tail_uses_top_two_and_skips_invalid_first_tail():

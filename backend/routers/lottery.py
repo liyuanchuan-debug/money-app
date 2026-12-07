@@ -241,6 +241,50 @@ async def update_settings(payload: SettingsPatch, actor=Depends(require_actor)):
     return with_derived_settings(saved)
 
 
+@router.post("/mainline/generate")
+async def post_mainline_generate(actor=Depends(require_vip)):
+    """主线买入法：只读生成双极轮动 8 码，不写推荐轮次或设置。"""
+    from services.mainline import generate_8_codes
+
+    store = await get_store()
+    draws = await store.list_draws()
+    if not draws:
+        raise HTTPException(status_code=400, detail="暂无开奖记录，请先录入开奖数据")
+
+    dated_draws = [draw for draw in draws if draw.get("draw_date") is not None]
+    if not dated_draws:
+        raise HTTPException(status_code=400, detail="开奖记录缺少日期，无法计算遗漏天数")
+
+    def draw_date(draw) -> date:
+        value = draw["draw_date"]
+        return value if isinstance(value, date) else date.fromisoformat(str(value))
+
+    reference_date = draw_date(dated_draws[0])
+    oldest_date = draw_date(dated_draws[-1])
+    last_seen: dict[int, date] = {}
+    for draw in dated_draws:
+        number = int(draw["special_number"])
+        if number not in last_seen:
+            last_seen[number] = draw_date(draw)
+
+    omission_data = {
+        number: max(
+            0,
+            (reference_date - last_seen[number]).days
+            if number in last_seen
+            else (reference_date - oldest_date).days + 1,
+        )
+        for number in range(1, 50)
+    }
+    try:
+        return generate_8_codes(
+            omission_data,
+            last_win_num=int(draws[0]["special_number"]),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @router.post("/recommend")
 async def post_recommend(
     payload: RecommendRequest | None = None, actor=Depends(require_vip)
@@ -1013,8 +1057,8 @@ async def post_recommend(
     if _requested_pattern == "8码模式":
         logic_brief = (
             f"{camp_label}·五铁律动态追踪·8码各5元·近30期热冷区"
-            "·热区4+死温1+同肖1+热尾1+冷区1·40-60天深水补位"
-            "·5-20天温热号各阶段优先·同肖最多2注·双温必换80-100天次极寒，无则极寒兜底·候选不足允许少于8码"
+            "·热区4+死温1+同肖1+热尾1+冷区1·40-60天死水补位"
+            "·5-20天温热号各阶段优先·40-60天死水降权·同肖最多2注·双温必换80-100天次极寒，无则极寒兜底·候选不足允许少于8码"
         )
     elif aba_fuse:
         logic_brief = (
