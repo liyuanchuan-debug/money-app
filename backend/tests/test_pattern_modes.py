@@ -86,6 +86,19 @@ def test_eight_pattern_input_aliases_are_deterministic(pattern):
     assert first["pattern_mode"] == "8码模式"
 
 
+def test_engine_passes_hot_tail_priority_to_extreme_selection():
+    result = generate_recommendation(
+        latest_number=27,
+        missing_days=DAYS,
+        pattern_mode="8码模式",
+        tail_heat={2: 4, 7: 3, 9: 2},
+    )
+
+    assert result["extreme_pool"] == [12, 37]
+    assert 12 in result["final_codes"]
+    assert "极寒热尾/同肖同尾优先" in result["market_judgment"]
+
+
 def test_old_zodiac_caps_trends_and_recent_states_do_not_change_selection():
     base = generate_recommendation(
         latest_number=27,

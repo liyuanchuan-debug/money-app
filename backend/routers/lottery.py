@@ -22,6 +22,7 @@
 
 import asyncio
 import logging
+from collections import Counter
 from datetime import date
 from typing import Any
 
@@ -294,6 +295,8 @@ async def post_recommend(
         ),
     )
     specials = [draw["special_number"] for draw in draws]
+    # 与量化看盘尾数柱形图同口径：最近30期特码的尾数出现次数。
+    tail_heat = Counter(int(number) % 10 for number in specials[:30])
 
     if payload.number is not None:
         latest = payload.number
@@ -852,6 +855,7 @@ async def post_recommend(
             previous_numbers=previous_numbers,
             target_period=max(int(draw["period"]) for draw in draws) + 1 if draws else None,
             latest_gap=latest_gap,
+            tail_heat=dict(tail_heat),
             zodiac_map=zodiac_map,
             z6_set=z6_set,
             camp_direction=camp_direction,

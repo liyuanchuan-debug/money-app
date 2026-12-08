@@ -60,6 +60,18 @@ def test_quant_selector_matches_provided_eight_code_sample_and_is_deterministic(
     assert QuantLotterySelector(SAMPLE_OMISSION, 27).generate(8) == result
 
 
+def test_quant_selector_prioritizes_hot_tail_before_last_win_links():
+    result = QuantLotterySelector(
+        SAMPLE_OMISSION,
+        last_win_num=27,
+        tail_heat={2: 4, 7: 3, 9: 2},
+    ).generate(8)
+
+    # 12的2尾近30期出现4次，先于37的7尾3次与39的9尾2次。
+    assert result["extreme_pool"] == [12, 37]
+    assert 39 not in result["final_codes"]
+
+
 def test_quant_selector_respects_active_group_boundaries():
     days = {number: 40 for number in range(1, 50)}
     days.update({

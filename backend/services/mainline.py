@@ -21,6 +21,7 @@ class QuantLotterySelector:
         self,
         omission_data: dict[int, int],
         last_win_num: int | None = None,
+        tail_heat: dict[int, int] | None = None,
     ) -> None:
         try:
             self.omission_data = {
@@ -38,6 +39,9 @@ class QuantLotterySelector:
             if not 1 <= last_win_num <= 49:
                 raise ValueError("last_win_num 必须在 1–49 之间")
         self.last_win_num = last_win_num
+        self.tail_heat = {
+            int(tail): int(count) for tail, count in (tail_heat or {}).items()
+        }
 
     def _active_order(self, number: int) -> tuple[int, int]:
         days = self.omission_data[number]
@@ -49,7 +53,7 @@ class QuantLotterySelector:
             priority = 2  # 16–25 天
         return priority, number
 
-    def _extreme_order(self, number: int) -> tuple[int, int, int]:
+    def _extreme_order(self, number: int) -> tuple[int, int, int, int]:
         last = self.last_win_num
         matched = bool(
             last is not None
@@ -58,7 +62,12 @@ class QuantLotterySelector:
                 or number % 10 == last % 10  # 同尾
             )
         )
-        return (0 if matched else 1, -self.omission_data[number], number)
+        return (
+            -self.tail_heat.get(number % 10, 0),  # 近30期热尾优先
+            0 if matched else 1,
+            -self.omission_data[number],
+            number,
+        )
 
     @staticmethod
     def _assert_no_dead_water(final_codes: list[int], days: dict[int, int]) -> None:

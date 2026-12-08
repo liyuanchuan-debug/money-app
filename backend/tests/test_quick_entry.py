@@ -473,6 +473,7 @@ def test_recommend_latest_six_includes_latest_draw(client, monkeypatch):
     assert response.status_code == 422
     assert captured["z6_set"] == {"猪", "牛"}
     assert captured["camp_direction"] == "heat"
+    assert captured["tail_heat"] == {4: 1, 6: 1}
 
 
 def test_recommend_number_branch_without_history_returns_422(client):
