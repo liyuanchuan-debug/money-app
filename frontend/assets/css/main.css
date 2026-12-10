@@ -716,3 +716,322 @@ html.motion-off *::after {
 html.motion-off {
   scroll-behavior: auto !important;
 }
+
+/* --------------------------------------------------------------------------
+   4. 全息扫描 + 流光霓虹边（财富密码卡）
+   - .holo-card::before：遮罩出 1px 边框，渐变沿边框缓慢流动
+   - .holo-scan::after：一条全息光带自上而下循环扫过
+   两者均为 pointer-events:none，不阻挡交互；html.motion-off 下自动停止
+   -------------------------------------------------------------------------- */
+.holo-card {
+  position: relative;
+}
+
+.holo-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    rgba(52, 211, 153, 0) 0%,
+    rgba(52, 211, 153, 0.65) 16%,
+    rgba(34, 211, 238, 0.8) 34%,
+    rgba(167, 139, 250, 0.6) 52%,
+    rgba(52, 211, 153, 0) 70%,
+    rgba(52, 211, 153, 0.45) 86%,
+    rgba(52, 211, 153, 0) 100%
+  );
+  background-size: 300% 100%;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: holo-border-flow 9s linear infinite;
+}
+
+@keyframes holo-border-flow {
+  from { background-position: 0% 50%; }
+  to   { background-position: 300% 50%; }
+}
+
+.holo-scan::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 2;
+  height: 26%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(52, 211, 153, 0.10) 38%,
+    rgba(34, 211, 238, 0.16) 50%,
+    rgba(167, 139, 250, 0.12) 58%,
+    transparent 100%
+  );
+  animation: holo-scan-move 7.5s linear infinite;
+}
+
+@keyframes holo-scan-move {
+  0%   { transform: translateY(-110%); }
+  100% { transform: translateY(430%); }
+}
+
+/* --------------------------------------------------------------------------
+   5. 号码球与号码卡质感（财富密码内层）
+   - .pick-orb       ：玻璃球高光 + 底部暗面 + 虹彩斜光
+   - .pick-card      ：1px 渐变描边 + hover 流光扫过
+   - 配色变体通过 --pc-a / --pc-b 控制描边两端色
+   -------------------------------------------------------------------------- */
+.pick-orb {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.pick-orb > span {
+  position: relative;
+  z-index: 1;
+}
+
+/* 左上高光：模拟球面反射 */
+.pick-orb::before {
+  content: "";
+  position: absolute;
+  left: 10%;
+  top: 5%;
+  width: 60%;
+  height: 34%;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.35) 45%, transparent 78%);
+  filter: blur(0.4px);
+}
+
+/* 底部暗面 + 一道斜向虹彩 */
+.pick-orb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 95% at 76% 88%, rgba(0, 0, 0, 0.28), transparent 58%),
+    linear-gradient(135deg, transparent 42%, rgba(255, 255, 255, 0.26) 49%, rgba(255, 255, 255, 0.05) 53%, transparent 58%);
+}
+
+.pick-card {
+  position: relative;
+  isolation: isolate;
+  --pc-a: rgba(255, 255, 255, 0.35);
+  --pc-b: rgba(255, 255, 255, 0.12);
+}
+
+/* 1px 渐变描边 */
+.pick-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(140deg, var(--pc-a), rgba(255, 255, 255, 0.06) 38%, transparent 62%, var(--pc-b));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+/* hover 流光斜扫 */
+.pick-card::after {
+  content: "";
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: -45%;
+  z-index: 3;
+  width: 34%;
+  pointer-events: none;
+  transform: skewX(-16deg);
+  background: linear-gradient(105deg, transparent, rgba(255, 255, 255, 0.13), transparent);
+  transition: left 0.55s ease;
+}
+
+.pick-card:hover::after {
+  left: 118%;
+}
+
+.pick-card-amber { --pc-a: rgba(251, 191, 36, 0.6); --pc-b: rgba(245, 158, 11, 0.3); }
+.pick-card-sky   { --pc-a: rgba(56, 189, 248, 0.5); --pc-b: rgba(14, 165, 233, 0.26); }
+.pick-card-emerald { --pc-a: rgba(52, 211, 153, 0.55); --pc-b: rgba(16, 185, 129, 0.3); }
+
+@media (prefers-reduced-motion: reduce) {
+  .pick-card:hover::after { left: -45%; }
+}
+
+/* --------------------------------------------------------------------------
+   6. 最新开奖球（重点强调最新一期特码）
+   - 换号时通过 :key 重新挂载，重播「弹入 + 闪白」
+   - 常态：外圈旋转光环 + 球体呼吸发光
+   -------------------------------------------------------------------------- */
+.latest-orb {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 78px;
+  height: 78px;
+}
+
+.latest-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  padding: 1.5px;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgba(103, 232, 249, 0.85) 45deg,
+    transparent 120deg,
+    transparent 200deg,
+    rgba(34, 211, 238, 0.6) 260deg,
+    transparent 330deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: latest-ring-spin 5s linear infinite;
+}
+
+@keyframes latest-ring-spin {
+  to { transform: rotate(360deg); }
+}
+
+.latest-ball {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 9999px;
+  border: 1px solid rgba(165, 243, 252, 0.65);
+  background: radial-gradient(
+    circle at 32% 26%,
+    #ecfeff 0%,
+    #a5f3fc 18%,
+    #22d3ee 46%,
+    #0891b2 72%,
+    #155e75 100%
+  );
+  box-shadow:
+    inset 0 2px 6px rgba(255, 255, 255, 0.55),
+    inset 0 -8px 14px rgba(8, 51, 68, 0.5),
+    0 0 18px rgba(34, 211, 238, 0.55),
+    0 0 42px rgba(34, 211, 238, 0.25);
+  animation:
+    latest-pop 0.65s cubic-bezier(0.22, 1.5, 0.36, 1) both,
+    latest-breathe 2.8s ease-in-out 0.7s infinite;
+}
+
+.latest-num {
+  position: relative;
+  z-index: 1;
+  font-size: 27px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: #083344;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7), 0 -1px 0 rgba(8, 51, 68, 0.25);
+}
+
+.latest-flash {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 30% 24%,
+    rgba(255, 255, 255, 0.95),
+    rgba(255, 255, 255, 0.25) 34%,
+    transparent 62%
+  );
+  animation: latest-flash 0.8s ease-out 0.15s 1 both;
+}
+
+@keyframes latest-pop {
+  0%   { transform: scale(0.4) rotate(-12deg); opacity: 0; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+@keyframes latest-breathe {
+  0%, 100% {
+    box-shadow:
+      inset 0 2px 6px rgba(255, 255, 255, 0.55),
+      inset 0 -8px 14px rgba(8, 51, 68, 0.5),
+      0 0 14px rgba(34, 211, 238, 0.35),
+      0 0 32px rgba(34, 211, 238, 0.15);
+  }
+  50% {
+    box-shadow:
+      inset 0 2px 6px rgba(255, 255, 255, 0.55),
+      inset 0 -8px 14px rgba(8, 51, 68, 0.5),
+      0 0 26px rgba(34, 211, 238, 0.75),
+      0 0 58px rgba(34, 211, 238, 0.35);
+  }
+}
+
+@keyframes latest-flash {
+  0%   { opacity: 0; transform: scale(0.6); }
+  45%  { opacity: 0.95; }
+  100% { opacity: 0.35; transform: scale(1); }
+}
+
+/* --------------------------------------------------------------------------
+   7. 实时强调的开奖大球（SpecialBall live）
+   - 换号弹入 + 常态呼吸光晕 + 外层旋转光环
+   -------------------------------------------------------------------------- */
+.glass-ball-live .glass-ball {
+  animation:
+    latest-pop 0.7s cubic-bezier(0.22, 1.5, 0.36, 1) both,
+    latest-breathe-lg 3s ease-in-out 0.7s infinite;
+}
+
+.glass-ball-live .glass-ball::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgba(103, 232, 249, 0.8) 50deg,
+    transparent 130deg,
+    transparent 210deg,
+    rgba(34, 211, 238, 0.55) 270deg,
+    transparent 340deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  padding: 2px;
+  animation: latest-ring-spin 7s linear infinite;
+}
+
+@keyframes latest-breathe-lg {
+  0%, 100% { filter: drop-shadow(0 0 6px rgba(34, 211, 238, 0.35)); }
+  50%      { filter: drop-shadow(0 0 22px rgba(34, 211, 238, 0.8)); }
+}

@@ -141,10 +141,10 @@ const canUseRecommend = computed(() => hasRole('VIP'))
           </h1>
           <p class="max-w-xl text-sm text-slate-400">
             <template v-if="isLoggedIn">
-              只读仪表盘：展示本池已导入的最新特码与近段走势；波浪买入法与模拟收益仪表需 VIP。
+              只读仪表盘：展示本池已导入的最新特码与近段走势；两极猎庄与模拟收益仪表需 VIP。
             </template>
             <template v-else>
-              开奖历史、生肖表与走势可直接浏览。波浪买入法、模拟收益仪表等个人能力需登录且为 VIP。
+              开奖历史、生肖表与走势可直接浏览。两极猎庄、模拟收益仪表等个人能力需登录且为 VIP。
             </template>
           </p>
         </div>
@@ -158,7 +158,7 @@ const canUseRecommend = computed(() => hasRole('VIP'))
             <div class="space-y-1.5">
               <StatChip tone="aqua" size="sm" dot>登录解锁个人能力</StatChip>
               <p class="text-sm font-medium text-white">
-                波浪买入法、模拟收益仪表与个人设置需登录（VIP / 管理员）
+                两极猎庄、模拟收益仪表与个人设置需登录（VIP / 管理员）
               </p>
               <p class="text-xs leading-relaxed text-slate-400">
                 下方开奖总览与公开统计无需登录即可查看。新账号需管理员审批后才能登录。
@@ -194,7 +194,7 @@ const canUseRecommend = computed(() => hasRole('VIP'))
             <div class="space-y-2">
               <StatChip tone="aqua" size="sm" dot>VIP 主入口</StatChip>
               <h2 class="text-gradient text-2xl font-semibold tracking-tight">
-                波浪买入法
+                两极猎庄
               </h2>
               <p class="max-w-xl text-sm leading-relaxed text-slate-300">
                 按本池波动模式生成财富密码：走势加权、筹码分配与采用快照一次看完。
@@ -204,7 +204,7 @@ const canUseRecommend = computed(() => hasRole('VIP'))
               to="/recommend"
               class="glass-control glass-control-primary glass-edge inline-flex min-h-[48px] shrink-0 items-center justify-center rounded-xl px-5 py-3 text-sm font-semibold tracking-wide"
             >
-              进入波浪买入法 <span aria-hidden="true" class="ml-1">→</span>
+              进入两极猎庄 <span aria-hidden="true" class="ml-1">→</span>
             </NuxtLink>
           </div>
         </GlassPanel>
@@ -325,7 +325,7 @@ const canUseRecommend = computed(() => hasRole('VIP'))
         <div>
           <h2 class="text-lg font-medium text-white">功能入口</h2>
           <p class="text-xs text-slate-500">
-            公开数据对访客可见；波浪买入法 / 模拟收益仪表需 VIP；录入与用户管理仅管理员。
+            公开数据对访客可见；两极猎庄 / 模拟收益仪表需 VIP；录入与用户管理仅管理员。
           </p>
         </div>
         <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">

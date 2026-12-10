@@ -27,6 +27,8 @@ const props = withDefaults(
     label?: string
     /** 是否显示外发光 */
     glow?: boolean
+    /** 实时强调：换号弹入 + 外层旋转光环 + 呼吸发光 */
+    live?: boolean
   }>(),
   {
     number: null,
@@ -36,6 +38,7 @@ const props = withDefaults(
     pad: 2,
     label: '',
     glow: true,
+    live: false,
   },
 )
 
@@ -63,7 +66,7 @@ const text = computed(() => {
 </script>
 
 <template>
-  <span class="inline-flex flex-col items-center gap-1.5">
+  <span class="inline-flex flex-col items-center gap-1.5" :class="props.live ? 'glass-ball-live' : ''">
     <span
       class="glass-ball shrink-0"
       :class="[SIZE[props.size], props.rolling ? 'animate-breathe' : '']"

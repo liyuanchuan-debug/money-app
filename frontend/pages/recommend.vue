@@ -301,6 +301,15 @@ const latestSampleNumber = computed(
   () => normalizeDraws(rawDraws.value)[0]?.special_number ?? null,
 )
 
+/** 本池最新一期期号 + 开奖日（开奖大球下方展示，明确是哪一期） */
+const latestPeriodLabel = computed(() => {
+  const period = normalizeDraws(rawDraws.value)[0]?.period
+  return period === null || period === undefined ? '' : `第 ${period} 期`
+})
+const latestDateLabel = computed(
+  () => normalizeDraws(rawDraws.value)[0]?.draw_date ?? '',
+)
+
 function recommendPayload() {
   return {
     mode: mode.value,
@@ -1526,7 +1535,7 @@ async function copyAiContext() {
   await writeClipboard(text, 'ai')
 }
 
-useHead({ title: '波浪买入法 · 四叶沙盘' })
+useHead({ title: '两极猎庄 · 四叶沙盘' })
 </script>
 
 <template>
@@ -1540,7 +1549,7 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
             <BrandMark size="sm" />
           </div>
           <h1 class="text-gradient text-3xl font-semibold tracking-tight sm:text-4xl">
-            波浪买入法
+            两极猎庄
           </h1>
           <p class="max-w-xl text-sm text-slate-400">
             按本池已导入的开奖记录推算波动，给出当期的财富密码候选号码；所有数字只描述本池样本，
@@ -1638,7 +1647,20 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
             >
               <div class="space-y-3">
                 <StatChip tone="aqua" size="sm" dot>最新开奖号</StatChip>
-                <p class="num text-2xl font-semibold text-white">{{ pad(result.latest) }}</p>
+                <div class="flex items-center justify-center gap-3 sm:justify-start">
+                  <!-- 最新一期开奖球：换号时重新弹入并闪白一次 -->
+                  <div :key="result.latest" class="latest-orb">
+                    <span class="latest-ring" aria-hidden="true" />
+                    <span class="latest-ball">
+                      <span class="latest-num num">{{ pad(result.latest) }}</span>
+                      <span class="latest-flash" aria-hidden="true" />
+                    </span>
+                  </div>
+                  <div class="text-left">
+                    <p class="text-[10px] font-black tracking-[0.22em] text-aqua-200/80">LATEST DRAW</p>
+                    <p class="mt-0.5 text-[11px] text-slate-400">本期推演锚点</p>
+                  </div>
+                </div>
                 <div class="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
                   <StatChip tone="neutral" size="sm">
                     上期号码 {{ result.previous === null ? '—' : pad(result.previous) }}
@@ -1781,12 +1803,21 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
 
               <div class="shrink-0">
                 <SpecialBall
+                  :key="result.latest"
                   :number="result.latest"
                   size="xl"
                   tone="aqua"
                   label="最新一期"
                   :glow="true"
-                />
+                  :live="true"
+                >
+                  <template #label>
+                    <span class="block text-center leading-tight">
+                      <span class="block text-[11px] font-semibold text-aqua-200/90">{{ latestPeriodLabel || '最新一期' }}</span>
+                      <span v-if="latestDateLabel" class="mt-0.5 block text-[10px] text-slate-500">{{ latestDateLabel }}</span>
+                    </span>
+                  </template>
+                </SpecialBall>
               </div>
             </div>
 
@@ -1869,7 +1900,7 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
 
         <!-- 财富密码（AI 阵型 · 紧凑投注票据） -->
         <MotionReveal :index="5" class="space-y-1">
-          <GlassPanel padding="sm" rounded="2xl" class="overflow-hidden">
+          <GlassPanel padding="sm" rounded="2xl" class="holo-card holo-scan overflow-hidden">
             <!-- 标题行 -->
             <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2">
@@ -2172,14 +2203,14 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                     <div
                       v-for="(pick, index) in primaryPicks"
                       :key="pick.number"
-                      class="group relative overflow-hidden rounded-xl border border-amber-400/20 bg-gradient-to-br from-slate-800/60 to-slate-900/40 px-2.5 py-2 transition-transform hover:scale-[1.02]"
+                      class="pick-card pick-card-amber group relative overflow-hidden rounded-xl border border-amber-400/20 bg-gradient-to-br from-slate-800/60 to-slate-900/40 px-2.5 py-2 transition-transform hover:scale-[1.02]"
                     >
                       <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_left,rgba(251,191,36,0.08),transparent_50%)]" />
                       <div class="relative flex items-center gap-2.5">
                         <!-- 立体发光球 -->
                         <div class="relative shrink-0">
                           <div class="absolute -inset-1 rounded-full bg-gradient-to-br from-amber-400/60 to-amber-600/30 blur-[3px]" />
-                          <div class="relative flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-amber-200 via-amber-400 to-amber-700 shadow-[inset_0_2px_4px_rgba(255,255,255,0.4),inset_0_-2px_4px_rgba(0,0,0,0.3),0_2px_6px_rgba(251,191,36,0.4)] ring-2 ring-amber-200/50">
+                          <div class="pick-orb relative flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-amber-200 via-amber-400 to-amber-700 shadow-[inset_0_2px_4px_rgba(255,255,255,0.4),inset_0_-2px_4px_rgba(0,0,0,0.3),0_2px_6px_rgba(251,191,36,0.4)] ring-2 ring-amber-200/50">
                             <span class="font-black leading-none text-amber-950" style="font-size: 0.9rem; text-shadow: 0 1px 0 rgba(255,255,255,0.3);">{{ pad(pick.number) }}</span>
                           </div>
                         </div>
@@ -2215,11 +2246,11 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                     <div
                       v-for="pick in secondaryPicks"
                       :key="pick.number"
-                      class="flex items-center gap-2 rounded-lg border border-sky-400/15 bg-gradient-to-br from-slate-800/40 to-slate-900/30 px-2 py-1.5 transition-colors hover:border-sky-400/30"
+                      class="pick-card pick-card-sky flex items-center gap-2 overflow-hidden rounded-lg border border-sky-400/15 bg-gradient-to-br from-slate-800/40 to-slate-900/30 px-2 py-1.5 transition-colors hover:border-sky-400/30"
                     >
                       <div class="relative shrink-0">
                         <div class="absolute -inset-0.5 rounded-full bg-gradient-to-br from-sky-400/40 to-sky-600/20 blur-[2px]" />
-                        <div class="relative flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-sky-200 via-sky-400 to-sky-700 shadow-[inset_0_2px_3px_rgba(255,255,255,0.4),0_1px_3px_rgba(56,189,248,0.3)] ring-1 ring-sky-200/40">
+                        <div class="pick-orb relative flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-sky-200 via-sky-400 to-sky-700 shadow-[inset_0_2px_3px_rgba(255,255,255,0.4),0_1px_3px_rgba(56,189,248,0.3)] ring-1 ring-sky-200/40">
                           <span class="font-black leading-none text-sky-950 text-[10px]">{{ pad(pick.number) }}</span>
                         </div>
                       </div>
@@ -2252,8 +2283,8 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                     <div
                       v-for="pick in defensePicks"
                       :key="pick.number"
-                      class="group relative overflow-hidden rounded-xl border border-emerald-400/20 bg-gradient-to-br from-emerald-500/[0.07] via-slate-900/60 to-slate-900/30 px-2.5 py-2 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-300/40 hover:shadow-[0_4px_18px_rgba(16,185,129,0.18)]"
-                      :class="{ 'border-amber-400/40 from-amber-500/[0.08] hover:border-amber-300/50 hover:shadow-[0_4px_18px_rgba(251,191,36,0.18)]': !!pick.heavy_label }"
+                      class="pick-card group relative overflow-hidden rounded-xl border border-emerald-400/20 bg-gradient-to-br from-emerald-500/[0.07] via-slate-900/60 to-slate-900/30 px-2.5 py-2 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-300/40 hover:shadow-[0_4px_18px_rgba(16,185,129,0.18)]"
+                      :class="{ 'pick-card-amber border-amber-400/40 from-amber-500/[0.08] hover:border-amber-300/50 hover:shadow-[0_4px_18px_rgba(251,191,36,0.18)]': !!pick.heavy_label, 'pick-card-emerald': !pick.heavy_label }"
                     >
                       <div class="pointer-events-none absolute -right-4 -top-4 h-12 w-12 rounded-full bg-emerald-400/15 blur-xl" />
                       <div class="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-emerald-300/50 to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
@@ -2264,7 +2295,7 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                             style="background: conic-gradient(from 0deg, transparent 0deg, rgba(16,185,129,0.75) 55deg, transparent 130deg, transparent 215deg, rgba(52,211,153,0.55) 275deg, transparent 350deg); animation: glass-spin 9s linear infinite;"
                           />
                           <div class="absolute -inset-1 rounded-full bg-gradient-to-br from-emerald-300/60 to-emerald-600/25 blur-[3px]" />
-                          <div class="relative flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-emerald-100 via-emerald-400 to-emerald-700 shadow-[inset_0_2px_3px_rgba(255,255,255,0.45),inset_0_-2px_3px_rgba(0,0,0,0.25),0_2px_6px_rgba(16,185,129,0.35)] ring-2 ring-emerald-200/50">
+                          <div class="pick-orb relative flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-emerald-100 via-emerald-400 to-emerald-700 shadow-[inset_0_2px_3px_rgba(255,255,255,0.45),inset_0_-2px_3px_rgba(0,0,0,0.25),0_2px_6px_rgba(16,185,129,0.35)] ring-2 ring-emerald-200/50">
                             <span class="font-black leading-none text-emerald-950 text-xs">{{ pad(pick.number) }}</span>
                           </div>
                         </div>
@@ -2305,12 +2336,12 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                   </GlassButton>
                 </div>
                 <div class="grid gap-2 sm:grid-cols-2">
-                  <div v-for="pick in heavyTicketPicks" :key="pick.number" class="relative overflow-hidden rounded-xl border border-amber-400/40 bg-gradient-to-br from-amber-500/10 via-slate-900/50 to-amber-600/[0.05] p-2.5 shadow-[0_0_15px_rgba(251,191,36,0.15)]">
+                  <div v-for="pick in heavyTicketPicks" :key="pick.number" class="pick-card pick-card-amber relative overflow-hidden rounded-xl border border-amber-400/40 bg-gradient-to-br from-amber-500/10 via-slate-900/50 to-amber-600/[0.05] p-2.5 shadow-[0_0_15px_rgba(251,191,36,0.15)]">
                     <div class="pointer-events-none absolute -right-3 -top-3 h-12 w-12 rounded-full bg-amber-400/20 blur-xl" />
                     <div class="relative flex items-center gap-2">
                       <div class="relative shrink-0">
                         <div class="absolute -inset-1 rounded-full bg-gradient-to-br from-amber-300/80 to-amber-600/40 blur-[4px]" />
-                        <div class="relative flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-amber-100 via-amber-400 to-amber-700 shadow-[inset_0_2px_3px_rgba(255,255,255,0.5),0_0_10px_rgba(251,191,36,0.5)] ring-2 ring-amber-200">
+                        <div class="pick-orb relative flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-amber-100 via-amber-400 to-amber-700 shadow-[inset_0_2px_3px_rgba(255,255,255,0.5),0_0_10px_rgba(251,191,36,0.5)] ring-2 ring-amber-200">
                           <span class="font-black leading-none text-amber-950" style="font-size: 0.8rem;">{{ pad(pick.number) }}</span>
                         </div>
                       </div>

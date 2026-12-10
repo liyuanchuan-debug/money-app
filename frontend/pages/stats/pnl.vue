@@ -157,7 +157,7 @@ const cumulativeLabels = computed(() => series.value.map(p => String(p.period)))
               v-if="insufficient"
               class="mt-4 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-100"
             >
-              数据不足：还没有已结算的模拟采用期。先在「波浪买入法」生成推荐（会按模拟买入自动采用），
+              数据不足：还没有已结算的模拟采用期。先在「两极猎庄」生成推荐（会按模拟买入自动采用），
               开奖入库后即可看到模拟盈亏。
             </p>
             <p v-else class="mt-4 text-xs leading-relaxed text-slate-500">
@@ -250,7 +250,7 @@ const cumulativeLabels = computed(() => series.value.map(p => String(p.period)))
               </li>
             </ul>
             <p v-else class="mt-4 text-sm text-slate-500">
-              当前筛选下暂无模拟采用记录。去「波浪买入法」生成对应阵型即可自动记录。
+              当前筛选下暂无模拟采用记录。去「两极猎庄」生成对应阵型即可自动记录。
             </p>
           </GlassPanel>
         </MotionReveal>

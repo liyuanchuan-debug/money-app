@@ -122,7 +122,7 @@ const permissionDenied = computed(() => errorStatus.value === 401 || errorStatus
  */
 const permissionText = computed(() => {
   if (props.requiredRole === 'VIP') {
-    return '需要 VIP 权限：波浪买入法、模拟收益仪表与策略回测仅对 VIP 开放。'
+    return '需要 VIP 权限：两极猎庄、模拟收益仪表与策略回测仅对 VIP 开放。'
   }
   if (props.requiredRole === 'USER') {
     return '需要登录：本功能需要已登录账号。'

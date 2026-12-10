@@ -45,7 +45,7 @@ interface NavLink {
  */
 const desktopLinks: NavLink[] = [
   { to: '/', label: '首页' },
-  { to: '/recommend', label: '波浪买入法', hint: '需 VIP', role: 'VIP', accent: true },
+  { to: '/recommend', label: '两极猎庄', hint: '需 VIP', role: 'VIP', accent: true },
   { to: '/zodiac', label: '生肖表' },
   { to: '/history', label: '历史' },
   { to: '/stats/pnl', label: '模拟收益', hint: '模拟买入 / 模拟盈亏', role: 'VIP' },
@@ -62,7 +62,7 @@ const desktopLinks: NavLink[] = [
  * 不再混在末尾普通 Tab 里；未登录 / 非 VIP 时该 Tab 不渲染（走登录引导，不做诱饵入口）。
  */
 const mobileTabs: NavLink[] = [
-  { to: '/recommend', label: '波浪买入法', role: 'VIP', accent: true },
+  { to: '/recommend', label: '两极猎庄', role: 'VIP', accent: true },
   { to: '/', label: '首页' },
   { to: '/stats/pnl', label: '模拟收益', role: 'VIP' },
 ]
@@ -355,7 +355,7 @@ async function onLogout() {
               v-else-if="loaded"
               class="mt-3 rounded-xl border border-aqua-400/25 bg-aqua-400/10 px-4 py-3"
             >
-              <p class="text-sm text-aqua-100">登录后可使用波浪买入法、模拟收益仪表与个人设置。</p>
+              <p class="text-sm text-aqua-100">登录后可使用两极猎庄、模拟收益仪表与个人设置。</p>
               <NuxtLink
                 to="/login"
                 class="mt-2 inline-flex min-h-[44px] items-center text-sm font-medium text-aqua-200"
