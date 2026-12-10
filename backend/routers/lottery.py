@@ -847,11 +847,13 @@ async def post_recommend(
 
     # --- 纯本地规则引擎：确定性选号，无网络、无 AI 重试 ---
     # 上期号开前 omit（给 P3 破极寒回补手法用）：从 draws 反推
+    # draws 最新在前 → draws[0] 是最新期，draws[1] 是上期
     prev_number_opening_omit = None
     if len(draws) >= 2:
-        _prev_num = int(draws[-1]["special_number"])
-        _prev_date = draws[-1]["draw_date"]
-        for _i in range(len(draws) - 2, -1, -1):
+        _prev_num = int(draws[0]["special_number"])   # 最新一期开奖号
+        _prev_date = draws[0]["draw_date"]             # 最新一期开奖日
+        # 往前找 _prev_num 上一次出现在哪一期
+        for _i in range(1, len(draws)):
             if int(draws[_i]["special_number"]) == _prev_num:
                 prev_number_opening_omit = (_prev_date - draws[_i]["draw_date"]).days
                 break
@@ -1307,6 +1309,16 @@ async def post_recommend(
         "pattern_label": pattern_mode_out.replace("模式", ""),
         "formation": ai_result.get("formation") or build_pattern_payload(pattern_mode_out, picks_out),
         "final_codes": ai_result.get("final_codes", []),
+        "blocked": ai_result.get("blocked", False),
+        "block_reason": ai_result.get("block_reason", ""),
+        "multiplier": ai_result.get("multiplier", 1.0),
+        "detected_patterns": ai_result.get("detected_patterns", []),
+        "badge": ai_result.get("badge", ""),
+        "badge_color": ai_result.get("badge_color", "neutral"),
+        "badge_label": ai_result.get("badge_label", ""),
+        "strongest_pattern": ai_result.get("strongest_pattern", None),
+        "action_text": ai_result.get("action_text", ""),
+        "strategy": ai_result.get("strategy", _requested_strategy or "aggro"),
         "active_pool": ai_result.get("active_pool", []),
         "warm_pool": ai_result.get("warm_pool", []),
         "extreme_pool": ai_result.get("extreme_pool", []),
