@@ -980,8 +980,16 @@ async def post_recommend(
             }
         )
 
-    # copy_text
-    copy_text = build_copy_text(str(settings.get("mode", "ladder")), picks_out)
+    # copy_text（带策略/手法/加注标注）
+    copy_text = build_copy_text(
+        str(settings.get("mode", "ladder")),
+        picks_out,
+        strategy=ai_result.get("strategy", _requested_strategy or ""),
+        pattern_mode=pattern_mode_out,
+        multiplier=ai_result.get("multiplier"),
+        blocked=ai_result.get("blocked"),
+        pattern_names=[p["name"] for p in ai_result.get("detected_patterns", [])],
+    )
 
     # --- 代码自动生成逻辑简述（覆盖 AI 可能编造的数字）---
     # AI 经常编造"连开10期"这种数字，用 streak_stats 的布尔值精确生成

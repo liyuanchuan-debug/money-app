@@ -3012,24 +3012,50 @@ def format_number(number: Any) -> str:
     return f"{int(number):02d}"
 
 
-def build_copy_text(mode: str, picks: list[dict[str, Any]]) -> str:
+def build_copy_text(
+    mode: str,
+    picks: list[dict[str, Any]],
+    *,
+    strategy: str | None = None,
+    pattern_mode: str | None = None,
+    multiplier: float | None = None,
+    blocked: bool | None = None,
+    pattern_names: list[str] | None = None,
+) -> str:
     """生成一键复制的竞猜投注串（金额文案必须跟各注实际金额一致）。
 
     空 ``picks``（例如预算不足 1 个注码单位 → ``status = "no_ticket"``）返回空串，
     绝不编造金额；非空时每一注都必须带 ``amount``（由 ``recommend`` 按构造保证）。
 
-    格式（与分配模式无关，对齐用户粘贴样例）：
-    - 单号独额：``号码：金额元；``
-    - 相同金额合并：``号1-号2：各金额元；``
-    - 组间用中文分号，分号后换行；**不含合计行**（注数 / 金额在页面另标）
-
-    号码一律经 ``format_number`` 补零为两位（``9`` → ``09``，``13`` 保持 ``13``）。
+    格式：
+    1. 头部标注（选号策略 + 阵型 + 手法 + 加注倍数）
+    2. 单号独额：``号码：金额元；``
+    3. 相同金额合并：``号1-号2：各金额元；``
+    4. 组间用中文分号，分号后换行
     """
-    del mode  # 格式统一，不再按模式分支
+    del mode
     if not picks:
         return ""
 
-    # 按金额分组：金额首次出现顺序为组序，组内保持出号顺序
+    # --- 头部标注 ---
+    header_parts: list[str] = []
+    strat_label = {
+        "aggro": "激进活跃",
+        "polar": "两极轮动",
+        "baseline": "保守稳打",
+    }.get(strategy or "", strategy or "")
+    if strat_label:
+        header_parts.append(f"策略：{strat_label}")
+    if pattern_mode:
+        header_parts.append(f"阵型：{pattern_mode}")
+    if pattern_names:
+        header_parts.append("手法：" + "+".join(pattern_names))
+    if multiplier is not None and multiplier > 1:
+        header_parts.append(f"加注：{multiplier:g}×")
+    if blocked:
+        header_parts.append("⚠️ 强制空仓（拦截）")
+
+    # --- 号码分组 ---
     groups: list[tuple[int, list[int]]] = []
     amount_index: dict[int, int] = {}
     for pick in picks:
@@ -3042,14 +3068,18 @@ def build_copy_text(mode: str, picks: list[dict[str, Any]]) -> str:
         else:
             groups[idx][1].append(number)
 
-    lines: list[str] = []
+    body_lines: list[str] = []
     for amount, numbers in groups:
         joined = "-".join(format_number(n) for n in numbers)
         if len(numbers) == 1:
-            lines.append(f"{joined}：{amount}元；")
+            body_lines.append(f"{joined}：{amount}元；")
         else:
-            lines.append(f"{joined}：各{amount}元；")
+            body_lines.append(f"{joined}：各{amount}元；")
 
+    lines = []
+    if header_parts:
+        lines.append("【" + " | ".join(header_parts) + "】")
+    lines.extend(body_lines)
     return "\n".join(lines)
 
 
