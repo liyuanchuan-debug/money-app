@@ -2238,35 +2238,54 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
 
               <!-- 双极轮动平推 · 每注5元（绿色） -->
               <div v-if="defensePicks.length" class="relative border-t border-white/[0.04]">
-                <span class="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-emerald-300 via-emerald-500 to-emerald-700" />
+                <span class="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-emerald-300 via-emerald-500 to-emerald-700 shadow-[0_0_16px_rgba(16,185,129,0.45)]" />
+                <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(16,185,129,0.06),transparent_60%)]" />
+                <div v-if="(result?.multiplier ?? 0) >= 4.5" class="pointer-events-none absolute inset-0 animate-pulse bg-[radial-gradient(circle_at_center,rgba(16,185,129,0.10),transparent_60%)]" />
                 <div class="relative px-3 py-2">
                   <div class="mb-2 flex items-center gap-2">
-                    <span class="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-br from-emerald-300 to-emerald-600 text-[9px] font-black text-emerald-950 ring-1 ring-emerald-200">3</span>
-                    <span class="text-[11px] font-bold tracking-wider text-emerald-200">平推</span>
+                    <span class="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-br from-emerald-300 to-emerald-600 text-[9px] font-black text-emerald-950 shadow-[0_0_10px_rgba(16,185,129,0.5)] ring-1 ring-emerald-200">3</span>
+                    <span class="text-[11px] font-black tracking-widest text-emerald-200">平推 · DEFENSE</span>
                     <span class="rounded border border-emerald-400/40 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">¥5 × {{ defensePicks.length }}</span>
                     <span v-if="heavyAddTotal" class="ml-auto rounded border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">⚡ 重炮 +¥{{ heavyAddTotal }}</span>
                   </div>
-                  <div class="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                  <div class="grid gap-2 sm:grid-cols-2">
                     <div
                       v-for="pick in defensePicks"
                       :key="pick.number"
-                      class="flex items-center gap-2 rounded-lg border border-emerald-400/15 bg-gradient-to-br from-slate-800/30 to-slate-900/20 px-2 py-1 transition-colors hover:border-emerald-400/30"
-                      :class="{ 'ring-1 ring-amber-400/40 bg-amber-500/5': !!pick.heavy_label }"
+                      class="group relative overflow-hidden rounded-xl border border-emerald-400/20 bg-gradient-to-br from-emerald-500/[0.07] via-slate-900/60 to-slate-900/30 px-2.5 py-2 transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-300/40 hover:shadow-[0_4px_18px_rgba(16,185,129,0.18)]"
+                      :class="{ 'border-amber-400/40 from-amber-500/[0.08] hover:border-amber-300/50 hover:shadow-[0_4px_18px_rgba(251,191,36,0.18)]': !!pick.heavy_label }"
                     >
-                      <div class="relative shrink-0">
-                        <div class="absolute -inset-0.5 rounded-full bg-gradient-to-br from-emerald-400/30 to-emerald-600/15 blur-[1px]" />
-                        <div class="relative flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-emerald-200 via-emerald-400 to-emerald-700 shadow-[inset_0_1px_2px_rgba(255,255,255,0.4),0_1px_2px_rgba(16,185,129,0.25)] ring-1 ring-emerald-200/40">
-                          <span class="font-black leading-none text-emerald-950 text-[9px]">{{ pad(pick.number) }}</span>
+                      <div class="pointer-events-none absolute -right-4 -top-4 h-12 w-12 rounded-full bg-emerald-400/15 blur-xl" />
+                      <div class="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-emerald-300/50 to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
+                      <div class="relative flex items-center gap-3">
+                        <div class="relative shrink-0">
+                          <div
+                            class="absolute -inset-2 rounded-full opacity-70 blur-[2px]"
+                            style="background: conic-gradient(from 0deg, transparent 0deg, rgba(16,185,129,0.75) 55deg, transparent 130deg, transparent 215deg, rgba(52,211,153,0.55) 275deg, transparent 350deg); animation: glass-spin 9s linear infinite;"
+                          />
+                          <div class="absolute -inset-1 rounded-full bg-gradient-to-br from-emerald-300/60 to-emerald-600/25 blur-[3px]" />
+                          <div class="relative flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-emerald-100 via-emerald-400 to-emerald-700 shadow-[inset_0_2px_3px_rgba(255,255,255,0.45),inset_0_-2px_3px_rgba(0,0,0,0.25),0_2px_6px_rgba(16,185,129,0.35)] ring-2 ring-emerald-200/50">
+                            <span class="font-black leading-none text-emerald-950 text-[11px]">{{ pad(pick.number) }}</span>
+                          </div>
+                        </div>
+                        <div class="min-w-0 flex-1">
+                          <div class="flex items-center gap-1.5 text-[10px]">
+                            <span class="font-bold text-emerald-100">{{ pickZodiac(pick) || '—' }}</span>
+                            <span v-if="pick.heavy_label" class="rounded border border-amber-400/50 bg-amber-500/10 px-1 py-[1px] text-[8px] font-black text-amber-300">{{ pick.heavy_label }}</span>
+                            <span v-if="pick.heavy_label" class="text-[9px] font-bold text-amber-400">+{{ pick.add_amount }}元</span>
+                          </div>
+                          <p
+                            v-if="pick.reason"
+                            class="mt-0.5 line-clamp-2 text-[10px] leading-snug text-slate-300/85"
+                            :title="pick.reason"
+                          >
+                            <span class="mr-1 text-emerald-400/70">›</span>{{ pick.reason }}
+                          </p>
+                        </div>
+                        <div class="shrink-0 rounded-md border border-emerald-400/40 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-black text-emerald-200">
+                          ¥{{ pick.amount }}
                         </div>
                       </div>
-                      <div class="min-w-0 flex-1">
-                        <div class="text-[10px] font-medium text-slate-200">{{ pickZodiac(pick) || '—' }}</div>
-                        <div v-if="pick.heavy_label" class="mt-0.5 flex items-center gap-1">
-                          <span class="rounded border border-amber-400/50 bg-amber-500/10 px-1 text-[9px] font-black text-amber-300">{{ pick.heavy_label }}</span>
-                          <span class="text-[9px] font-bold text-amber-400">+{{ pick.add_amount }}元</span>
-                        </div>
-                      </div>
-                      <div class="shrink-0 text-[10px] text-emerald-400">¥{{ pick.amount }}</div>
                     </div>
                   </div>
                 </div>
