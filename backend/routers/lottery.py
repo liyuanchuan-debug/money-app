@@ -846,19 +846,35 @@ async def post_recommend(
     streak_stats["上期同肖暗箭例外"] = "是" if allow_last_zodiac_weak else "否"
 
     # --- 纯本地规则引擎：确定性选号，无网络、无 AI 重试 ---
-    # 上期号开前 omit（给 P3 破极寒回补手法用）：从 draws 反推
-    # draws 最新在前 → draws[0] 是最新期，draws[1] 是上期
+    # draws 最新在前 → draws[0] 就是目标期之前的「上期」
     prev_number_opening_omit = None
+    prev_opening_omits: list[int] = []  # draws[1:]~draws[5] 各期开前 omit，供 P2 连开极寒用
     if len(draws) >= 2:
-        _prev_num = int(draws[0]["special_number"])   # 最新一期开奖号
-        _prev_date = draws[0]["draw_date"]             # 最新一期开奖日
-        # 往前找 _prev_num 上一次出现在哪一期
-        for _i in range(1, len(draws)):
-            if int(draws[_i]["special_number"]) == _prev_num:
-                prev_number_opening_omit = (_prev_date - draws[_i]["draw_date"]).days
+        # 先把每期(从新到旧)的 special_number 和 draw_date 准备好
+        _draw_nums = [int(d["special_number"]) for d in draws]
+        _draw_dates = [d["draw_date"] for d in draws]
+        _N = len(_draw_nums)
+
+        # 上期（draws[0]）的开前 omit
+        _prev_num = _draw_nums[0]
+        _prev_date = _draw_dates[0]
+        for _i in range(1, _N):
+            if _draw_nums[_i] == _prev_num:
+                prev_number_opening_omit = (_prev_date - _draw_dates[_i]).days
                 break
         else:
             prev_number_opening_omit = 9999
+
+        # 规则引擎会在前面补上「上期」的 omit，这里从 draws[1] 起算即可对齐
+        for _idx in range(1, min(_N, 6)):
+            _cur_num = _draw_nums[_idx]
+            _cur_date = _draw_dates[_idx]
+            _omit = 9999
+            for _j in range(_idx + 1, _N):
+                if _draw_nums[_j] == _cur_num:
+                    _omit = (_cur_date - _draw_dates[_j]).days
+                    break
+            prev_opening_omits.append(_omit)
     
     try:
         ai_result = generate_recommendation(
@@ -891,6 +907,7 @@ async def post_recommend(
             pattern_mode=_requested_pattern,
             strategy=_requested_strategy,
             prev_number_opening_omit=prev_number_opening_omit,
+            prev_opening_omits=prev_opening_omits,
         )
     except RuleEngineError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

@@ -342,6 +342,8 @@ def generate_recommendation(
     previous_missing_days: dict[int, int] | None = None,
     # 上期号的开前 omit（给 P3 用，比 previous_missing_days 更直接）
     prev_number_opening_omit: int | None = None,
+    # 上期之后各期开前 omit（最新在前，给 P2 极寒连杀用）
+    prev_opening_omits: list[int] | None = None,
     **_: Any,
 ) -> dict[str, Any]:
     """同步生成完整推荐；相同遗漏与上期号码必定得到相同结果。
@@ -380,6 +382,7 @@ def generate_recommendation(
         previous_numbers=list(previous_numbers or [latest_number]),
         draw_dates=None,
         prev_number_omit=prev_omit_at_open,
+        prev_opening_omits=prev_opening_omits,
     )
     multiplier = get_combined_multiplier(pids)
     blocked = should_block(pids)  # 独立判断，不再依赖 multiplier == 0

@@ -67,12 +67,16 @@ def detect_patterns(
     previous_numbers: list[int],
     draw_dates: list[date] | None = None,
     prev_number_omit: int | None = None,
+    # 「上期之后」各期开前 omit（最新在前，用于检测连开极寒）
+    prev_opening_omits: list[int] | None = None,
 ) -> list[Pattern]:
-    """v3 精简版：7 种手法。
+    """v3 精简版：8 种手法。
 
     Args:
         prev_number_omit: 上期号在开出**之前**的遗漏天数（给 P3 用）。
                           omit_map[l0] 在当前期 = 0（刚被开过），所以必须额外传入。
+        prev_opening_omits: 「上期之后」各期开前 omit 天数（最新在前），
+                          检测时会自动在最前面补上上期的 prev_number_omit。
     """
     hits: list[Pattern] = []
     n = len(previous_numbers)
@@ -85,7 +89,25 @@ def detect_patterns(
     l3 = previous_numbers[3] if n >= 4 else None
     l4 = previous_numbers[4] if n >= 5 else None
 
+    # --- P2 极寒连杀：连续 ≥3 期开前 omit ≥80 的极寒号 ---
+    # 序列 = [上期开前 omit] + previous_numbers 各期开前 omit，最新在前
+    _omits = (
+        ([prev_number_omit] if prev_number_omit is not None else [])
+        + list(prev_opening_omits or [])
+    )
+    cold_streak = 0
+    for _o in _omits[:5]:
+        if _o is not None and _o >= 80:
+            cold_streak += 1
+        else:
+            break
+
+    if cold_streak >= 3:
+        hits.append(_PATTERN_META["P2"])
+
     # --- P3 上期极寒号：上期号开前 omit > 80 ---
+    # 274 期回测：连开极寒期命中率不降反升（polar 8 码 37.5% vs 22.6%，
+    # aggro 8 码 75.0% vs 25.8%），故连开时仍保持 5×，不降档。
     if prev_number_omit is not None and prev_number_omit > 80:
         hits.append(_PATTERN_META["P3"])
 
