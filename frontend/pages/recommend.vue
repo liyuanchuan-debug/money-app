@@ -2244,9 +2244,9 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                 <div class="relative px-3 py-2">
                   <div class="mb-2 flex items-center gap-2">
                     <span class="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-br from-emerald-300 to-emerald-600 text-[9px] font-black text-emerald-950 shadow-[0_0_10px_rgba(16,185,129,0.5)] ring-1 ring-emerald-200">3</span>
-                    <span class="text-[11px] font-black tracking-widest text-emerald-200">平推 · DEFENSE</span>
-                    <span class="rounded border border-emerald-400/40 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">¥5 × {{ defensePicks.length }}</span>
-                    <span v-if="heavyAddTotal" class="ml-auto rounded border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">⚡ 重炮 +¥{{ heavyAddTotal }}</span>
+                    <span class="text-xs font-black tracking-widest text-emerald-200">平推 · DEFENSE</span>
+                    <span class="rounded border border-emerald-400/40 bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-bold text-emerald-300">¥5 × {{ defensePicks.length }}</span>
+                    <span v-if="heavyAddTotal" class="ml-auto rounded border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-bold text-amber-300">⚡ 重炮 +¥{{ heavyAddTotal }}</span>
                   </div>
                   <div class="grid gap-2 sm:grid-cols-2">
                     <div
@@ -2265,24 +2265,24 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                           />
                           <div class="absolute -inset-1 rounded-full bg-gradient-to-br from-emerald-300/60 to-emerald-600/25 blur-[3px]" />
                           <div class="relative flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-emerald-100 via-emerald-400 to-emerald-700 shadow-[inset_0_2px_3px_rgba(255,255,255,0.45),inset_0_-2px_3px_rgba(0,0,0,0.25),0_2px_6px_rgba(16,185,129,0.35)] ring-2 ring-emerald-200/50">
-                            <span class="font-black leading-none text-emerald-950 text-[11px]">{{ pad(pick.number) }}</span>
+                            <span class="font-black leading-none text-emerald-950 text-xs">{{ pad(pick.number) }}</span>
                           </div>
                         </div>
                         <div class="min-w-0 flex-1">
-                          <div class="flex items-center gap-1.5 text-[10px]">
+                          <div class="flex items-center gap-1.5 text-[11px]">
                             <span class="font-bold text-emerald-100">{{ pickZodiac(pick) || '—' }}</span>
-                            <span v-if="pick.heavy_label" class="rounded border border-amber-400/50 bg-amber-500/10 px-1 py-[1px] text-[8px] font-black text-amber-300">{{ pick.heavy_label }}</span>
-                            <span v-if="pick.heavy_label" class="text-[9px] font-bold text-amber-400">+{{ pick.add_amount }}元</span>
+                            <span v-if="pick.heavy_label" class="rounded border border-amber-400/50 bg-amber-500/10 px-1 py-[1px] text-[9px] font-black text-amber-300">{{ pick.heavy_label }}</span>
+                            <span v-if="pick.heavy_label" class="text-[10px] font-bold text-amber-400">+{{ pick.add_amount }}元</span>
                           </div>
                           <p
                             v-if="pick.reason"
-                            class="mt-0.5 line-clamp-2 text-[10px] leading-snug text-slate-300/85"
+                            class="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-300"
                             :title="pick.reason"
                           >
                             <span class="mr-1 text-emerald-400/70">›</span>{{ pick.reason }}
                           </p>
                         </div>
-                        <div class="shrink-0 rounded-md border border-emerald-400/40 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-black text-emerald-200">
+                        <div class="shrink-0 rounded-md border border-emerald-400/40 bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-black text-emerald-200">
                           ¥{{ pick.amount }}
                         </div>
                       </div>
