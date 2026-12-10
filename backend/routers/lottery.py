@@ -286,6 +286,7 @@ async def post_recommend(
     payload = payload or RecommendRequest()
     store = await get_store()
     _requested_pattern = normalize_pattern_mode(payload.pattern_mode)
+    _requested_strategy: str | None = payload.strategy
     _uid = actor_user_id(actor)
     draws, settings, _rounds = await asyncio.gather(
         store.list_draws(),
@@ -845,6 +846,18 @@ async def post_recommend(
     streak_stats["上期同肖暗箭例外"] = "是" if allow_last_zodiac_weak else "否"
 
     # --- 纯本地规则引擎：确定性选号，无网络、无 AI 重试 ---
+    # 上期号开前 omit（给 P3 破极寒回补手法用）：从 draws 反推
+    prev_number_opening_omit = None
+    if len(draws) >= 2:
+        _prev_num = int(draws[-1]["special_number"])
+        _prev_date = draws[-1]["draw_date"]
+        for _i in range(len(draws) - 2, -1, -1):
+            if int(draws[_i]["special_number"]) == _prev_num:
+                prev_number_opening_omit = (_prev_date - draws[_i]["draw_date"]).days
+                break
+        else:
+            prev_number_opening_omit = 9999
+    
     try:
         ai_result = generate_recommendation(
             latest_number=int(latest),
@@ -874,6 +887,8 @@ async def post_recommend(
                 if _requested_pattern != "6码模式" else None
             ),
             pattern_mode=_requested_pattern,
+            strategy=_requested_strategy,
+            prev_number_opening_omit=prev_number_opening_omit,
         )
     except RuleEngineError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

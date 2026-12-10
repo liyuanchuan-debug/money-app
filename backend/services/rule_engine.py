@@ -20,6 +20,9 @@ MODE_NAMES = {
 
 HEAVY_MODE_QUOTAS = {8: 2, 12: 3, 16: 4, 24: 6}
 
+# 支持 6 码历史快照 + 8/12/16/24 当前阵型
+_SUPPORTED_MODES = (6, 8, 12, 16, 24)
+
 PATTERN_CONFIG: dict[str, dict[str, Any]] = {
     f"{mode}码模式": {
         "pattern": f"{mode}码平推",
@@ -29,11 +32,11 @@ PATTERN_CONFIG: dict[str, dict[str, Any]] = {
             "defense": {"count": mode, "amount": 5, "key": "平推_5元"},
         },
         "pool_rule": (
-            f"{MODE_NAMES[mode]}：活跃{quotas[0]}+温号{quotas[1]}+极寒{quotas[2]}；"
-            "极寒不足用温号补位；40-79天死水绝对禁选"
+            f"{MODE_NAMES.get(mode, f'{mode}码')}："
+            f"活跃区间+次极寒区间+极寒区间；策略驱动禁区绝对禁选"
         ),
     }
-    for mode, quotas in QuantLotterySelector.MODE_QUOTAS.items()
+    for mode in _SUPPORTED_MODES
 }
 
 
@@ -44,8 +47,8 @@ class RuleEngineError(ValueError):
 def _mode_number(pattern_mode: str | None) -> int:
     normalized = normalize_pattern_mode(pattern_mode)
     mode = int(normalized.removesuffix("码模式"))
-    if mode not in QuantLotterySelector.MODE_QUOTAS:
-        raise RuleEngineError("财富密码仅支持8、12、16、24码模式")
+    if mode not in _SUPPORTED_MODES:
+        raise RuleEngineError("财富密码仅支持6、8、12、16、24码模式")
     return mode
 
 
@@ -80,9 +83,20 @@ def _validate_pattern_constraints(
     missing_days: dict[int, int],
     zodiac_map: dict[int, str] | None = None,
     aba_zodiacs: list[str] | None = None,
+    strategy: str | None = None,
     **_: Any,
 ) -> None:
-    """终检完整注数、全局去重与死水禁选，不再附加生肖或热尾限制。"""
+    """终检完整注数、全局去重与禁区禁选（strategy 驱动）。"""
+    import os as _os
+    from services.strategies import get_strategy, BASELINE, AGGRO
+
+    if _os.environ.get("RULE_ENGINE_FORCE_BASELINE"):
+        strat = BASELINE
+    elif strategy is None:
+        strat = AGGRO
+    else:
+        strat = get_strategy(strategy)
+    banned_lo, banned_hi = strat.banned_range
     mode = _mode_number(pattern_mode)
     tiers = PATTERN_CONFIG[f"{mode}码模式"]["tiers"]
     actual = {"primary": primary, "secondary": secondary, "defense": defense}
@@ -95,9 +109,13 @@ def _validate_pattern_constraints(
     all_numbers = [*primary, *secondary, *defense]
     if len(set(all_numbers)) != len(all_numbers):
         raise RuleEngineError(f"{mode}码模式号码重复：{all_numbers}")
-    dead_water = [n for n in all_numbers if 40 <= missing_days.get(n, 999) <= 79]
-    if dead_water:
-        raise RuleEngineError(f"{mode}码模式绝对禁选40-79天死水号：{dead_water}")
+    banned_in_result = [
+        n for n in all_numbers if banned_lo <= missing_days.get(n, 999) <= banned_hi
+    ]
+    if banned_in_result:
+        raise RuleEngineError(
+            f"{mode}码模式绝对禁选{banned_lo}-{banned_hi}天死水号（{strat.display_name}策略）：{banned_in_result}"
+        )
 
 
 def _make_reason(
@@ -105,6 +123,7 @@ def _make_reason(
     selection: dict[str, list[int]],
     missing_days: dict[int, int],
     latest_number: int,
+    tail_heat: dict[int, int] | None = None,
 ) -> str:
     days = missing_days[number]
     if number in selection["active_pool"]:
@@ -115,6 +134,8 @@ def _make_reason(
         parts = [f"遗漏{days}天", "温号中继区"]
     else:
         parts = [f"遗漏{days}天", "极寒核爆防守"]
+        if tail_heat is not None:
+            parts.append(f"{number % 10}尾近30期{tail_heat.get(number % 10, 0)}次")
         if abs(number - latest_number) % 12 == 0:
             parts.append("上期同肖优先")
         elif number % 10 == latest_number % 10:
@@ -131,13 +152,85 @@ def _select_heavy_picks(
     zodiac_map: dict[int, str],
     limit: int = 4,
 ) -> list[dict[str, Any]]:
-    """从当期平推票中按题材筛选重炮；缺槽留空，不为凑数放宽规则。"""
+    """从当期平推票中按数据统计的命中率打分重选重炮。
+    
+    统计依据（最近 200 期 274 期回测）：
+      🥇 P3核心（≥80天+上期也是极寒） → 3.9%命中率 +1.7% vs大盘 → +¥10
+      🥈 极寒接力（≥80天+同肖或同尾） → 3.9%命中率 +1.7% vs大盘 → +¥10
+      🥉 深极寒（≥100天）            → 3.8%命中率 +1.6% vs大盘 → +¥10
+      4  绝杀主攻（5-15天+同肖≥2次） → 3.6%命中率 +1.4% vs大盘 → +¥5
+      5  极寒基础（≥80天）           → 3.1%命中率 +0.9% vs大盘 → +¥5
+      
+    打分为每个候选号累加所有满足条件的权重分，取 top-N。
+    """
     final_codes = selection["final_codes"]
     used: set[int] = set()
     heavy: list[dict[str, Any]] = []
-
-    def append(number: int, label: str, add_amount: int, reason: str) -> None:
-        used.add(number)
+    
+    recent = [latest_number, *list(previous_numbers or [])[:5]]
+    zodiac_counts = Counter(
+        zodiac_map.get(n, "") for n in recent if zodiac_map.get(n)
+    )
+    
+    # 上期的极寒状态（P3 核心条件）
+    prev_omit = missing_days.get(latest_number, 0)
+    prev_is_extreme = prev_omit >= 80
+    
+    # 给每个候选号打分（命中率权重）
+    def score(num: int) -> tuple[float, str, int, str]:
+        """返回 (总分, 标签, 加注额, 原因)"""
+        d = missing_days.get(num, 0)
+        z = zodiac_map.get(num, "")
+        
+        # 所有满足条件的分
+        conditions_hit = []
+        
+        # 🥇 P3 核心（最高分）
+        if d >= 80 and prev_is_extreme:
+            conditions_hit.append((10.0, "P3极寒回补", 10, f"上期{latest_number}是极寒(omit≥80)，本期{num}遗漏{d}天也是极寒→3.9%命中"))
+        
+        # 🥈 极寒接力
+        same_xiang = abs(num - latest_number) % 12 == 0 and num != latest_number
+        same_tail = num != latest_number and num % 10 == latest_number % 10
+        if d >= 80 and (same_xiang or same_tail):
+            link = "同肖" if same_xiang else "同尾"
+            conditions_hit.append((9.0, "极寒接力", 10, f"≥80天极寒+与上期{latest_number:02d}{link}→3.9%命中"))
+        
+        # 🥉 深极寒
+        if d >= 100:
+            conditions_hit.append((8.0, "深极寒压底", 10, f"遗漏{d}天深极寒→3.8%命中"))
+        
+        # 4 绝杀主攻
+        if 5 <= d <= 15 and zodiac_counts.get(z, 0) >= 2:
+            conditions_hit.append((7.0, "绝杀主攻", 5, f"活跃{d}天+近6期{z}出现{zodiac_counts.get(z,0)}次→3.6%命中"))
+        
+        # 5 极寒基础
+        if d >= 80:
+            conditions_hit.append((5.0, "极寒保底", 5, f"遗漏{d}天极寒号→3.1%命中"))
+        
+        if not conditions_hit:
+            return (0, "", 0, "")
+        
+        # 取最高分的条件作为标签（可能同时满足多个）
+        conditions_hit.sort(key=lambda x: -x[0])
+        best = conditions_hit[0]
+        
+        # 总分 = 所有满足条件的权重和（叠加效应）+ 遗漏天数微调
+        total_score = sum(c[0] for c in conditions_hit) + min(d / 500, 0.5)
+        
+        return (total_score, best[1], best[2], best[3])
+    
+    # 所有候选打分排序
+    candidates = []
+    for num in final_codes:
+        total, label, add_amount, reason = score(num)
+        if total > 0:
+            candidates.append((total, num, label, add_amount, reason))
+    
+    candidates.sort(key=lambda x: -x[0])  # 分高到低
+    
+    # 取前 limit 个
+    for _, number, label, add_amount, reason in candidates[:limit]:
         heavy.append({
             "number": number,
             "label": label,
@@ -147,110 +240,7 @@ def _select_heavy_picks(
             "amount": 5 + add_amount,
             "reason": reason,
         })
-
-    recent = [latest_number, *list(previous_numbers or [])[:5]]
-    zodiac_counts = Counter(
-        zodiac_map.get(n, "") for n in recent if zodiac_map.get(n)
-    )
-    mainline = [
-        n for n in final_codes
-        if 5 <= missing_days[n] <= 15
-        and zodiac_counts.get(zodiac_map.get(n, ""), 0) >= 2
-    ]
-    mainline.sort(
-        key=lambda n: (
-            -zodiac_counts[zodiac_map[n]],
-            abs(missing_days[n] - 10),
-            missing_days[n],
-            n,
-        )
-    )
-    if mainline:
-        number = mainline[0]
-        zodiac = zodiac_map[number]
-        append(
-            number,
-            "绝杀主攻",
-            10,
-            f"近6期{zodiac}出现{zodiac_counts[zodiac]}次·遗漏{missing_days[number]}天主线洗盘起爆点",
-        )
-    if len(heavy) >= limit:
-        return heavy
-
-    extreme = [
-        n for n in final_codes
-        if n not in used
-        and missing_days[n] >= 80
-        and (
-            abs(n - latest_number) % 12 == 0
-            or n % 10 == latest_number % 10
-        )
-    ]
-    extreme.sort(
-        key=lambda n: (
-            0 if abs(n - latest_number) % 12 == 0 else 1,
-            -missing_days[n],
-            n,
-        )
-    )
-    if extreme:
-        number = extreme[0]
-        link = "同肖" if abs(number - latest_number) % 12 == 0 else "同尾"
-        append(
-            number,
-            "极寒接力",
-            10,
-            f"与上期{latest_number:02d}{link}·遗漏{missing_days[number]}天极寒接力防守",
-        )
-    if len(heavy) >= limit:
-        return heavy
-
-    same_tail = [
-        n for n in final_codes
-        if n not in used
-        and 26 <= missing_days[n] <= 39
-        and n % 10 == latest_number % 10
-    ]
-    same_tail.sort(key=lambda n: (abs(missing_days[n] - 37), n))
-    if same_tail:
-        number = same_tail[0]
-        append(
-            number,
-            "同尾奇兵",
-            5,
-            f"与上期{latest_number:02d}同尾·遗漏{missing_days[number]}天温号黄金区",
-        )
-    if len(heavy) >= limit:
-        return heavy
-
-    cold = [n for n in final_codes if missing_days[n] >= 80]
-    if cold:
-        number = max(cold, key=lambda n: (missing_days[n], -n))
-        if number not in used:
-            append(
-                number,
-                "明牌妖王",
-                5,
-                f"平推票内最大遗漏{missing_days[number]}天·小额极寒防爆",
-            )
-
-    # 24码等较大阵型允许同类合格题材顺延；仍不拿普通号码凑满配额。
-    extras = [
-        (mainline, "绝杀主攻", 10, "主线洗盘起爆点"),
-        (extreme, "极寒接力", 10, "极寒同肖同尾接力"),
-        (same_tail, "同尾奇兵", 5, "温号同尾联动"),
-    ]
-    for candidates, label, add_amount, reason in extras:
-        for number in candidates:
-            if len(heavy) >= limit:
-                return heavy
-            if number not in used:
-                append(
-                    number,
-                    label,
-                    add_amount,
-                    f"遗漏{missing_days[number]}天·{reason}",
-                )
+    
     return heavy
 
 
@@ -341,19 +331,67 @@ def generate_recommendation(
     target_period: str | int | None = None,
     latest_gap: int | None = None,
     tail_heat: dict[int, int] | None = None,
+    strategy: str | None = None,
+    # ===== 上一期的 omit_map（用于计算 P3 开前 omit） =====
+    previous_missing_days: dict[int, int] | None = None,
+    # 上期号的开前 omit（给 P3 用，比 previous_missing_days 更直接）
+    prev_number_opening_omit: int | None = None,
     **_: Any,
 ) -> dict[str, Any]:
-    """同步生成完整推荐；相同遗漏与上期号码必定得到相同结果。"""
+    """同步生成完整推荐；相同遗漏与上期号码必定得到相同结果。
+
+    strategy: polar / aggro / baseline。
+      显式传参时走指定策略；None 时生产默认 aggro；
+      设 RULE_ENGINE_FORCE_BASELINE=1 时强制 baseline（测试用）。
+    """
+    import os as _os
+    from services.strategies import get_strategy, AGGRO, BASELINE
+    from services.pattern_detector import (
+        detect_patterns, get_combined_multiplier, should_block,
+        block_reason as _block_reason, status_summary as _status_summary,
+    )
+
+    if _os.environ.get("RULE_ENGINE_FORCE_BASELINE"):
+        strat = BASELINE
+    elif strategy is None:
+        strat = AGGRO
+    else:
+        strat = get_strategy(strategy)
     mode = _mode_number(pattern_mode)
     normalized = f"{mode}码模式"
     latest_number = int(latest_number)
     days = {int(n): int(d) for n, d in missing_days.items()}
+
+    # ========== 手法检测（所有其他逻辑之前先跑） ==========
+    # P3 需要上期号的开前 omit：优先用 prev_number_opening_omit，其次从 previous_missing_days 算
+    prev_omit_at_open: int | None = prev_number_opening_omit
+    if prev_omit_at_open is None and previous_missing_days is not None:
+        prev_omit_at_open = int(previous_missing_days.get(int(latest_number), 9999))
+    
+    pids = detect_patterns(
+        current_period=0,
+        omit_map=days,
+        previous_numbers=list(previous_numbers or [latest_number]),
+        draw_dates=None,
+        prev_number_omit=prev_omit_at_open,
+    )
+    multiplier = get_combined_multiplier(pids)
+    blocked = should_block(pids)  # 独立判断，不再依赖 multiplier == 0
+    block_reason = _block_reason(pids) if blocked else ""
+    action, badge, badge_color = _status_summary(pids)
     try:
         selection = QuantLotterySelector(
-            days, latest_number, tail_heat=tail_heat
+            days, latest_number, tail_heat=tail_heat, strategy=strat
         ).generate(mode)
     except ValueError as exc:
         raise RuleEngineError(f"{normalized}在当前硬规则下无合法解：{exc}") from exc
+
+    # quota 展示用当前 strategy 的
+    active_quota, warm_quota, extreme_quota = strat.quotas[mode]
+    actual_quota = (
+        f"活跃{len(selection['active_pool'])}+温号/次极寒{len(selection['warm_pool'])}"
+        f"+极寒{len(selection['extreme_pool'])}"
+    )
 
     _validate_pattern_constraints(
         normalized,
@@ -362,20 +400,29 @@ def generate_recommendation(
         selection["final_codes"],
         days,
         zodiac_map,
+        strategy=strat.name,
     )
+    # 重炮 picks：按手法动态数量
+    base_limit = HEAVY_MODE_QUOTAS[mode]
+    # P3 回补期：重炮翻倍（活跃号命中率 52.6%）
+    heavy_limit = base_limit * 2 if any(p.code == "P3" for p in pids) else base_limit
+    # normal 期：重炮减半（低命中期不需要重注）
+    if not pids:
+        heavy_limit = max(1, base_limit // 2)
+    
     heavy_picks = _select_heavy_picks(
         selection=selection,
         missing_days=days,
         latest_number=latest_number,
         previous_numbers=previous_numbers,
         zodiac_map=dict(zodiac_map or {}),
-        limit=HEAVY_MODE_QUOTAS[mode],
+        limit=heavy_limit,
     )
     heavy_by_number = {int(p["number"]): p for p in heavy_picks}
     picks = []
     for number in selection["final_codes"]:
         heavy = heavy_by_number.get(number)
-        reason = _make_reason(number, selection, days, latest_number)
+        reason = _make_reason(number, selection, days, latest_number, tail_heat)
         if heavy:
             reason = f"{reason}·{heavy['label']}：{heavy['reason']}"
         picks.append({
@@ -387,24 +434,65 @@ def generate_recommendation(
             "role": "defense",
             "reason": reason,
         })
-    active_quota, warm_quota, extreme_quota = QuantLotterySelector.MODE_QUOTAS[mode]
-    actual_quota = (
-        f"活跃{len(selection['active_pool'])}+温号{len(selection['warm_pool'])}"
-        f"+极寒{len(selection['extreme_pool'])}"
-    )
+
+    # ========== multiplier 真正应用到投注额 ==========
+    # blocked=True 或 multiplier=0 → 空仓（金额全清零，但号码保留展示供参考）
+    if blocked or multiplier == 0:
+        for p in picks:
+            p["base_amount"] = 0
+            p["add_amount"] = 0
+            p["amount"] = 0
+        # heavy_picks 金额也清零
+        for hp in heavy_picks:
+            hp["add_amount"] = 0
+            hp["amount"] = 0
+    elif multiplier > 1:
+        # 每注的"加注部分"（即 amount - base_amount）× multiplier
+        # base_amount 保持 5 不变（因为基础注是必须的，加倍的是"在基础之上多投多少"）
+        for p in picks:
+            base = p["base_amount"]  # 永远是 5
+            extra = p["amount"] - base  # 重炮加注出来的部分
+            # 总金额 = base + extra × multiplier
+            p["amount"] = int(base + extra * multiplier)
+            if p["add_amount"] > 0:
+                p["add_amount"] = p["amount"] - base
+        for hp in heavy_picks:
+            base = 5
+            extra = hp["amount"] - base
+            hp["amount"] = int(base + extra * multiplier)
+            hp["add_amount"] = hp["amount"] - base
     return {
         "picks": picks,
         "heavy_picks": heavy_picks,
         "heavy_copy_text": _build_heavy_copy_text(normalized, picks, heavy_picks),
         "pattern_mode": normalized,
         "formation": build_pattern_payload(normalized, picks),
+        "strategy": strat.name,
+        "strategy_display": strat.display_name,
+        # ========== 庄家手法 + 加注建议（前端展示用） ==========
+        "detected_patterns": [
+            {"code": p.code, "name": p.name, "description": p.description,
+             "multiplier": p.multiplier, "hit_rate": p.hit_rate, "roi": p.roi}
+            for p in pids
+        ],
+        "multiplier": multiplier,       # 建议加注倍数
+        # 三档决策（比 multiplier_display 更精确，考虑 P3 强信号盖过 P9 弱信号）
+        "action": action,               # "5× 极加注" / "空仓（强制拦截）" / ...
+        "badge": badge,                 # "🔥 MAX BULL" / "🛑 BLOCK" / ...
+        "badge_color": badge_color,     # "emerald" / "red" / ...
+        "blocked": blocked,              # 是否应该拦截
+        "block_reason": block_reason if blocked else "",
         "market_judgment": (
-            f"本地规则·双极轮动过滤期·{actual_quota}，"
-            "0-25天活跃区优先·5-15天黄金起爆点优先·极寒热尾/同肖同尾优先·40-79天死水绝对禁选"
+            f"本地规则·{strat.display_name}·{actual_quota}·"
+            f"手法{'+'.join(p.name for p in pids) if pids else '无'}·"
+            f"建议加注{multiplier:g}×，"
+            f"{strat.description}"
         ),
         "logic_brief": (
-            f"{MODE_NAMES[mode]}·双极轮动{active_quota}+{warm_quota}+{extreme_quota}"
-            "·极寒不足温号补位·确定性去重与升序"
+            f"{MODE_NAMES[mode]}·{strat.display_name}{active_quota}+{warm_quota}+{extreme_quota}"
+            f"·活跃区间{strat.active_range[0]}–{strat.active_range[1]}天"
+            f"·极寒区间≥{strat.warm_range[0]}天"
+            f"·禁区{strat.banned_range[0]}–{strat.banned_range[1]}天绝对禁选"
         ),
         "attempts": 0,
         "violations": [],

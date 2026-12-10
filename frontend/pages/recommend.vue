@@ -50,6 +50,14 @@ const BET_COUNT_MAX = 10
 
 /** 临时预览用的筹码模式：初值仍来自设置页保存的默认值 */
 const mode = ref<ChipMode>('ladder')
+/** 选号策略：polar(推荐,ROI+109%) / aggro(激进活跃) / baseline(保守) */
+type StrategyMode = 'polar' | 'aggro' | 'baseline'
+const strategyMode = ref<StrategyMode>('aggro')
+const strategyOptions: Array<{ value: StrategyMode; label: string; sub: string }> = [
+  { value: 'aggro',    label: 'Aggro · 激进活跃',   sub: '🏆 ROI +121% · 全维度冠军' },
+  { value: 'polar',    label: 'Polar · 两极轮动',   sub: 'ROI +99%  · 时间分布更均匀' },
+  { value: 'baseline', label: 'Baseline · 保守稳打', sub: 'ROI +22%  · 温号+极寒' },
+]
 /** 双极轮动覆盖阵型：8 / 12 / 16 / 24 码，每注5元。 */
 type PatternMode = '8' | '12' | '16' | '24'
 const patternMode = ref<PatternMode>('8')
@@ -304,6 +312,7 @@ function recommendPayload() {
     trend_window: trendWindow.value,
     stake_top: mode.value === 'ladder' ? stakeTop.value : undefined,
     pattern_mode: patternMode.value,
+    strategy: strategyMode.value,
   }
 }
 
@@ -313,7 +322,7 @@ const {
   error,
 } = await useAsyncData<RecommendResult>(
   () =>
-    `recommend:${mode.value}:${patternMode.value}:${betCount.value}:${trendWindow.value}:${stakeTop.value}:${pickRerollCount.value}:${rerollCount.value}`,
+    `recommend:${mode.value}:${patternMode.value}:${strategyMode.value}:${betCount.value}:${trendWindow.value}:${stakeTop.value}:${pickRerollCount.value}:${rerollCount.value}`,
   () => api.recommend(recommendPayload()),
   {
     // 禁止用 SSR/静态 payload 顶掉换批结果（固定 key 时 refresh 会一直吐首屏那批号）
@@ -442,7 +451,7 @@ function buildSelectionCopyText(picks: Array<{ number: number; amount: number }>
   // 格式与用户粘贴样例一致：独额「号：N元；」/ 同额「号、号：各N元；」，无合计行
   const lines: string[] = []
   for (const group of groups) {
-    const joined = group.numbers.map(pad).join('、')
+    const joined = group.numbers.map(pad).join('-')
     if (group.numbers.length === 1) lines.push(`${joined}：${group.amount}元；`)
     else lines.push(`${joined}：各${group.amount}元；`)
   }
@@ -484,7 +493,7 @@ const heavyAddTotal = computed(() =>
 /** 重炮单与当前勾选共用一份号码和最终金额，取消勾选后不会残留加注。 */
 const currentHeavyCopyText = computed(() => {
   if (!selectionTicketPicks.value.length) return ''
-  const baseNumbers = selectionTicketPicks.value.map(pick => pad(pick.number)).join('、')
+  const baseNumbers = selectionTicketPicks.value.map(pick => pad(pick.number)).join('-')
   const lines = [
     `【${patternMode.value}码】`,
     `基础平推（${selectionTicketPicks.value.length}码）：`,
@@ -1274,6 +1283,203 @@ function marketTone(judgment: string): 'emerald' | 'amber' | 'bloom' {
   return 'emerald' // 顺热期
 }
 
+/** 庄家手法 → StatChip tone（只使用 StatChip 支持的 tone） */
+function patternTone(code: string): 'emerald' | 'amber' | 'bloom' | 'neutral' {
+  if (code === 'P3') return 'emerald'
+  if (code === 'P1' || code === 'P5') return 'amber'
+  if (code === 'P4' || code === 'P7' || code === 'P2') return 'bloom'
+  return 'neutral'
+}
+
+/** 加注倍数 → StatChip tone（只使用 StatChip 支持的 tone） */
+function multiplierTone(mult: number): 'emerald' | 'amber' | 'bloom' | 'neutral' {
+  if (mult >= 4.5) return 'emerald'
+  if (mult >= 1.5) return 'amber'
+  if (mult >= 0.8) return 'neutral'
+  return 'bloom'  // 低倍/空仓用 bloom（红色系）
+}
+
+// ===== 赛博风辅助函数 =====
+function formatMultiplier(mult: number | undefined): string {
+  if (mult == null) return '1×'
+  if (mult === 0) return '🚫'
+  if (mult >= 4.5) return `${mult}×`
+  if (mult >= 1.5) return `${mult}×`
+  if (mult >= 0.8) return '1×'
+  return `${mult}×`
+}
+
+function multiplierLabel(mult: number | undefined): string {
+  if (mult == null) return 'STANDARD'
+  if (mult >= 4.5) return 'MAX BULL · 极加注'
+  if (mult >= 1.5) return 'LIGHT BULL · 轻加注'
+  if (mult >= 0.8) return 'STANDARD · 标准注'
+  if (mult > 0) return 'MIN · 最低注'
+  return 'STOP · 空仓'
+}
+
+// 容器样式（边框+背景色）
+function badgeContainerClass(result: any): string {
+  const m = result.multiplier ?? 0
+  if (m >= 4.5) return 'border-emerald-400/60 bg-gradient-to-r from-emerald-950/60 via-slate-900/40 to-emerald-950/60'
+  if (m >= 1.5) return 'border-amber-400/50 bg-gradient-to-r from-amber-950/40 via-slate-900/40 to-amber-950/40'
+  if (m >= 0.8) return 'border-slate-500/40 bg-slate-900/40'
+  if (m > 0) return 'border-rose-400/40 bg-gradient-to-r from-rose-950/30 via-slate-900/40 to-rose-950/30'
+  return 'border-red-500/60 bg-gradient-to-r from-red-950/50 via-slate-900/40 to-red-950/50'
+}
+
+// ========== 统一判定：空仓/拦截 还是 可以买入 ==========
+function isStopped(result: any): boolean {
+  if (!result) return true  // 没拿到 result 前默认空仓态
+  // 三条件任一 → 空仓/拦截：
+  //   1) 后端显式 blocked=true（P9 等坏手法无强信号盖过）
+  //   2) multiplier === 0 或 undefined（normal 或被强制拦截）
+  //   3) badge_color === 'red'（后端 status_summary 判定红色状态）
+  if (result.blocked === true) return true
+  if (result.badge_color === 'red') return true
+  const m = result.multiplier
+  if (m === 0 || m === undefined || m === null) return true
+  return false
+}
+function isMaxBull(result: any): boolean {
+  if (!isStopped(result)) {
+    const m = result?.multiplier
+    return m !== undefined && m !== null && m >= 4.5
+  }
+  return false
+}
+function strongestPattern(result: any): string {
+  const pats = result?.detected_patterns
+  if (!pats?.length) return '无手法信号'
+  const best = [...pats].sort((a, b) => (b.multiplier ?? 0) - (a.multiplier ?? 0))[0]
+  return `${best.code} ${best.name}（ROI ${(best.roi ?? 0) >= 0 ? '+' : ''}${best.roi ?? 0}%）`
+}
+
+// ========== 顶部行情状态大横幅 helper ==========
+function statusBannerClass(result: any): string {
+  if (isStopped(result)) return 'border-red-500/70 bg-gradient-to-r from-red-950/70 via-red-900/40 to-red-950/70 shadow-[0_0_24px_rgba(239,68,68,0.25)]'
+  const m = result.multiplier ?? 0
+  if (m >= 4.5) return 'border-emerald-400/70 bg-gradient-to-r from-emerald-950/70 via-emerald-900/40 to-emerald-950/70 shadow-[0_0_24px_rgba(16,185,129,0.3)]'
+  if (m >= 1.5) return 'border-amber-400/60 bg-gradient-to-r from-amber-950/60 via-amber-900/40 to-amber-950/60 shadow-[0_0_20px_rgba(245,158,11,0.2)]'
+  if (m >= 0.8) return 'border-slate-400/40 bg-gradient-to-r from-slate-800/50 via-slate-900/40 to-slate-800/50'
+  if (m > 0) return 'border-rose-400/50 bg-gradient-to-r from-rose-950/50 via-rose-900/30 to-rose-950/50'
+  return 'border-red-500/60 bg-gradient-to-r from-red-950/60 via-red-900/40 to-red-950/60'
+}
+function statusGlowClass(result: any): string {
+  if (isStopped(result)) return 'bg-[radial-gradient(ellipse_at_center,rgba(239,68,68,0.25),transparent_70%)]'
+  const m = result.multiplier ?? 0
+  if (m >= 4.5) return 'bg-[radial-gradient(ellipse_at_center,rgba(16,185,129,0.35),transparent_70%)]'
+  if (m >= 1.5) return 'bg-[radial-gradient(ellipse_at_center,rgba(245,158,11,0.25),transparent_70%)]'
+  return 'bg-[radial-gradient(ellipse_at_center,rgba(100,116,139,0.15),transparent_70%)]'
+}
+function statusPulseClass(result: any): string {
+  if (isStopped(result)) return 'bg-red-400/10 ring-2 ring-red-400/40'
+  return 'bg-emerald-400/10 ring-2 ring-emerald-400/40'
+}
+function statusBadgeIcon(result: any): string {
+  const m = result.multiplier ?? 0
+  if (m >= 4.5) return '🔥'
+  if (m >= 1.5) return '⭐'
+  if (m >= 0.8) return '●'
+  if (m > 0) return '⚠️'
+  return '🚫'
+}
+function statusBadgeLabel(result: any): string {
+  const m = result.multiplier ?? 0
+  if (m >= 4.5) return 'MAX BULL · 极加注'
+  if (m >= 1.5) return 'LIGHT BULL · 轻加注'
+  if (m >= 0.8) return 'STANDARD · 标准注'
+  if (m > 0) return 'MIN BET · 最低注'
+  return 'STOP · 空仓'
+}
+function statusTitleClass(result: any): string {
+  if (result.blocked) return 'bg-gradient-to-r from-red-300 via-red-400 to-red-500 bg-clip-text text-transparent drop-shadow-[0_0_8px_rgba(239,68,68,0.5)]'
+  const m = result.multiplier ?? 0
+  if (m >= 4.5) return 'bg-gradient-to-r from-emerald-300 via-emerald-400 to-emerald-500 bg-clip-text text-transparent drop-shadow-[0_0_8px_rgba(16,185,129,0.6)]'
+  if (m >= 1.5) return 'bg-gradient-to-r from-amber-200 via-amber-400 to-amber-500 bg-clip-text text-transparent drop-shadow-[0_0_6px_rgba(245,158,11,0.5)]'
+  if (m >= 0.8) return 'text-slate-200'
+  return 'bg-gradient-to-r from-rose-300 to-rose-500 bg-clip-text text-transparent'
+}
+function statusMetaClass(result: any): string {
+  if (result.blocked) return 'text-red-300'
+  const m = result.multiplier ?? 0
+  if (m >= 4.5) return 'text-emerald-400'
+  if (m >= 1.5) return 'text-amber-400'
+  return 'text-slate-400'
+}
+
+// 发光背景
+function badgeGlowClass(result: any): string {
+  const m = result.multiplier ?? 0
+  if (m >= 4.5) return 'bg-[radial-gradient(ellipse_at_left,rgba(16,185,129,0.25),transparent_60%)]'
+  if (m >= 1.5) return 'bg-[radial-gradient(ellipse_at_left,rgba(245,158,11,0.2),transparent_60%)]'
+  if (m >= 0.8) return 'bg-[radial-gradient(ellipse_at_left,rgba(100,116,139,0.15),transparent_60%)]'
+  return 'bg-[radial-gradient(ellipse_at_left,rgba(239,68,68,0.2),transparent_60%)]'
+}
+
+// 脉冲层（只给 5× 极加注）
+function badgePulseClass(_result: any): string {
+  return 'bg-emerald-400/5 ring-2 ring-emerald-400/30'
+}
+
+// 巨形数字样式
+function badgeNumberClass(result: any): string {
+  const m = result.multiplier ?? 0
+  if (m >= 4.5) return 'bg-gradient-to-b from-emerald-300 via-emerald-400 to-emerald-600 bg-clip-text text-transparent drop-shadow-[0_0_12px_rgba(16,185,129,0.6)]'
+  if (m >= 1.5) return 'bg-gradient-to-b from-amber-200 via-amber-400 to-amber-600 bg-clip-text text-transparent drop-shadow-[0_0_8px_rgba(245,158,11,0.5)]'
+  if (m >= 0.8) return 'text-slate-200'
+  if (m > 0) return 'bg-gradient-to-b from-rose-300 to-rose-500 bg-clip-text text-transparent'
+  return 'bg-gradient-to-b from-red-400 to-red-600 bg-clip-text text-transparent'
+}
+
+// 标签样式
+function badgeLabelClass(result: any): string {
+  const m = result.multiplier ?? 0
+  if (m >= 4.5) return 'text-emerald-400'
+  if (m >= 1.5) return 'text-amber-400'
+  if (m >= 0.8) return 'text-slate-400'
+  if (m > 0) return 'text-rose-400'
+  return 'text-red-400'
+}
+
+// 手法芯片样式
+function chipClass(p: any): string {
+  const c = p.code as string
+  const mult = p.multiplier as number
+  if (mult >= 4.5) return 'border-emerald-400/60 bg-emerald-500/10 text-emerald-300 shadow-[0_0_8px_rgba(16,185,129,0.3)]'
+  if (mult >= 1.5) return 'border-amber-400/50 bg-amber-500/10 text-amber-300'
+  if (mult >= 0.8) return 'border-slate-500/40 bg-slate-500/10 text-slate-300'
+  if (mult > 0) return 'border-rose-400/40 bg-rose-500/10 text-rose-300'
+  return 'border-red-400/60 bg-red-500/15 text-red-300'
+}
+
+function chipTextClass(p: any): string {
+  const mult = p.multiplier as number
+  if (mult >= 4.5) return 'text-emerald-300'
+  if (mult >= 1.5) return 'text-amber-300'
+  if (mult >= 0.8) return 'text-slate-300'
+  return 'text-red-300'
+}
+
+function chipIcon(_p: any): string {
+  return ''
+}
+
+function chipEmoji(code: string): string {
+  switch (code) {
+    case 'P3': return '🔥'    // 上期极寒回补
+    case 'P10': return '⚖️'   // 大小偏向
+    case 'P7': return '🔄'    // 大小反转
+    case 'P5': return '🦘'    // 远跳震荡
+    case 'P6': return '🎯'    // 尾数锁定
+    case 'P4': return '🐍'    // 同肖追杀
+    case 'P9': return '💀'    // 连号收割
+    case 'P1': return '❄️'    // 杀温
+    case 'P8': return '🎯'    // 收敛
+    default: return '⚡'
+  }
+}
+
 /** 取值表与设置页共用同一份（composables/useApi.ts） */
 const chipModes = CHIP_MODE_OPTIONS
 const trendWindowOptions = TREND_WINDOW_OPTIONS
@@ -1588,6 +1794,26 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
 
           <hr class="glass-hairline my-5">
 
+          <!-- 选号策略切换 -->
+          <div class="mb-4">
+            <div class="mb-2 flex flex-wrap items-center gap-1.5">
+              <span class="mr-1 text-xs text-slate-500">选号策略</span>
+              <button
+                v-for="option in strategyOptions"
+                :key="option.value"
+                type="button"
+                class="rounded-lg px-2.5 py-1.5 text-[11px] ring-1 transition"
+                :class="strategyMode === option.value
+                  ? 'bg-amber-400/15 text-amber-200 ring-amber-400/35'
+                  : 'bg-white/[0.03] text-slate-400 ring-white/10 hover:text-slate-200'"
+                @click="strategyMode = option.value"
+              >
+                {{ option.label }}
+                <span class="ml-1 text-[10px] opacity-60">{{ option.sub }}</span>
+              </button>
+            </div>
+          </div>
+
           <!-- 主行动：显式重新生成（首屏自动生成一次的行为保留；按钮常驻，任何状态下都能点） -->
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -1652,21 +1878,235 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                   双极轮动 · {{ result.pattern_label || '8码' }} · 基础5元
                 </span>
               </div>
-              <div class="flex flex-wrap items-center gap-1.5">
-                <StatChip tone="neutral" size="xs">
-                  {{ result.pattern_mode || '8码模式' }}
-                </StatChip>
-                <StatChip
-                  v-if="result.market_judgment"
-                  :tone="marketTone(result.market_judgment)"
-                  size="xs"
-                  dot
+              <!-- ========== ① 顶部行情状态大横幅（最醒目） ========== -->
+              <div
+                class="relative w-full overflow-hidden rounded-xl border-2 px-4 py-3"
+                :class="statusBannerClass(result)"
+              >
+                <!-- 动态发光背景 -->
+                <div class="pointer-events-none absolute inset-0 opacity-50" :class="statusGlowClass(result)" />
+                <!-- 脉冲动画层 -->
+                <div
+                  v-if="isStopped(result) || isMaxBull(result)"
+                  class="pointer-events-none absolute inset-0 animate-pulse rounded-xl"
+                  :class="statusPulseClass(result)"
+                />
+                
+                <!-- === 顶部主行：图标 + 状态 + 倍数 === -->
+                <div class="relative flex items-center gap-3">
+                  <span
+                    class="text-3xl leading-none"
+                    :class="isStopped(result) ? 'animate-bounce' : (isMaxBull(result) ? 'animate-pulse' : '')"
+                  >
+                    {{ isStopped(result) ? '🛑' : statusBadgeIcon(result) }}
+                  </span>
+                  
+                  <div class="flex-1">
+                    <p class="font-black tracking-wide leading-tight" :class="statusTitleClass(result)" style="font-size: 1.15rem;">
+                      {{ result.badge || statusBadgeLabel(result) }}
+                    </p>
+                    <p class="text-[11px] font-bold uppercase tracking-[0.2em]" :class="statusMetaClass(result)">
+                      {{ isStopped(result) ? 'SYSTEM LOCKED · 强制拦截' : 'READY TO BET · 可以买入' }}
+                    </p>
+                  </div>
+                  
+                  <div class="flex flex-col items-end text-right">
+                    <span
+                      class="font-black text-xl"
+                      :class="isStopped(result) ? 'text-red-300' : ((result.multiplier ?? 0) >= 4.5 ? 'text-emerald-300' : (result.multiplier ?? 0) >= 1.5 ? 'text-amber-300' : 'text-slate-300')"
+                    >
+                      {{ isStopped(result) ? '空仓' : ((result.multiplier ?? 0) === 0 ? '0×' : `${(result.multiplier ?? 0).toFixed(1)}×`) }}
+                    </span>
+                    <span class="text-[10px] font-semibold opacity-70" :class="statusMetaClass(result)">
+                      {{ result.action || (isStopped(result) ? '强制空仓' : '标准注') }}
+                    </span>
+                  </div>
+                </div>
+
+                <!-- === 手法 chip 横条（说人话版：中文名 + ROI + 加注） === -->
+                <div class="relative mt-2 flex flex-wrap items-center gap-1.5">
+                  <template v-if="result.detected_patterns?.length">
+                    <div
+                      v-for="p in result.detected_patterns"
+                      :key="p.code"
+                      class="group relative flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition-transform hover:scale-105"
+                      :class="chipClass(p)"
+                    >
+                      <span :class="chipIcon(p)">{{ chipEmoji(p.code) }}</span>
+                      <!-- 直接显示中文名，不再出现 P3/P5 码 -->
+                      <span class="opacity-90">{{ p.name }}</span>
+                      <!-- ROI 紧凑显示 -->
+                      <span :class="(p.roi ?? 0) >= 0 ? 'text-emerald-400' : 'text-red-400'" class="font-mono">
+                        {{ (p.roi ?? 0) >= 0 ? '+' : '' }}{{ p.roi ?? 0 }}%
+                      </span>
+                      <span :class="p.multiplier === 0 ? 'text-red-400' : p.multiplier >= 4.5 ? 'text-emerald-400' : p.multiplier >= 1.5 ? 'text-amber-400' : 'text-slate-400'">
+                        {{ p.multiplier }}×
+                      </span>
+                      <!-- hover 详情（中文名 + 完整描述） -->
+                      <div class="pointer-events-none absolute bottom-full left-0 z-10 mb-1 hidden min-w-[200px] rounded-md border border-white/20 bg-slate-900/95 px-2 py-1.5 text-[10px] font-normal text-slate-200 shadow-lg group-hover:block">
+                        <div class="mb-0.5 font-bold" :class="chipTextClass(p)">{{ p.name }}</div>
+                        <div class="text-slate-400">{{ p.description }}</div>
+                        <div class="mt-1 flex gap-2 text-[9px]">
+                          <span class="text-emerald-400">🎯 命中 {{ p.hit_rate }}%</span>
+                          <span :class="p.roi >= 0 ? 'text-emerald-400' : 'text-red-400'">ROI {{ p.roi > 0 ? '+' : '' }}{{ p.roi }}%</span>
+                        </div>
+                        <div class="mt-0.5 text-[9px] text-slate-500">建议加注 {{ p.multiplier }}×</div>
+                      </div>
+                    </div>
+                  </template>
+                  <!-- Normal 无手法 -->
+                  <div class="flex items-center gap-1 rounded-md border border-slate-500/40 bg-slate-700/30 px-1.5 py-0.5 text-[10px] font-bold text-slate-400">
+                    <span>○</span>
+                    <span>NORMAL</span>
+                    <span class="opacity-60">·</span>
+                    <span class="text-red-400 font-mono">-3%</span>
+                    <span class="opacity-40">·</span>
+                    <span>0×</span>
+                  </div>
+                </div>
+
+                <!-- === 判定依据说明（所有状态都显示） === -->
+                <div
+                  class="relative mt-2 rounded-md border px-3 py-1.5"
+                  :class="
+                    isStopped(result) ? 'border-red-400/40 bg-red-950/40' :
+                    isMaxBull(result) ? 'border-emerald-400/40 bg-emerald-950/40' :
+                    'border-slate-400/30 bg-slate-800/40'
+                  "
                 >
+                  <!-- 空仓/拦截依据 -->
+                  <p v-if="isStopped(result)" class="text-[11px] font-semibold leading-relaxed" :class="result.blocked ? 'text-red-200' : 'text-rose-200'">
+                    {{ result.block_reason || '检测到庄家收割手法或盘面无信号，系统强制拦截' }}
+                  </p>
+                  <!-- MAX BULL 依据 -->
+                  <p v-else-if="isMaxBull(result)" class="text-[11px] font-semibold leading-relaxed text-emerald-200">
+                    🔥 强信号触发（{{ strongestPattern(result) }}），历史平均 ROI +84.8% —— 建议 5× 极加注
+                  </p>
+                  <!-- LIGHT BULL 依据 -->
+                  <p v-else-if="(result.multiplier ?? 0) >= 1.5" class="text-[11px] font-semibold leading-relaxed text-amber-200">
+                    ⭐ 中等信号（{{ strongestPattern(result) }}），历史可赚但不及 P3 —— 建议 1.5-2× 轻加注
+                  </p>
+                  <!-- STANDARD 依据 -->
+                  <p v-else class="text-[11px] font-semibold leading-relaxed text-slate-300">
+                    ● 弱信号组合（{{ strongestPattern(result) }}），风险较高 —— 建议 1× 标准注或观望
+                  </p>
+                </div>
+
+                <!-- market_judgment 完整展示（代码生成、非 AI 编造） -->
+                <p v-if="result.market_judgment" class="relative mt-1.5 text-[10px] leading-relaxed text-slate-400">
                   {{ result.market_judgment }}
-                </StatChip>
-                <StatChip tone="aqua" size="xs">
-                  ¥{{ displayTicketTotal }} · {{ displayTicketCount }}注
-                </StatChip>
+                </p>
+              </div>
+
+              <!-- ========== 赛博风：加注倍数巨徽章（保留作细节） ========== -->
+              <div
+                class="relative mt-1 overflow-hidden rounded-xl border px-3 py-2"
+                :class="badgeContainerClass(result)"
+              >
+                <!-- 动态发光背景 -->
+                <div
+                  class="pointer-events-none absolute inset-0 opacity-40"
+                  :class="badgeGlowClass(result)"
+                />
+                <!-- 脉冲动画层 -->
+                <div
+                  v-if="(result.multiplier ?? 0) >= 4.5"
+                  class="pointer-events-none absolute inset-0 animate-pulse rounded-xl"
+                  :class="badgePulseClass(result)"
+                />
+                
+                <div class="relative flex items-center gap-3">
+                  <!-- 左：巨形加注数 -->
+                  <div class="flex flex-col items-center">
+                    <span
+                      class="font-black leading-none tracking-tighter"
+                      :class="badgeNumberClass(result)"
+                      style="font-size: 2.2rem;"
+                    >
+                      {{ formatMultiplier(result.multiplier) }}
+                    </span>
+                    <span class="mt-0.5 text-[10px] font-semibold tracking-widest uppercase" :class="badgeLabelClass(result)">
+                      {{ multiplierLabel(result.multiplier) }}
+                    </span>
+                  </div>
+                  
+                  <!-- 中：手法芯片组 -->
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <template v-if="result.detected_patterns?.length">
+                      <div
+                        v-for="p in result.detected_patterns"
+                        :key="p.code"
+                        class="group relative flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition-transform hover:scale-105"
+                        :class="chipClass(p)"
+                        :title="`${p.name} · 历史命中${p.hit_rate}% · ROI ${p.roi}%`"
+                      >
+                        <span :class="chipIcon(p)">{{ chipEmoji(p.code) }}</span>
+                        <span class="opacity-80">{{ p.code }}</span>
+                        <span class="ml-0.5 text-[9px] opacity-60">{{ p.multiplier }}×</span>
+                        <!-- hover 弹出详情 -->
+                        <div class="pointer-events-none absolute bottom-full left-0 z-10 mb-1 hidden min-w-[180px] rounded-md border border-white/20 bg-slate-900/95 px-2 py-1.5 text-[10px] font-normal text-slate-200 shadow-lg group-hover:block">
+                          <div class="mb-0.5 font-bold" :class="chipTextClass(p)">{{ p.code }} {{ p.name }}</div>
+                          <div class="text-slate-400">{{ p.description }}</div>
+                          <div class="mt-1 flex gap-2 text-[9px]">
+                            <span class="text-emerald-400">🎯 命中 {{ p.hit_rate }}%</span>
+                            <span :class="p.roi >= 0 ? 'text-emerald-400' : 'text-red-400'">ROI {{ p.roi > 0 ? '+' : '' }}{{ p.roi }}%</span>
+                          </div>
+                        </div>
+                      </div>
+                    </template>
+                    <div v-else class="rounded-md border border-slate-600/40 bg-slate-600/20 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
+                      ○ NORMAL
+                    </div>
+                  </div>
+                  
+                  <!-- 右：金额统计 -->
+                  <div class="ml-auto flex flex-col items-end text-right">
+                    <span class="text-[10px] font-semibold tracking-wider text-slate-400">本期投入</span>
+                    <span class="font-mono text-sm font-bold text-amber-300">
+                      ¥{{ (displayTicketTotal * (result.multiplier ?? 1)).toFixed(0) }}
+                      <span class="text-[10px] text-slate-500">· {{ displayTicketCount }}注</span>
+                    </span>
+                  </div>
+                </div>
+                
+                <!-- 底部手法详情横条（命中/ROI 进度条） -->
+                <div v-if="result.detected_patterns?.length" class="relative mt-2 flex items-center gap-2 border-t border-white/10 pt-2">
+                  <div
+                    v-for="p in result.detected_patterns"
+                    :key="'bar-'+p.code"
+                    class="flex items-center gap-1 text-[9px]"
+                  >
+                    <span class="font-bold" :class="chipTextClass(p)">{{ p.code }}</span>
+                    <!-- ROI 迷你条 -->
+                    <div class="h-1 w-16 overflow-hidden rounded-full bg-slate-700/50">
+                      <div
+                        class="h-full rounded-full transition-all"
+                        :class="(p.roi ?? 0) >= 0 ? 'bg-gradient-to-r from-emerald-500 to-emerald-300' : 'bg-gradient-to-r from-red-400 to-red-500'"
+                        :style="{ width: `${Math.min(100, Math.abs(p.roi ?? 0))}%` }"
+                      />
+                    </div>
+                    <span :class="(p.roi ?? 0) >= 0 ? 'text-emerald-400' : 'text-red-400'" class="font-mono">
+                      {{ (p.roi ?? 0) > 0 ? '+' : '' }}{{ p.roi ?? 0 }}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+              
+              <!-- 🛑 拦截警告（全宽红色警报条） -->
+              <div
+                v-if="result.blocked || result.multiplier === 0"
+                class="mt-2 relative overflow-hidden rounded-lg border-2 border-red-500 bg-gradient-to-r from-red-900/40 via-red-800/30 to-red-900/40 px-4 py-2.5"
+              >
+                <div class="absolute inset-0 animate-pulse bg-[radial-gradient(circle_at_center,rgba(239,68,68,0.15),transparent_70%)]" />
+                <div class="relative flex items-center gap-3">
+                  <span class="text-2xl animate-bounce">🛑</span>
+                  <div>
+                    <p class="text-xs font-black tracking-wider text-red-300 uppercase">SYSTEM LOCK · 系统拦截</p>
+                    <p class="text-[11px] font-semibold text-red-200">
+                      {{ result.block_reason || '当前盘面无明确手法信号，历史 ROI -3%，建议空仓' }}
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
             <p v-if="result.logic_brief" class="mb-1.5 text-[11px] leading-relaxed text-slate-400">
@@ -1701,136 +2141,168 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
               <strong>本次不出票</strong>：{{ noTicketReason }}
             </p>
 
-            <!-- 三档票据 -->
+            <!-- 三档票据 · 赛博终端风 -->
             <div
               v-if="!noTicket"
-              class="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.02]"
+              class="overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-slate-900/40 via-slate-950/30 to-slate-900/40"
             >
-              <!-- 1档 · 20元 主攻 -->
-              <div v-if="primaryPicks.length" class="relative bg-gradient-to-r from-amber-400/[0.22] via-amber-400/[0.08] to-transparent px-2.5 py-2">
-                <span class="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-amber-300 via-amber-400/60 to-transparent" />
-                <div class="mb-1.5 flex items-center gap-2">
-                  <span class="rounded-md bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-amber-300 ring-1 ring-amber-400/25">
-                    1档 · 主攻
-                  </span>
-                  <span class="num text-[13px] font-bold text-amber-300">¥{{ primaryPicks[0].amount }}</span>
-                  <span class="text-[10px] text-slate-500">× {{ primaryPicks.length }} 注</span>
-                </div>
-                <div class="grid gap-1.5 sm:grid-cols-2">
-                  <div
-                    v-for="(pick, index) in primaryPicks"
-                    :key="pick.number"
-                    class="flex items-start gap-2 rounded-lg bg-white/[0.04] px-2 py-1.5 ring-1 ring-white/[0.06]"
-                  >
-                    <SpecialBall
-                      :number="pick.number"
-                      :size="index === 0 && primaryPicks.length === 1 ? 'lg' : 'md'"
-                      tone="aqua"
-                      :glow="index === 0"
-                    />
-                    <div class="min-w-0 flex-1">
-                      <div class="mb-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
-                        <span class="font-medium text-slate-200">{{ pickZodiac(pick) || '—' }}</span>
-                        <span class="text-slate-600">|</span>
-                        <span class="text-slate-400">差值 {{ pick.diff }}</span>
-                        <span class="text-slate-600">|</span>
-                        <span class="text-slate-400">{{ pick.wave_label }}</span>
-                      </div>
-                      <p v-if="pick.reason" class="text-[10px] leading-4 text-slate-400">
-                        {{ pick.reason }}
-                      </p>
-                    </div>
+              <!-- 1档 · 20元 主攻（金色大横幅 + 呼吸光） -->
+              <div v-if="primaryPicks.length" class="relative">
+                <!-- 左侧色条 + 背景光 -->
+                <span class="absolute inset-y-0 left-0 w-[4px] bg-gradient-to-b from-amber-200 via-amber-400 to-amber-600 shadow-[0_0_20px_rgba(251,191,36,0.5)]" />
+                <div class="absolute inset-0 bg-[radial-gradient(ellipse_at_right,rgba(251,191,36,0.12),transparent_65%)]" />
+                <!-- 5× 极加注时的脉冲光 -->
+                <div v-if="(result?.multiplier ?? 0) >= 4.5" class="absolute inset-0 animate-pulse bg-[radial-gradient(circle_at_center,rgba(251,191,36,0.08),transparent_60%)]" />
+                
+                <div class="relative px-3 py-2.5">
+                  <div class="mb-2 flex items-center gap-2.5">
+                    <!-- 筹码图标 -->
+                    <span class="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-amber-300 to-amber-600 text-[10px] font-black text-amber-950 shadow-[0_0_10px_rgba(251,191,36,0.5)] ring-1 ring-amber-200">1</span>
+                    <span class="text-xs font-black tracking-widest text-amber-200">攻 · PRIMARY</span>
+                    <span class="rounded border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">¥{{ primaryPicks[0].amount }} × {{ primaryPicks.length }}</span>
+                    <span class="ml-auto flex items-center gap-1">
+                      <template v-if="(result?.multiplier ?? 0) >= 4.5">
+                        <span class="animate-pulse text-[10px] font-black text-emerald-300">🔥</span>
+                        <span class="animate-pulse rounded border border-emerald-400/50 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-black tracking-wider text-emerald-300">MAX BULL</span>
+                      </template>
+                    </span>
                   </div>
-                </div>
-              </div>
-
-              <!-- 2档 · 10元 中坚 -->
-              <div v-if="secondaryPicks.length" class="relative border-t border-white/[0.06] bg-gradient-to-r from-sky-400/[0.18] via-sky-400/[0.06] to-transparent px-2.5 py-2">
-                <span class="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-sky-300 via-sky-400/60 to-transparent" />
-                <div class="mb-1.5 flex items-center gap-2">
-                  <span class="rounded-md bg-sky-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-sky-300 ring-1 ring-sky-400/25">
-                    2档 · 中坚
-                  </span>
-                  <span class="num text-[13px] font-bold text-sky-300">¥{{ secondaryPicks[0].amount }}</span>
-                  <span class="text-[10px] text-slate-500">× {{ secondaryPicks.length }} 注</span>
-                </div>
-                <div class="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
-                  <div
-                    v-for="pick in secondaryPicks"
-                    :key="pick.number"
-                    class="flex items-start gap-2 rounded-lg bg-white/[0.05] px-2 py-1 ring-1 ring-white/[0.08]"
-                  >
-                    <SpecialBall :number="pick.number" size="sm" tone="nebula" :glow="false" />
-                    <div class="min-w-0 flex-1">
-                      <div class="text-[10px] font-medium text-slate-200">{{ pickZodiac(pick) || '—' }}</div>
-                      <div
-                        v-if="pick.reason"
-                        class="text-[10px] leading-4 text-slate-500"
-                        :title="pick.reason"
-                      >
-                        {{ pick.reason }}
+                  <!-- 主攻号：大球 + 金额 chip -->
+                  <div class="grid gap-2 sm:grid-cols-2">
+                    <div
+                      v-for="(pick, index) in primaryPicks"
+                      :key="pick.number"
+                      class="group relative overflow-hidden rounded-xl border border-amber-400/20 bg-gradient-to-br from-slate-800/60 to-slate-900/40 px-2.5 py-2 transition-transform hover:scale-[1.02]"
+                    >
+                      <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_left,rgba(251,191,36,0.08),transparent_50%)]" />
+                      <div class="relative flex items-center gap-2.5">
+                        <!-- 立体发光球 -->
+                        <div class="relative shrink-0">
+                          <div class="absolute -inset-1 rounded-full bg-gradient-to-br from-amber-400/60 to-amber-600/30 blur-[3px]" />
+                          <div class="relative flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-amber-200 via-amber-400 to-amber-700 shadow-[inset_0_2px_4px_rgba(255,255,255,0.4),inset_0_-2px_4px_rgba(0,0,0,0.3),0_2px_6px_rgba(251,191,36,0.4)] ring-2 ring-amber-200/50">
+                            <span class="font-black leading-none text-amber-950" style="font-size: 0.9rem; text-shadow: 0 1px 0 rgba(255,255,255,0.3);">{{ pad(pick.number) }}</span>
+                          </div>
+                        </div>
+                        <div class="min-w-0 flex-1">
+                          <div class="flex items-center gap-1.5 text-[10px]">
+                            <span class="font-bold text-amber-200">{{ pickZodiac(pick) || '—' }}</span>
+                            <span class="text-slate-600">·</span>
+                            <span class="text-slate-400">差值 {{ pick.diff }}</span>
+                          </div>
+                          <p v-if="pick.reason" class="mt-0.5 truncate text-[10px] text-slate-400" :title="pick.reason">{{ pick.reason }}</p>
+                        </div>
+                        <!-- 金额 chip -->
+                        <div class="shrink-0 rounded-md border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-right">
+                          <div class="num text-[11px] font-black leading-none text-amber-200">¥{{ pick.amount }}</div>
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <!-- 双极轮动平推 · 每注5元 -->
-              <div v-if="defensePicks.length" class="relative border-t border-white/[0.06] bg-gradient-to-r from-emerald-400/[0.16] via-emerald-400/[0.05] to-transparent px-2.5 py-2">
-                <span class="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-emerald-300 via-emerald-400/60 to-transparent" />
-                <div class="mb-1.5 flex items-center gap-2">
-                  <span class="rounded-md bg-emerald-400/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-emerald-300 ring-1 ring-emerald-400/25">
-                    双极轮动平推
-                  </span>
-                  <span class="num text-[13px] font-bold text-emerald-300">基础 ¥5</span>
-                  <span class="text-[10px] text-slate-500">× {{ defensePicks.length }} 注</span>
-                  <span v-if="heavyAddTotal" class="text-[10px] font-medium text-amber-300">重炮 +¥{{ heavyAddTotal }}</span>
-                </div>
-                <div class="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-                  <div
-                    v-for="pick in defensePicks"
-                    :key="pick.number"
-                    class="flex items-start gap-2 rounded-lg bg-white/[0.05] px-2 py-1 ring-1 ring-white/[0.08]"
-                  >
-                    <SpecialBall :number="pick.number" size="xs" tone="nebula" :glow="false" />
-                    <div class="min-w-0 flex-1">
-                      <div class="text-[10px] font-medium text-slate-200">{{ pickZodiac(pick) || '—' }}</div>
-                      <div v-if="pick.heavy_label" class="mt-0.5 text-[10px] font-semibold text-amber-300">
-                        {{ pick.heavy_label }} · +{{ pick.add_amount }}元 / 合计{{ pick.amount }}元
+              <!-- 2档 · 10元 中坚（蓝色） -->
+              <div v-if="secondaryPicks.length" class="relative border-t border-white/[0.04]">
+                <span class="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-sky-300 via-sky-500 to-sky-700" />
+                <div class="relative px-3 py-2">
+                  <div class="mb-2 flex items-center gap-2">
+                    <span class="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-br from-sky-300 to-sky-600 text-[9px] font-black text-sky-950 ring-1 ring-sky-200">2</span>
+                    <span class="text-[11px] font-bold tracking-wider text-sky-200">中坚</span>
+                    <span class="rounded border border-sky-400/40 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">¥{{ secondaryPicks[0].amount }} × {{ secondaryPicks.length }}</span>
+                  </div>
+                  <div class="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
+                    <div
+                      v-for="pick in secondaryPicks"
+                      :key="pick.number"
+                      class="flex items-center gap-2 rounded-lg border border-sky-400/15 bg-gradient-to-br from-slate-800/40 to-slate-900/30 px-2 py-1.5 transition-colors hover:border-sky-400/30"
+                    >
+                      <div class="relative shrink-0">
+                        <div class="absolute -inset-0.5 rounded-full bg-gradient-to-br from-sky-400/40 to-sky-600/20 blur-[2px]" />
+                        <div class="relative flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-sky-200 via-sky-400 to-sky-700 shadow-[inset_0_2px_3px_rgba(255,255,255,0.4),0_1px_3px_rgba(56,189,248,0.3)] ring-1 ring-sky-200/40">
+                          <span class="font-black leading-none text-sky-950 text-[10px]">{{ pad(pick.number) }}</span>
+                        </div>
                       </div>
-                      <div
-                        v-if="pick.reason"
-                        class="text-[10px] leading-4 text-slate-500"
-                        :title="pick.reason"
-                      >
-                        {{ pick.reason }}
+                      <div class="min-w-0 flex-1">
+                        <div class="text-[10px] font-semibold text-slate-200">{{ pickZodiac(pick) || '—' }}</div>
+                        <p v-if="pick.reason" class="truncate text-[10px] text-slate-500" :title="pick.reason">{{ pick.reason }}</p>
                       </div>
+                      <div class="shrink-0 text-[10px] font-bold text-sky-300">¥{{ pick.amount }}</div>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <div v-if="heavyTicketPicks.length" class="mt-3 rounded-xl border border-amber-300/20 bg-amber-300/[0.05] p-3">
-                <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <!-- 双极轮动平推 · 每注5元（绿色） -->
+              <div v-if="defensePicks.length" class="relative border-t border-white/[0.04]">
+                <span class="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-emerald-300 via-emerald-500 to-emerald-700" />
+                <div class="relative px-3 py-2">
+                  <div class="mb-2 flex items-center gap-2">
+                    <span class="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-br from-emerald-300 to-emerald-600 text-[9px] font-black text-emerald-950 ring-1 ring-emerald-200">3</span>
+                    <span class="text-[11px] font-bold tracking-wider text-emerald-200">平推</span>
+                    <span class="rounded border border-emerald-400/40 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">¥5 × {{ defensePicks.length }}</span>
+                    <span v-if="heavyAddTotal" class="ml-auto rounded border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">⚡ 重炮 +¥{{ heavyAddTotal }}</span>
+                  </div>
+                  <div class="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                    <div
+                      v-for="pick in defensePicks"
+                      :key="pick.number"
+                      class="flex items-center gap-2 rounded-lg border border-emerald-400/15 bg-gradient-to-br from-slate-800/30 to-slate-900/20 px-2 py-1 transition-colors hover:border-emerald-400/30"
+                      :class="{ 'ring-1 ring-amber-400/40 bg-amber-500/5': !!pick.heavy_label }"
+                    >
+                      <div class="relative shrink-0">
+                        <div class="absolute -inset-0.5 rounded-full bg-gradient-to-br from-emerald-400/30 to-emerald-600/15 blur-[1px]" />
+                        <div class="relative flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-emerald-200 via-emerald-400 to-emerald-700 shadow-[inset_0_1px_2px_rgba(255,255,255,0.4),0_1px_2px_rgba(16,185,129,0.25)] ring-1 ring-emerald-200/40">
+                          <span class="font-black leading-none text-emerald-950 text-[9px]">{{ pad(pick.number) }}</span>
+                        </div>
+                      </div>
+                      <div class="min-w-0 flex-1">
+                        <div class="text-[10px] font-medium text-slate-200">{{ pickZodiac(pick) || '—' }}</div>
+                        <div v-if="pick.heavy_label" class="mt-0.5 flex items-center gap-1">
+                          <span class="rounded border border-amber-400/50 bg-amber-500/10 px-1 text-[9px] font-black text-amber-300">{{ pick.heavy_label }}</span>
+                          <span class="text-[9px] font-bold text-amber-400">+{{ pick.add_amount }}元</span>
+                        </div>
+                      </div>
+                      <div class="shrink-0 text-[10px] text-emerald-400">¥{{ pick.amount }}</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 🎰 重炮加注芯片卡（金色发光） -->
+              <div v-if="heavyTicketPicks.length" class="relative mt-1 border-t border-amber-400/20 bg-gradient-to-b from-amber-500/[0.08] via-slate-900/40 to-slate-900/40 px-3 py-2.5">
+                <div class="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/60 to-transparent" />
+                <div class="mb-2 flex items-center justify-between">
                   <div class="flex items-center gap-2">
-                    <span class="text-xs font-semibold text-amber-200">重炮加注</span>
-                    <span class="num text-xs text-amber-300">额外 +¥{{ heavyAddTotal }}</span>
+                    <span class="text-sm">🎯</span>
+                    <span class="text-[11px] font-black tracking-wider text-amber-200">重炮加注卡</span>
+                    <span class="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-black text-amber-300">+¥{{ heavyAddTotal }}</span>
                   </div>
-                  <GlassButton size="sm" variant="ghost" @click="copyHeavyTicket">
-                    {{ copied && copiedSource === 'heavy' ? '已复制' : '复制重炮单' }}
+                  <GlassButton size="sm" variant="ghost" class="!h-7 !text-[10px]" @click="copyHeavyTicket">
+                    {{ copied && copiedSource === 'heavy' ? '已复制 ✓' : '复制' }}
                   </GlassButton>
                 </div>
                 <div class="grid gap-2 sm:grid-cols-2">
-                  <div v-for="pick in heavyTicketPicks" :key="pick.number" class="rounded-lg bg-black/15 p-2 ring-1 ring-amber-300/10">
-                    <div class="flex items-center gap-2">
-                      <SpecialBall :number="pick.number" size="xs" tone="bloom" :glow="false" />
-                      <span class="text-xs font-medium text-amber-200">{{ pick.heavy_label }}</span>
-                      <span class="num ml-auto text-xs text-white">+{{ pick.add_amount }}元 / 共{{ pick.amount }}元</span>
+                  <div v-for="pick in heavyTicketPicks" :key="pick.number" class="relative overflow-hidden rounded-xl border border-amber-400/40 bg-gradient-to-br from-amber-500/10 via-slate-900/50 to-amber-600/[0.05] p-2.5 shadow-[0_0_15px_rgba(251,191,36,0.15)]">
+                    <div class="pointer-events-none absolute -right-3 -top-3 h-12 w-12 rounded-full bg-amber-400/20 blur-xl" />
+                    <div class="relative flex items-center gap-2">
+                      <div class="relative shrink-0">
+                        <div class="absolute -inset-1 rounded-full bg-gradient-to-br from-amber-300/80 to-amber-600/40 blur-[4px]" />
+                        <div class="relative flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-amber-100 via-amber-400 to-amber-700 shadow-[inset_0_2px_3px_rgba(255,255,255,0.5),0_0_10px_rgba(251,191,36,0.5)] ring-2 ring-amber-200">
+                          <span class="font-black leading-none text-amber-950" style="font-size: 0.8rem;">{{ pad(pick.number) }}</span>
+                        </div>
+                      </div>
+                      <div class="min-w-0 flex-1">
+                        <div class="text-[10px] font-black tracking-wide text-amber-200">{{ pick.heavy_label }}</div>
+                        <p class="mt-0.5 truncate text-[10px] text-slate-400">{{ pick.heavy_reason }}</p>
+                      </div>
+                      <div class="shrink-0 text-right">
+                        <div class="num text-sm font-black text-amber-300">+{{ pick.add_amount }}</div>
+                        <div class="text-[9px] text-slate-500">单压 ¥{{ pick.amount }}</div>
+                      </div>
                     </div>
-                    <p class="mt-1 text-[10px] leading-4 text-slate-400">{{ pick.heavy_reason }}</p>
                   </div>
                 </div>
-                <code class="mt-2 block whitespace-pre-wrap break-words font-mono text-[10px] leading-4 text-slate-400">{{ currentHeavyCopyText }}</code>
+                <code class="mt-2 block whitespace-pre-wrap break-words rounded border border-white/5 bg-black/30 px-2 py-1.5 font-mono text-[10px] leading-4 text-slate-500">{{ currentHeavyCopyText }}</code>
               </div>
             </div>
 

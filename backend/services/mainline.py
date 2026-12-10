@@ -1,27 +1,36 @@
-"""财富密码：双极轮动过滤阵型（8 / 12 / 16 / 24 码）。
+"""财富密码：多策略阵型选号引擎。
 
 选号只依赖完整遗漏数据与上期号码；不使用随机数、网络或当前时间。
+三种策略在 strategies.py 定义（polar / aggro / baseline），各自有独立的
+区间边界、配额和禁区配置。
+
+向后兼容：strategy=None 时走 baseline 策略，与旧版行为完全一致。
 """
 
 from __future__ import annotations
 
+from typing import Any
+
+from services.strategies import Strategy, StrategyName, get_strategy, BASELINE
+
 
 class QuantLotterySelector:
-    """按活跃、温号、极寒三类池生成固定覆盖面的特码阵型。"""
+    """按 strategy 定义的区间与配额生成固定覆盖面的特码阵型。
 
-    # mode: (活跃区数量, 温号区基础配额, 极寒区数量)
-    MODE_QUOTAS = {
-        8: (6, 0, 2),
-        12: (6, 4, 2),
-        16: (8, 6, 2),
-        24: (12, 10, 2),
-    }
+    默认 strategy=baseline（兼容旧测试与历史调用）；
+    生产入口（rule_engine）显式传入 strategy=aggro。
+    """
+
+    # 向后兼容：暴露 baseline 的配额给 rule_engine.py / 旧测试直接引用
+    MODE_QUOTAS = BASELINE.quotas
+    SUPPORTED_MODES = frozenset(BASELINE.quotas.keys())
 
     def __init__(
         self,
         omission_data: dict[int, int],
         last_win_num: int | None = None,
         tail_heat: dict[int, int] | None = None,
+        strategy: Strategy | StrategyName | None = None,
     ) -> None:
         try:
             self.omission_data = {
@@ -37,112 +46,186 @@ class QuantLotterySelector:
             except (TypeError, ValueError) as exc:
                 raise ValueError("last_win_num 必须在 1–49 之间") from exc
             if not 1 <= last_win_num <= 49:
-                raise ValueError("last_win_num 必须在 1–49 之间")
+                raise ValueError("last_win_num 必须在 1–49 之间") from exc
         self.last_win_num = last_win_num
         self.tail_heat = {
             int(tail): int(count) for tail, count in (tail_heat or {}).items()
         }
+        self.strategy: Strategy = (
+            strategy if isinstance(strategy, Strategy) else get_strategy(strategy)
+        )
+        # QuantLotterySelector 构造器兼容层：
+        # 测试和旧代码不显式传 strategy 时走 baseline；
+        # rule_engine 入口显式传 strategy=aggro 或通过参数透传。
+        if strategy is None:
+            self.strategy = BASELINE
+
+    # ------------------------------------------------------------------ #
+    # 排序辅助（strategy-aware）
+    # ------------------------------------------------------------------ #
+
+    def _in_range(self, number: int, lo: int, hi: int) -> bool:
+        days = self.omission_data[number]
+        return lo <= days <= hi
 
     def _active_order(self, number: int) -> tuple[int, int]:
+        """活跃池内排序：黄金起爆点优先级最高。"""
         days = self.omission_data[number]
-        if 5 <= days <= 15:
-            priority = 0  # 黄金起爆点
-        elif 0 <= days <= 4:
-            priority = 1
+        active = self.strategy.active_range
+        if self.strategy.name == "polar":
+            # polar 策略：0-5（极热新出）优先于 6-10（活跃老号）
+            if days <= 5:
+                priority = 0
+            else:
+                priority = 1
+        elif self.strategy.name == "aggro":
+            # aggro：5-15 起爆点 > 0-4 > 16-20
+            if 5 <= days <= 15:
+                priority = 0
+            elif days <= 4:
+                priority = 1
+            else:
+                priority = 2
         else:
-            priority = 2  # 16–25 天
+            # baseline：5-15 起爆点 > 0-4 > 16-25
+            if 5 <= days <= 15:
+                priority = 0
+            elif days <= 4:
+                priority = 1
+            else:
+                priority = 2
         return priority, number
 
+    def _cold_order(self, number: int) -> tuple[int, int, int]:
+        """极寒池内排序：越极寒越优先；次极寒池也用这个排序。"""
+        days = self.omission_data[number]
+        # 从未出现的号（omit=9999）最前
+        return (-days, number, number)
+
     def _extreme_order(self, number: int) -> tuple[int, int, int, int]:
+        """极寒池专用排序（baseline 兼容）：热尾 > 同肖/同尾 > 极寒。"""
         last = self.last_win_num
         matched = bool(
             last is not None
             and (
-                abs(number - last) % 12 == 0  # 同肖
-                or number % 10 == last % 10  # 同尾
+                abs(number - last) % 12 == 0
+                or number % 10 == last % 10
             )
         )
         return (
-            -self.tail_heat.get(number % 10, 0),  # 近30期热尾优先
+            -self.tail_heat.get(number % 10, 0),
             0 if matched else 1,
             -self.omission_data[number],
             number,
         )
 
-    @staticmethod
-    def _assert_no_dead_water(final_codes: list[int], days: dict[int, int]) -> None:
-        dead_water = [n for n in final_codes if 40 <= days[n] <= 79]
-        if dead_water:
-            codes = "、".join(f"{n:02d}" for n in dead_water)
-            raise ValueError(f"最终阵型包含40–79天绝对死水号：{codes}")
+    # ------------------------------------------------------------------ #
+    # 硬校验（使用 strategy 的禁区）
+    # ------------------------------------------------------------------ #
 
-    def generate(self, mode: int = 8) -> dict[str, list[int]]:
-        """生成指定模式；合法候选不足时抛出 ValueError，不降低配额。"""
-        if mode not in self.MODE_QUOTAS:
-            raise ValueError("mode 仅支持 8、12、16、24")
-        active_quota, warm_quota, extreme_quota = self.MODE_QUOTAS[mode]
+    def _assert_no_banned(self, final_codes: list[int]) -> None:
+        lo, hi = self.strategy.banned_range
+        banned_in_result = [
+            n for n in final_codes if lo <= self.omission_data[n] <= hi
+        ]
+        if banned_in_result:
+            codes = "、".join(f"{n:02d}" for n in banned_in_result)
+            raise ValueError(
+                f"{self.strategy.display_name}策略最终阵型包含禁区号"
+                f"（{lo}–{hi}天）：{codes}"
+            )
+
+    # 向后兼容：旧代码/测试引用 _assert_no_dead_water
+    def _assert_no_dead_water(self, final_codes: list[int], **_: Any) -> None:
+        return self._assert_no_banned(final_codes)
+
+    # ------------------------------------------------------------------ #
+    # 主生成方法
+    # ------------------------------------------------------------------ #
+
+    def generate(self, mode: int = 8) -> dict[str, Any]:
+        """生成指定 mode；合法候选不足时抛出 ValueError，不降低配额。"""
+        quotas = self.strategy.quotas
+        if mode not in quotas:
+            raise ValueError(
+                f"{self.strategy.display_name}策略仅支持 {sorted(quotas.keys())} 码"
+            )
+        active_quota, warm_quota, extreme_quota = quotas[mode]
         days = self.omission_data
+        strat = self.strategy
 
-        # 最高优先级：先从全量池彻底剔除死水号，再建立任何候选与排序。
-        banned_codes = [n for n in range(1, 50) if 40 <= days[n] <= 79]
-        banned_set = set(banned_codes)
+        # 1) 构建禁区号集合
+        banned_lo, banned_hi = strat.banned_range
+        banned_set = {
+            n for n in range(1, 50) if banned_lo <= days[n] <= banned_hi
+        }
         candidate_numbers = [n for n in range(1, 50) if n not in banned_set]
+
+        # 2) 活跃池
+        a_lo, a_hi = strat.active_range
         active_candidates = sorted(
-            (n for n in candidate_numbers if 0 <= days[n] <= 25),
+            (n for n in candidate_numbers if self._in_range(n, a_lo, a_hi)),
             key=self._active_order,
         )
         if len(active_candidates) < active_quota:
             raise ValueError(
-                f"{mode}码模式活跃号不足：需{active_quota}个，仅{len(active_candidates)}个"
+                f"{mode}码 {strat.display_name}活跃号不足："
+                f"需{active_quota}个，仅{len(active_candidates)}个"
             )
         active_pool = active_candidates[:active_quota]
 
-        extreme_candidates = sorted(
-            (n for n in candidate_numbers if days[n] >= 80),
-            key=self._extreme_order,
-        )
+        # 3) 极寒池
+        e_lo, e_hi = strat.extreme_range
+        if strat.name == "baseline" and strat.extreme_match_priority:
+            extreme_candidates = sorted(
+                (n for n in candidate_numbers if self._in_range(n, e_lo, e_hi)),
+                key=self._extreme_order,
+            )
+        else:
+            extreme_candidates = sorted(
+                (n for n in candidate_numbers if self._in_range(n, e_lo, e_hi)),
+                key=self._cold_order,
+            )
         extreme_pool = extreme_candidates[:extreme_quota]
 
-        # 极寒不足只允许用温号补位；温号同时不能重复承担基础配额。
-        warm_needed = warm_quota + extreme_quota - len(extreme_pool)
+        # 4) 次极寒/温号池（polar/aggro 里这个池也是极寒区；baseline 里是真温号）
+        w_lo, w_hi = strat.warm_range
         used = {*active_pool, *extreme_pool}
         warm_candidates = [
-            n for n in candidate_numbers if 26 <= days[n] <= 39 and n not in used
+            n for n in candidate_numbers
+            if self._in_range(n, w_lo, w_hi) and n not in used
         ]
-        warm_pool = warm_candidates[:warm_needed]
+        warm_pool = warm_candidates[:warm_quota]
+        used.update(warm_pool)
 
-        # 样例等大覆盖模式可能出现温号不足：先完成各池配额，再用剩余非死水号
-        # 按活跃 → 温号 → 极寒补位，绝不靠死水号或重复号凑数。
-        pools = {
-            "active": active_pool,
-            "warm": warm_pool,
-            "extreme": extreme_pool,
-        }
-        for candidates, pool in (
-            (active_candidates, active_pool),
-            (warm_candidates, warm_pool),
-            (extreme_candidates, extreme_pool),
-        ):
+        # 5) 补位：配额用尽但总 size 不足时，用剩余候选按优先级补
+        pools = {"active": active_pool, "warm": warm_pool, "extreme": extreme_pool}
+        pool_priority = (active_candidates, warm_candidates, extreme_candidates)
+        for candidates, pool in zip(pool_priority, (active_pool, warm_pool, extreme_pool)):
+            if sum(len(p) for p in pools.values()) >= mode:
+                break
             for number in candidates:
-                if sum(map(len, pools.values())) >= mode:
+                if sum(len(p) for p in pools.values()) >= mode:
                     break
                 if number not in used and number not in pool:
                     pool.append(number)
                     used.add(number)
-        used.update(warm_pool)
 
         active_pool.sort()
         warm_pool.sort()
         extreme_pool.sort()
         final_codes = sorted([*active_pool, *warm_pool, *extreme_pool])
-        self._assert_no_dead_water(final_codes, days)
+
+        self._assert_no_banned(final_codes)
         if len(final_codes) != mode or len(set(final_codes)) != mode:
-            raise ValueError(f"{mode}码模式合法号码不足{mode}个")
+            raise ValueError(f"{mode}码 {strat.display_name}合法号码不足{mode}个")
 
         return {
             "final_codes": final_codes,
             "active_pool": active_pool,
             "warm_pool": warm_pool,
             "extreme_pool": extreme_pool,
-            "banned_codes": banned_codes,
+            "banned_codes": sorted(banned_set),
+            "strategy": strat.name,
+            "strategy_display": strat.display_name,
         }

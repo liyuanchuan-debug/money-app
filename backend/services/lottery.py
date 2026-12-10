@@ -3020,7 +3020,7 @@ def build_copy_text(mode: str, picks: list[dict[str, Any]]) -> str:
 
     格式（与分配模式无关，对齐用户粘贴样例）：
     - 单号独额：``号码：金额元；``
-    - 相同金额合并：``号1、号2：各金额元；``
+    - 相同金额合并：``号1-号2：各金额元；``
     - 组间用中文分号，分号后换行；**不含合计行**（注数 / 金额在页面另标）
 
     号码一律经 ``format_number`` 补零为两位（``9`` → ``09``，``13`` 保持 ``13``）。
@@ -3044,7 +3044,7 @@ def build_copy_text(mode: str, picks: list[dict[str, Any]]) -> str:
 
     lines: list[str] = []
     for amount, numbers in groups:
-        joined = "、".join(format_number(n) for n in numbers)
+        joined = "-".join(format_number(n) for n in numbers)
         if len(numbers) == 1:
             lines.append(f"{joined}：{amount}元；")
         else:

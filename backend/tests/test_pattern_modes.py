@@ -97,6 +97,10 @@ def test_engine_passes_hot_tail_priority_to_extreme_selection():
     assert result["extreme_pool"] == [12, 37]
     assert 12 in result["final_codes"]
     assert "极寒热尾/同肖同尾优先" in result["market_judgment"]
+    assert "近30期热尾次数降序 → 上期同肖/同尾 → 遗漏天数降序" in result["logic_brief"]
+    reasons = {pick["number"]: pick["reason"] for pick in result["picks"]}
+    assert "2尾近30期4次" in reasons[12]
+    assert "7尾近30期3次·上期同尾优先" in reasons[37]
 
 
 def test_old_zodiac_caps_trends_and_recent_states_do_not_change_selection():

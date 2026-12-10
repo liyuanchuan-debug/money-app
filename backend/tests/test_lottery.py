@@ -1037,7 +1037,7 @@ def test_even_copy_text_lists_amounts_when_total_not_divisible():
     ]
     text = build_copy_text(MODE_EVEN, picks)
     assert "各34元" not in text
-    assert text == "09：34元；\n19、31：各33元；"
+    assert text == "09：34元；\n19-31：各33元；"
 
 
 def test_random_copy_text_lists_each_amount():
@@ -1056,7 +1056,7 @@ def test_even_copy_text_merges_equal_amounts():
         {"number": 19, "amount": 10, "role_label": "次选"},
         {"number": 31, "amount": 10, "role_label": "防守"},
     ]
-    assert build_copy_text(MODE_EVEN, picks) == "09、19、31：各10元；"
+    assert build_copy_text(MODE_EVEN, picks) == "09-19-31：各10元；"
 
 
 def test_copy_text_pads_single_digit_numbers():
@@ -1065,7 +1065,7 @@ def test_copy_text_pads_single_digit_numbers():
         {"number": 7, "amount": 15, "role_label": "主推"},
         {"number": 39, "amount": 15, "role_label": "次选"},
     ]
-    assert build_copy_text(MODE_WEIGHTED, picks) == "07、39：各15元；"
+    assert build_copy_text(MODE_WEIGHTED, picks) == "07-39：各15元；"
 
 
 def test_copy_text_keeps_two_digit_numbers_unchanged():
@@ -1108,9 +1108,9 @@ def test_copy_text_user_sample_format():
     ]
     assert build_copy_text(MODE_LADDER, picks) == (
         "33：15元；\n"
-        "16、46、42：各10元；\n"
-        "03、29、31、32、49：各5元；\n"
-        "02、05、07、34、35、36、37：各3元；"
+        "16-46-42：各10元；\n"
+        "03-29-31-32-49：各5元；\n"
+        "02-05-07-34-35-36-37：各3元；"
     )
 
 

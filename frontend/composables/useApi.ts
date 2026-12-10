@@ -331,6 +331,30 @@ export interface RecommendResult {
   banned_codes?: number[]
   heavy_picks?: HeavyPick[]
   heavy_copy_text?: string
+  /** 当前选号策略：polar / aggro / baseline（生产默认 aggro） */
+  strategy?: string
+  strategy_display?: string
+  /** 后端检测到的庄家手法（8 种） */
+  detected_patterns?: Array<{
+    code: string
+    name: string
+    description: string
+    multiplier: number
+    hit_rate: number
+    roi: number
+  }>
+  /** 建议加注倍数（0 = 空仓，5 = 极加注） */
+  multiplier?: number
+  /** 三档决策："5× 极加注" / "空仓（强制拦截）" / "1× 标准注" 等 —— 后端新字段 */
+  action?: string
+  /** 状态徽章："🔥 MAX BULL" / "🛑 BLOCK" / "⭐ LIGHT BULL" 等 —— 后端新字段 */
+  badge?: string
+  /** 徽章颜色：emerald / amber / red / neutral —— 后端新字段 */
+  badge_color?: string
+  /** 是否建议拦截（系统强制空仓场景） */
+  blocked?: boolean
+  /** 拦截原因（中文，直接展示给用户） */
+  block_reason?: string
   /** 本期阵型及各档位号码（老后端可能缺该字段） */
   formation?: {
     pattern_mode: string

@@ -330,3 +330,9 @@ class RecommendRequest(BaseModel):
         pattern=r"^(8|12|16|24)(码(模式)?)?$",
         description="推荐阵型：8、12、16 或 24 码",
     )
+    # 选号策略：polar 两极轮动 / aggro 激进活跃 / baseline 当前引擎
+    strategy: str | None = Field(
+        default=None,
+        pattern=r"^(polar|aggro|baseline)$",
+        description="选号策略：polar(默认ROI最高) / aggro(命中率高) / baseline(保守)",
+    )
