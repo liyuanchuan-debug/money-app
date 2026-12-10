@@ -2188,8 +2188,9 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                             <span class="font-bold text-amber-200">{{ pickZodiac(pick) || '—' }}</span>
                             <span class="text-slate-600">·</span>
                             <span class="text-slate-400">差值 {{ pick.diff }}</span>
+                            <span v-if="pick.heavy_label" class="ml-1 rounded bg-amber-500/20 px-1 py-[1px] text-[9px] font-bold text-amber-200">{{ pick.heavy_label }}</span>
                           </div>
-                          <p v-if="pick.reason" class="mt-0.5 truncate text-[10px] text-slate-400" :title="pick.reason">{{ pick.reason }}</p>
+                          <p v-if="pick.reason" class="mt-1 text-[11px] leading-tight text-slate-300" :title="pick.reason">{{ pick.reason }}</p>
                         </div>
                         <!-- 金额 chip -->
                         <div class="shrink-0 rounded-md border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-right">
@@ -2223,8 +2224,11 @@ useHead({ title: '波浪买入法 · 四叶沙盘' })
                         </div>
                       </div>
                       <div class="min-w-0 flex-1">
-                        <div class="text-[10px] font-semibold text-slate-200">{{ pickZodiac(pick) || '—' }}</div>
-                        <p v-if="pick.reason" class="truncate text-[10px] text-slate-500" :title="pick.reason">{{ pick.reason }}</p>
+                        <div class="flex items-center gap-1 text-[10px] font-semibold text-slate-200">
+                          <span>{{ pickZodiac(pick) || '—' }}</span>
+                          <span v-if="pick.heavy_label" class="rounded bg-sky-500/20 px-1 py-[1px] text-[8px] font-bold text-sky-200">{{ pick.heavy_label }}</span>
+                        </div>
+                        <p v-if="pick.reason" class="mt-0.5 text-[10px] leading-tight text-slate-300" :title="pick.reason">{{ pick.reason }}</p>
                       </div>
                       <div class="shrink-0 text-[10px] font-bold text-sky-300">¥{{ pick.amount }}</div>
                     </div>

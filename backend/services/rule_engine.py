@@ -127,20 +127,26 @@ def _make_reason(
 ) -> str:
     days = missing_days[number]
     if number in selection["active_pool"]:
-        parts = [f"遗漏{days}天", "活跃起爆区"]
+        parts = [f"遗漏{days}天（活跃号）"]
         if 5 <= days <= 15:
-            parts.append("黄金起爆点")
+            parts.append("回补黄金区")
+        else:
+            parts.append("活跃回补")
     elif number in selection["warm_pool"]:
-        parts = [f"遗漏{days}天", "温号中继区"]
-    else:
-        parts = [f"遗漏{days}天", "极寒核爆防守"]
+        parts = [f"遗漏{days}天（极寒号）"]
+        if days >= 100:
+            parts.append("深极寒爆冷")
+        else:
+            parts.append("极寒回补")
+        if abs(number - latest_number) % 12 == 0 and number != latest_number:
+            parts.append(f"与上期{latest_number:02d}同肖")
+        elif number != latest_number and number % 10 == latest_number % 10:
+            parts.append(f"与上期{latest_number:02d}同尾")
         if tail_heat is not None:
             parts.append(f"{number % 10}尾近30期{tail_heat.get(number % 10, 0)}次")
-        if abs(number - latest_number) % 12 == 0:
-            parts.append("上期同肖优先")
-        elif number % 10 == latest_number % 10:
-            parts.append("上期同尾优先")
-    return "·".join(parts)
+    else:
+        parts = [f"遗漏{days}天", "选号池内最高优先级"]
+    return " · ".join(parts)
 
 
 def _select_heavy_picks(
