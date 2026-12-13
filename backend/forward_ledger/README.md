@@ -167,10 +167,8 @@ git -C D:\myproject\wave-money commit -m "chore(forward-ledger): freeze period <
 # 用线上库当前生效配置冻结（而不是快照文件）
 & $py scripts\forward_validate.py freeze --next 1 --from-store
 
-# 自动模式（推荐）：常驻监听线上库，每次开奖后自动冻结下一期 POLAR_HUNTER_8
-& $py scripts\forward_validate.py watch --interval 300
-#   只检查一次（适合手动 / 计划任务）：
-& $py scripts\forward_validate.py watch --once
+# 自动模式（推荐）：录完当期开奖后跑一次，冻结下一期 POLAR_HUNTER_8（幂等，可重复执行）
+& $py scripts\forward_validate.py freeze-next
 
 # 直接读线上库看进度（不需要先导出 JSON）
 & $py scripts\forward_validate.py status --draws-from-store

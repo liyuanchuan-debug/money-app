@@ -9,6 +9,8 @@ r"""前瞻（期外）验证 CLI —— 冻结下一批未开奖期的预测，�
     freeze     冻结接下来 N 个尚未开奖的期（线上引擎 + 均匀对照 + 可选仅拟合演示行
                + 波动法预登记主变体；可用 --strategies 只写入其中几条）
     score      对所有「已开奖」的冻结期计分（未开奖的一律 pending，绝不提前计分）
+    freeze-next 录完当期开奖后跑一次：冻结下一期的 8 码票面（幂等；开奖一期一次，
+               不需要常驻轮询）
     status     进度：冻结 / 待开奖 / 已计分各几期 + 有效独立样本 + 当前判定 + 完整性
     verify     哈希链 + 数据摘要完整性自检
     regression 回归 / 进度追踪：波动法预登记变体在向 20.41% 基线回归，还是稳住？
@@ -731,60 +733,48 @@ def cmd_regression(args: argparse.Namespace) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- #
-# watch（自动冻结：每次开奖后冻结下一期的 8 码票面）
+# freeze-next（录完开奖跑一次：冻结下一期的 8 码票面）
 # --------------------------------------------------------------------------- #
-def cmd_watch(args: argparse.Namespace) -> dict[str, Any]:
-    """持续监听线上库：最新一期开奖后，自动冻结下一期的 ``POLAR_HUNTER_8``。
+def cmd_freeze_next(args: argparse.Namespace) -> dict[str, Any]:
+    """录完当期开奖后跑一次：把下一期的 ``POLAR_HUNTER_8`` 冻结进账本（幂等）。
 
-    只做一件事：判断「下一期是否已冻结」，没有就冻结。已冻结就跳过 ——
-    绝不向同一期追加第二份预测，也绝不在开奖后补冻（由账本层硬拒绝）。
+    开奖一期一次，不需要常驻进程：录完当期 → 跑一次本命令 → 下一期已冻结。
+    已冻结则只打印跳过，绝不向同一期追加第二份预测，也绝不在开奖后补冻
+    （由账本层硬拒绝）。
     """
-    import time
-
-    interval = max(30, int(args.interval))
     settings = _settings_from_store()
-    print(
-        f"监听中：每 {interval}s 检查一次；策略 {FL.STRATEGY_HUNTER}；账本 {args.ledger}"
-    )
+    draws = _draws_from_store()
+    ledger = FL.load_ledger(args.ledger)
+    latest = max(int(draw["period"]) for draw in draws)
+    target = latest + 1
+    existing = {
+        (int(record["period"]), str(entry["strategy"]))
+        for record in ledger.get("records") or []
+        for entry in record.get("strategies") or []
+    }
     frozen_now: list[int] = []
-    while True:
-        try:
-            draws = _draws_from_store()
-            ledger = FL.load_ledger(args.ledger)
-            latest = max(int(draw["period"]) for draw in draws)
-            target = latest + 1
-            existing = {
-                (int(record["period"]), str(entry["strategy"]))
-                for record in ledger.get("records") or []
-                for entry in record.get("strategies") or []
-            }
-            if (target, FL.STRATEGY_HUNTER) in existing:
-                print(f"[跳过] 第 {target} 期已冻结（最新已开奖第 {latest} 期）")
-            else:
-                updated = FL.freeze_periods(
-                    ledger,
-                    draws,
-                    [target],
-                    settings=settings,
-                    pick_count=8,
-                    include_fit_demo=False,
-                    strategies=[FL.STRATEGY_HUNTER],
-                )
-                FL.dump_ledger(updated, args.ledger)
-                entry = updated["records"][-1]["strategies"][0]
-                picks = " ".join(f"{int(number):02d}" for number in entry["picks"])
-                print(
-                    f"[冻结] 第 {target} 期（前缀到第 {latest} 期）"
-                    f" {entry['bet_advice_label']} 选号 {picks}"
-                )
-                frozen_now.append(target)
-        except Exception as exc:  # 监听进程绝不因单次失败退出
-            print(f"[失败] {exc}")
-        if bool(getattr(args, "once", False)):
-            break
-        time.sleep(interval)
+    if (target, FL.STRATEGY_HUNTER) in existing:
+        print(f"[跳过] 第 {target} 期已冻结（最新已开奖第 {latest} 期）")
+    else:
+        updated = FL.freeze_periods(
+            ledger,
+            draws,
+            [target],
+            settings=settings,
+            pick_count=8,
+            include_fit_demo=False,
+            strategies=[FL.STRATEGY_HUNTER],
+        )
+        FL.dump_ledger(updated, args.ledger)
+        entry = updated["records"][-1]["strategies"][0]
+        picks = " ".join(f"{int(number):02d}" for number in entry["picks"])
+        print(
+            f"[冻结] 第 {target} 期（前缀到第 {latest} 期）"
+            f" {entry['bet_advice_label']} 选号 {picks}"
+        )
+        frozen_now.append(target)
     artifact = {
-        "command": "watch",
+        "command": "freeze-next",
         "ledger": str(args.ledger),
         "strategy": FL.STRATEGY_HUNTER,
         "frozen_periods": frozen_now,
@@ -864,12 +854,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     regression.add_argument("--confidence", type=float, default=FL.CONFIDENCE_LEVEL)
     _add_common(regression)
 
-    watch = sub.add_parser(
-        "watch", help="持续监听线上库：每次开奖后自动冻结下一期的 8 码票面"
+    freeze_next = sub.add_parser(
+        "freeze-next", help="录完当期开奖后跑一次：冻结下一期的 8 码票面（幂等）"
     )
-    watch.add_argument("--interval", type=int, default=300, help="轮询间隔秒数（默认 300）")
-    watch.add_argument("--once", action="store_true", help="只检查一次就退出")
-    _add_common(watch)
+    _add_common(freeze_next)
 
     args = parser.parse_args(argv)
     if args.out is None:
@@ -881,7 +869,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         "status": cmd_status,
         "verify": cmd_verify,
         "regression": cmd_regression,
-        "watch": cmd_watch,
+        "freeze-next": cmd_freeze_next,
     }
     handlers[args.command](args)
 

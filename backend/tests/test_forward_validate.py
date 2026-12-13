@@ -254,7 +254,10 @@ def test_records_are_deterministic_for_a_fixed_freeze_time() -> None:
 # 独立性 / 有效独立样本量（prediction_digest）
 # --------------------------------------------------------------------------- #
 COMMITTED_LEDGER_PATH = BACKEND_ROOT / "forward_ledger" / "ledger.json"
-# 已提交账本前三条（第 280/281/282 期）的链根：append-only 意味着它永远不该变
+# 旧链（第 280/281/282 期）按 data/draws_70_279.json 冻结，与线上库存在日期漂移，
+# 已原样封存到这里；新链从创世哈希重启，只收 POLAR_HUNTER_8。
+ARCHIVED_LEDGER_PATH = BACKEND_ROOT / "forward_ledger" / "ledger_legacy_280_282.json"
+# 已封存链前三条（第 280/281/282 期）的链根：append-only 意味着它永远不该变
 COMMITTED_THIRD_RECORD_ROOT = "91af45bfea0e2ad0b13809cc5dc84efbf836342a54b074c8de27c14ae7063216"
 
 
@@ -558,12 +561,12 @@ def test_verify_catches_a_lied_about_independence_flag() -> None:
 
 
 def test_committed_three_record_chain_still_verifies() -> None:
-    """回归守卫：改动本模块后，已提交的三条记录（280/281/282）与链根必须原样可验。
+    """回归守卫：已封存的三条记录（280/281/282）与链根必须原样可验。
 
     哈希链部分不依赖开奖数据文件（`backend/data/*` 被 gitignore）；若本地存在该文件，
     再跑一次完整的 `verify_ledger`（含 available_digest / data_digest 重算）。
     """
-    ledger = FL.load_ledger(COMMITTED_LEDGER_PATH)
+    ledger = FL.load_ledger(ARCHIVED_LEDGER_PATH)
     records = ledger["records"]
     assert len(records) >= 3
     assert [int(record["period"]) for record in records[:3]] == [280, 281, 282]
@@ -596,6 +599,32 @@ def test_committed_three_record_chain_still_verifies() -> None:
     assert flags[281][FL.STRATEGY_PRODUCTION]["duplicate_of_period"] == 280
     assert flags[281][FL.STRATEGY_PRODUCTION]["digest_source"] == FL.DIGEST_SOURCE_DERIVED
     assert flags[282][FL.STRATEGY_UNIFORM]["independent"] is True  # 均匀对照按期播种
+
+
+def test_committed_live_ledger_tracks_the_hunter_ticket() -> None:
+    """线上账本只收 POLAR_HUNTER_8：首期 347、建议空仓时金额记 0、链自洽。"""
+    ledger = FL.load_ledger(COMMITTED_LEDGER_PATH)
+    records = ledger["records"]
+    assert records, "线上账本至少应有一期冻结记录"
+    first = records[0]
+    assert int(first["period"]) == 347
+    assert int(first["available_last_period"]) == 346
+    assert int(first["available_length"]) == 277
+
+    entry = _entry_of(first, FL.STRATEGY_HUNTER)
+    assert entry["pick_count"] == 8
+    assert entry["mode"] == "8码模式"
+    assert entry["bet_advice"] in {"bet", "skip"}
+    if entry["bet_advice"] == "skip":
+        # 建议空仓：票面照常入账，金额记 0 → 净盈亏就是真实执行口径
+        assert entry["staked_total"] == 0
+        assert set(entry["amounts"]) == {0}
+
+    previous = FL.GENESIS_HASH
+    for record in records:
+        assert record["prev_hash"] == previous
+        assert FL.compute_record_hash(record, previous) == record["record_hash"]
+        previous = record["record_hash"]
 
 
 # --------------------------------------------------------------------------- #
@@ -1210,8 +1239,8 @@ def test_appending_the_wave_strategy_leaves_the_existing_chain_intact() -> None:
 
 
 def test_committed_ledger_wave_record_chains_onto_the_old_root() -> None:
-    """回归守卫：已提交账本里波动法记录必须接在原链根 91af45bf… 之后，老记录不变。"""
-    ledger = FL.load_ledger(COMMITTED_LEDGER_PATH)
+    """回归守卫：已封存账本里波动法记录必须接在原链根 91af45bf… 之后，老记录不变。"""
+    ledger = FL.load_ledger(ARCHIVED_LEDGER_PATH)
     records = ledger["records"]
     assert [int(record["period"]) for record in records[:3]] == [280, 281, 282]
     assert records[2]["record_hash"] == COMMITTED_THIRD_RECORD_ROOT
