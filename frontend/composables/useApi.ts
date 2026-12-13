@@ -834,6 +834,36 @@ export interface LedgerStatus {
   note?: string
 }
 
+/** 逐期冻结明细里的一条策略输出（票面 / 建议 / 命中） */
+export interface LedgerRecordStrategy {
+  strategy: string
+  label: string
+  pick_count: number
+  picks: number[]
+  amounts: number[]
+  bet_advice?: string | null
+  bet_advice_label?: string | null
+  /** 未开奖时为空：账本只对已开奖的期计分 */
+  hit?: boolean | null
+  spend?: number | null
+  return?: number | null
+}
+
+/** 逐期冻结明细（GET /api/pick/ledger/records） */
+export interface LedgerRecord {
+  period: number
+  frozen_at?: string | null
+  actual?: number | null
+  scored: boolean
+  strategies: LedgerRecordStrategy[]
+}
+
+export interface LedgerRecordsResult {
+  available: boolean
+  reason?: string | null
+  records: LedgerRecord[]
+}
+
 /** `POST /api/pick/freeze` 回执（append-only 冻结，冻结后不可改写） */
 export interface FreezeResult {
   ok: boolean
@@ -1678,6 +1708,10 @@ export function useApi() {
 
     /** 前瞻验证账本的进度 / 完整性 / 当前判定；账本模块缺失时 available=false */
     pickLedger: () => apiFetch<LedgerStatus>('/api/pick/ledger'),
+
+    /** 逐期冻结明细（票面 / 建议 / 实开 / 命中）；只读 */
+    pickLedgerRecords: () =>
+      apiFetch<LedgerRecordsResult>('/api/pick/ledger/records'),
 
     /**
      * 把出票单冻结进前瞻验证账本（开奖前冻结、开奖后诚实计分）。

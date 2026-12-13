@@ -49,6 +49,7 @@ const desktopLinks: NavLink[] = [
   { to: '/zodiac', label: '生肖表' },
   { to: '/history', label: '历史' },
   { to: '/stats/pnl', label: '模拟收益', hint: '模拟买入 / 模拟盈亏', role: 'VIP' },
+  { to: '/ledger', label: '前瞻账本', hint: '开奖前冻结 / 开奖后对账', role: 'VIP' },
   { to: '/settings', label: '设置', role: 'USER' },
   { to: '/draws', label: '开奖导入', hint: '仅管理员', role: 'ADMIN' },
   { to: '/entry', label: '开奖号录入', hint: '仅管理员', role: 'ADMIN' },

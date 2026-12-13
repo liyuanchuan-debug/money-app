@@ -121,6 +121,25 @@ async def get_pick_ledger(actor=Depends(require_vip)):
         ) from exc
 
 
+@router.get("/ledger/records")
+async def get_pick_ledger_records(actor=Depends(require_vip)):
+    """逐期冻结明细（票面 / 执行建议 / 实开 / 命中）：只读，不触发任何写入。"""
+    if not pick_freeze.is_available():
+        return {
+            "available": False,
+            "reason": pick_freeze.unavailable_reason(),
+            "records": [],
+        }
+    store = await get_store()
+    draws = await store.list_draws()
+    try:
+        return pick_freeze.records_detail(draws)
+    except Exception as exc:  # pragma: no cover - 账本文件损坏等罕见情况
+        raise HTTPException(
+            status_code=502, detail=f"账本读取失败：{type(exc).__name__}: {exc}"
+        ) from exc
+
+
 @router.post("/freeze")
 async def post_pick_freeze(
     payload: PickTicketFreezeRequest, actor=Depends(require_vip)

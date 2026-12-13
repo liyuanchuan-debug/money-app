@@ -214,6 +214,67 @@ def status(draws: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
+def records_detail(draws: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """逐期冻结明细：票面、建议、实开与命中。
+
+    只搬运账本里已落盘的内容 + 账本模块自己的 ``score_entry`` 计分结果，
+    本层不做任何新口径计算；账本不可用时返回 ``available=False``，不抛错。
+    """
+    module = _load()
+    if module is None:
+        return {
+            "available": False,
+            "reason": unavailable_reason(),
+            "records": [],
+        }
+    rows = _normalize_draws(draws)
+    ledger = module.load_ledger()
+    drawn = {
+        int(row["period"]): int(row["special_number"])
+        for row in rows
+        if row.get("period") is not None and row.get("special_number") is not None
+    }
+    score_entry = getattr(module, "score_entry", None)
+    records: list[dict[str, Any]] = []
+    for record in ledger.get("records") or []:
+        period = int(record["period"])
+        actual = drawn.get(period)
+        strategies: list[dict[str, Any]] = []
+        for entry in record.get("strategies") or []:
+            scored = (
+                score_entry(entry, actual)
+                if (score_entry is not None and actual is not None)
+                else None
+            )
+            strategies.append(
+                {
+                    "strategy": str(entry.get("strategy")),
+                    "label": entry.get("label") or str(entry.get("strategy")),
+                    "pick_count": int(
+                        entry.get("pick_count") or len(entry.get("picks") or [])
+                    ),
+                    "picks": [int(number) for number in entry.get("picks") or []],
+                    "amounts": [int(value) for value in entry.get("amounts") or []],
+                    "bet_advice": entry.get("bet_advice"),
+                    "bet_advice_label": entry.get("bet_advice_label"),
+                    "hit": None if scored is None else bool(scored["hit"]),
+                    "spend": None if scored is None else int(scored["spend"]),
+                    "return": None if scored is None else float(scored["return"]),
+                }
+            )
+        records.append(
+            {
+                "period": period,
+                "frozen_at": record.get("frozen_at"),
+                "actual": actual,
+                "scored": actual is not None,
+                "strategies": strategies,
+            }
+        )
+    records.sort(key=lambda item: item["period"])
+    return {"available": True, "records": records}
+
+
 __all__ = [
     "LEDGER_MODULE_NAME",
     "REQUIRED_LEDGER_API",
@@ -222,6 +283,7 @@ __all__ = [
     "freeze_ticket",
     "is_available",
     "ledger_path",
+    "records_detail",
     "status",
     "target_period_of",
     "unavailable_reason",
