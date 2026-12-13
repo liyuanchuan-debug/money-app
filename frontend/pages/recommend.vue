@@ -1363,6 +1363,16 @@ const primaryPicks = computed(() => (result.value?.picks ?? []).filter(p => p.ro
 const secondaryPicks = computed(() => (result.value?.picks ?? []).filter(p => p.role === 'secondary'))
 const defensePicks = computed(() => (result.value?.picks ?? []).filter(p => p.role === 'defense'))
 
+/** 平推区实际投入合计（1.5× 期按半注执行后，单注不再是固定 5 元） */
+const defenseStake = computed(() =>
+  defensePicks.value.reduce((sum, pick) => sum + (Number(pick.amount) || 0), 0))
+
+/** 半注档：1.5× 期按半注参与，金额已由后端减半 */
+const isHalfStake = computed(() => {
+  const multiplier = Number(result.value?.multiplier ?? 0)
+  return multiplier >= 1.4 && multiplier < 4.5
+})
+
 /** 盘面判定 → 色标 tone */
 function marketTone(judgment: string): 'emerald' | 'amber' | 'bloom' {
   const t = (judgment || '').toLowerCase()
@@ -2499,7 +2509,8 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   <div class="mb-2 flex items-center gap-2">
                     <span class="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-br from-emerald-300 to-emerald-600 text-[9px] font-black text-emerald-950 shadow-[0_0_10px_rgba(16,185,129,0.5)] ring-1 ring-emerald-200">3</span>
                     <span class="text-xs font-black tracking-widest text-emerald-200">平推 · DEFENSE</span>
-                    <span class="rounded border border-emerald-400/40 bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-bold text-emerald-300">¥5 × {{ defensePicks.length }}</span>
+                    <span class="rounded border border-emerald-400/40 bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-bold text-emerald-300">合计 ¥{{ defenseStake }} × {{ defensePicks.length }} 注</span>
+                    <span v-if="isHalfStake" class="rounded border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-black text-amber-300">半注</span>
                     <span v-if="heavyAddTotal" class="ml-auto rounded border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-bold text-amber-300">⚡ 重炮 +¥{{ heavyAddTotal }}</span>
                   </div>
                   <div class="grid gap-2 sm:grid-cols-2">

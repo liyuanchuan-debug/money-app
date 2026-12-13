@@ -404,15 +404,15 @@ def generate_recommendation(
         bet_advice, bet_advice_label = "bet", "建议执行"
         bet_advice_reason = "5× 强信号（P3 极寒回补），历史命中 32.8%，按系统金额执行"
     elif multiplier >= 1.4 and _codes == {"P10"}:
-        bet_advice, bet_advice_label = "bet", "建议执行"
+        bet_advice, bet_advice_label = "bet", "建议半注"
         bet_advice_reason = (
-            "仅大小偏向单独触发，1.5× 档实测命中 16.7%（随机 16.3%），"
-            "无优势，不建议加注"
+            "仅大小偏向单独触发：1.5× 档实测命中 16.7%，统计上无法区分略亏与略赚，改为半注参与"
         )
     elif multiplier >= 1.4:
-        bet_advice, bet_advice_label = "skip", "建议跳过"
+        bet_advice, bet_advice_label = "bet", "建议半注"
         bet_advice_reason = (
-            f"1.5× 期含 {'+'.join(sorted(_codes))}，历史命中低于随机，建议空仓等 5× 期"
+            f"1.5× 期含 {'+'.join(sorted(_codes))}：实测命中 16.1%、盈亏平衡 17.0%，"
+            "差距在噪声内，改为半注参与（保留出手频率、单期暴露减半）"
         )
     else:
         bet_advice, bet_advice_label = "skip", "建议跳过"
@@ -559,6 +559,21 @@ def generate_recommendation(
             extra = hp["amount"] - base
             hp["amount"] = int(base + extra * multiplier)
             hp["add_amount"] = hp["amount"] - base
+
+    # ========== 方案 A：1.5× 档按半注执行 ==========
+    # 1.5× 档实测命中 16.1%，8 码盈亏平衡 17.0%，只差 0.9pp（统计上无法区分）。
+    # 完全空仓会让出手频率掉到约 39% 且长期空窗；改为半注参与：
+    # 保留出手频率，单期暴露减半，期望损耗同样减半。
+    if not blocked and multiplier and 1.4 <= multiplier < 4.5:
+        half_base = max(1, int(round(5 * 0.5)))  # 基础注 5 元 → 2 元
+        for p in picks:
+            p["amount"] = max(1, int(round(p["amount"] * 0.5)))
+            p["base_amount"] = min(p["amount"], half_base)
+            p["add_amount"] = max(0, p["amount"] - p["base_amount"])
+        for hp in heavy_picks:
+            hp["amount"] = max(1, int(round(hp["amount"] * 0.5)))
+            hp["add_amount"] = max(0, hp["amount"] - half_base)
+
     return {
         "picks": picks,
         "heavy_picks": heavy_picks,
