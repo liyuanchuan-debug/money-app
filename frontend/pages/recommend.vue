@@ -251,6 +251,21 @@ const heatCounts = computed(() => {
   return map
 })
 
+/** 近 100 期特码出现次数（固定窗口，与热度网格的可调窗互不影响） */
+const recent100Counts = computed(() => {
+  const map = new Map<number, number>()
+  for (const draw of normalizeDraws(rawDraws.value).slice(0, 100)) {
+    map.set(draw.special_number, (map.get(draw.special_number) ?? 0) + 1)
+  }
+  return map
+})
+
+/** 平推号描述性数据：遗漏天数 + 近 100 期出现次数（不改变下期概率） */
+function pickHistoryText(number: number): string {
+  const days = heatDaysSinceLastByNumber.value.get(number)
+  return `遗漏 ${heatDaysSinceShort(days)} · 近100期 ${recent100Counts.value.get(number) ?? 0} 次`
+}
+
 /** 01 - 49 固定 49 格；格内附带生肖、距上次出现；本期推荐号码由 HeatGrid marked 角标「预」标识 */
 const heatCells = computed(() => {
   const lat = result.value?.lattice
@@ -2429,6 +2444,9 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                             <span v-if="pick.heavy_label" class="rounded border border-amber-400/50 bg-amber-500/10 px-1 py-[1px] text-[9px] font-black text-amber-300">{{ pick.heavy_label }}</span>
                             <span v-if="pick.heavy_label" class="text-[10px] font-bold text-amber-400">+{{ pick.add_amount }}元</span>
                           </div>
+                          <div class="mt-0.5 text-[10px] font-medium leading-snug text-emerald-300/70">
+                            {{ pickHistoryText(pick.number) }}
+                          </div>
                           <p
                             v-if="pick.reason"
                             class="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-300"
@@ -2443,6 +2461,9 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                       </div>
                     </div>
                   </div>
+                  <p class="mt-1.5 text-[10px] leading-snug text-slate-500">
+                    单号命中概率恒为 1/49（≈2.04%）；遗漏天数与近 100 期次数只描述过去，不改变下期概率。
+                  </p>
                 </div>
               </div>
 
