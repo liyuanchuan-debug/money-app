@@ -36,7 +36,7 @@ import hashlib
 import json
 import math
 import random
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, MutableMapping, Sequence
 
@@ -73,11 +73,15 @@ STRATEGY_FIT_DEMO = "FIT_ONLY_MARKOV_1"
 # 样本内评估窗 180 期命中 48 次（26.67%），网格冠军 51 次（28.33%），均未通过合法显著性。
 # 把它放进前瞻账本，就是为了看这条 26.67% 会向 20.41% 的随机基线回归，还是稳住。
 STRATEGY_WAVE = "WAVE_PREREGISTERED"
+# 线上实际票面：两极猎庄 8 码（aggro）+ 连升趋势 / 同尾 / 避热肖软约束。
+# 它冻结的就是用户真实在打的票，因此它的前瞻命中率才是「这套系统行不行」的直接证据。
+STRATEGY_HUNTER = "POLAR_HUNTER_8"
 STRATEGY_LABELS: dict[str, str] = {
     STRATEGY_PRODUCTION: "线上推荐引擎（仓库默认 / 生产已存配置）",
     STRATEGY_UNIFORM: "均匀随机对照（定义随机基线本身）",
     STRATEGY_FIT_DEMO: "仅拟合演示（不是预测）",
     STRATEGY_WAVE: "波动法预登记主变体（engine_component|w30|neutral）",
+    STRATEGY_HUNTER: "两极猎庄 8 码（aggro / 线上实际票面）",
 }
 # 每次冻结默认写入的策略 id（顺序 = 落盘顺序；FIT_ONLY 演示行可用 --no-fit-demo 关闭）
 ALL_STRATEGIES: tuple[str, ...] = (
@@ -97,6 +101,9 @@ STRATEGY_ALIASES: dict[str, str] = {
     "fit_only_markov_1": STRATEGY_FIT_DEMO,
     "wave": STRATEGY_WAVE,
     "wave_preregistered": STRATEGY_WAVE,
+    "hunter": STRATEGY_HUNTER,
+    "hunter8": STRATEGY_HUNTER,
+    "polar_hunter_8": STRATEGY_HUNTER,
 }
 
 # 诚实标记：LIVE = 线上真实路径；FIT_ONLY = 样本内拟合演示（与 max_fit 同码）
@@ -675,6 +682,121 @@ def wave_preregistered_strategy(
 
 
 # --------------------------------------------------------------------------- #
+# 线上实际票面（两极猎庄 8 码）
+# --------------------------------------------------------------------------- #
+def hunter_strategy(
+    available: Sequence[Mapping[str, Any]],
+    settings: Mapping[str, Any],
+    period: int,
+) -> dict[str, Any]:
+    """冻结**用户真实在打的票**：两极猎庄 8 码（aggro，软约束全开）。
+
+    与 ``/api/recommend`` 走同一个 ``rule_engine.generate_recommendation``，
+    遗漏 / 生肖 / 近 10 期 / 上期开前 omit 全部只由 ``available`` 前缀算出，
+    目标期从不出现在输入里。
+
+    执行口径：系统建议空仓的期 ``amounts`` 记为 0（票面照常入账、命中率照常统计），
+    所以 ``net_pnl`` 反映的是「严格按建议执行」的真实收支，而不是每期都打。
+    """
+    from services import rule_engine as RE
+    from services.mark_six import zodiac_label, zodiac_of
+
+    cfg = clamp_settings(dict(settings))
+    rows = list(available)
+    if len(rows) < 2:
+        raise LedgerError("历史不足两期，无法生成 8 码票面（遗漏天数需要至少两期）")
+
+    specials = [int(row["special_number"]) for row in rows]
+    dates = [date.fromisoformat(str(row["draw_date"])[:10]) for row in rows]
+    n = len(specials)
+    ref = dates[-1]
+
+    last_seen: dict[int, date] = {}
+    for number, draw_date in zip(specials, dates):
+        # 升序遍历：后出现的覆盖先出现的 → 留下的是**最近一次**开出日期
+        last_seen[number] = draw_date
+    oldest = dates[0]
+    missing_days: dict[int, int] = {}
+    for number in range(NUMBER_MIN, NUMBER_MAX + 1):
+        last = last_seen.get(number)
+        missing_days[number] = (
+            max(0, (ref - last).days) if last is not None else (ref - oldest).days + 1
+        )
+
+    prev_number_opening_omit = 9999
+    for index in range(n - 2, -1, -1):
+        if specials[index] == specials[-1]:
+            prev_number_opening_omit = (ref - dates[index]).days
+            break
+
+    prev_opening_omits: list[int] = []
+    for back in range(1, min(n, 6)):
+        index = n - 1 - back
+        omit = 9999
+        for older in range(index - 1, -1, -1):
+            if specials[older] == specials[index]:
+                omit = (dates[index] - dates[older]).days
+                break
+        prev_opening_omits.append(omit)
+
+    newest_first = list(reversed(specials))
+    tail_heat: dict[int, int] = {}
+    for number in newest_first[:30]:
+        tail_heat[number % 10] = tail_heat.get(number % 10, 0) + 1
+
+    zodiac_map: dict[int, str] = {}
+    for number in range(NUMBER_MIN, NUMBER_MAX + 1):
+        animal = zodiac_of(number, ref)
+        if animal:
+            zodiac_map[number] = zodiac_label(animal)
+
+    result = RE.generate_recommendation(
+        latest_number=specials[-1],
+        missing_days=missing_days,
+        zodiac_map=zodiac_map,
+        previous_numbers=newest_first[1:11],
+        pattern_mode="8码模式",
+        target_period=int(period),
+        tail_heat=tail_heat,
+        strategy="aggro",
+        prev_number_opening_omit=prev_number_opening_omit,
+        prev_opening_omits=prev_opening_omits,
+    )
+    picks = [int(pick["number"]) for pick in result["picks"]]
+    amounts = [int(pick["amount"]) for pick in result["picks"]]
+    advice = str(result.get("bet_advice") or "skip")
+    if advice != "bet":
+        # 建议空仓：票面入账但不计投入，net_pnl = 真实执行口径
+        amounts = [0 for _ in amounts]
+    return {
+        "strategy": STRATEGY_HUNTER,
+        "label": STRATEGY_LABELS[STRATEGY_HUNTER],
+        "fit_role": FIT_ROLE_LIVE,
+        "available_length": n,
+        "pick_count": len(picks),
+        "picks": picks,
+        "amounts": amounts,
+        "staked_total": int(sum(amounts)),
+        "odds": float(cfg["odds"]),
+        "budget": int(cfg["total_amount"]),
+        "mode": "8码模式",
+        "ranking": None,
+        "probabilities": None,
+        "bet_advice": advice,
+        "bet_advice_label": str(result.get("bet_advice_label") or ""),
+        "notes": [
+            "两极猎庄 8 码（aggro）+ 连升趋势 / 同尾 / 避热肖软约束，"
+            "选号由 services.rule_engine 确定性生成，与 /api/recommend 同口径。",
+            f"本期执行建议：{result.get('bet_advice_label') or '未知'}"
+            f"（{result.get('bet_advice_reason') or ''}）",
+            "建议空仓的期 amounts 记为 0：命中率照常统计，投入不计入，净盈亏即真实执行口径。",
+            "引擎只输出 top-k，不提供 1..49 完整排序 / 概率向量，"
+            "故 mean_rank / log_loss / brier 为 null（不适用）。",
+        ],
+    }
+
+
+# --------------------------------------------------------------------------- #
 # 冻结（append-only）
 # --------------------------------------------------------------------------- #
 def _planned_strategy_ids(
@@ -717,6 +839,8 @@ def _strategy_entries(
             entries.append(fit_only_strategy(available, cfg, count))
         elif sid == STRATEGY_WAVE:
             entries.append(wave_preregistered_strategy(available, cfg, count))
+        elif sid == STRATEGY_HUNTER:
+            entries.append(hunter_strategy(available, cfg, period))
         else:
             raise LedgerError(f"未知策略 id：{sid}")
     return entries

@@ -108,11 +108,25 @@
 | 文件 | 说明 |
 |---|---|
 | `ledger.json` | **已提交**的账本本体（记录数组 + 创世哈希）。改它一定会被 `verify` 抓到 |
+| `ledger_legacy_280_282.json` | 旧链存档（2026-12 归档）。它当初按 `data/draws_70_279.json` 冻结，而该文件与线上库存在日期漂移（如第 70 期 03-11 vs 03-10），`verify` 必然 FAIL；为保证新链可校验，原样封存、不再续链 |
 | `production_settings.json` | 冻结时使用的「线上生效配置」快照（来自 `Store.get_settings(None)` = 全局模板） |
 
 落盘字段的枚举一律**英文码或数字**（`PRODUCTION_ENGINE` / `UNIFORM` /
-`FIT_ONLY_MARKOV_1` / `WAVE_PREREGISTERED` / `LIVE` / `FIT_ONLY` / `even` /
-`true` / `false`）；汉字只出现在人类可读的 `label` / `notes` / `disclaimer` 里。
+`FIT_ONLY_MARKOV_1` / `WAVE_PREREGISTERED` / `POLAR_HUNTER_8` / `LIVE` /
+`FIT_ONLY` / `even` / `true` / `false`）；汉字只出现在人类可读的
+`label` / `notes` / `disclaimer` 里。
+
+## `POLAR_HUNTER_8`（线上实际票面）
+
+冻结的是**用户真实在打的票**：两极猎庄 8 码（aggro）+ 连升趋势 / 同尾 / 避热肖
+软约束，直接调用 `services.rule_engine.generate_recommendation`，与 `/api/recommend`
+同口径。它才是「这套系统行不行」的直接证据，其余策略只是对照。
+
+- 执行口径：系统建议空仓的期 `amounts` 记为 0（票面照常入账、命中率照常统计），
+  因此 `net_pnl` = 严格按建议执行的真实收支，而不是每期都打。
+- 只走 `watch` 自动冻结，默认不进入 `freeze` 的默认策略集（避免污染旧对照实验）。
+- **不能事后改历史开奖**：账本记录写死了当时的 `available_digest` / `data_digest`，
+  改任一历史期都会让那之前的所有记录 `verify` 失败。
 
 ## 命令（规范工作流：一次开奖只冻结一期）
 
@@ -152,6 +166,15 @@ git -C D:\myproject\wave-money commit -m "chore(forward-ledger): freeze period <
 
 # 用线上库当前生效配置冻结（而不是快照文件）
 & $py scripts\forward_validate.py freeze --next 1 --from-store
+
+# 自动模式（推荐）：常驻监听线上库，每次开奖后自动冻结下一期 POLAR_HUNTER_8
+& $py scripts\forward_validate.py watch --interval 300
+#   只检查一次（适合手动 / 计划任务）：
+& $py scripts\forward_validate.py watch --once
+
+# 直接读线上库看进度（不需要先导出 JSON）
+& $py scripts\forward_validate.py status --draws-from-store
+& $py scripts\forward_validate.py verify --draws-from-store
 ```
 
 一次冻结多期（`--next 3`）不会报错，但会打印醒目警告并把重复行标成

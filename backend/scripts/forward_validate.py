@@ -113,6 +113,8 @@ def _settings_from_store() -> dict[str, Any]:
             store = await repository.get_store()
             return dict(await store.get_settings(None))
         finally:
+            # 每次 asyncio.run 都是新事件循环：不重置单例，下一个循环会复用已关闭的池
+            repository.reset_store()
             await db.close_pool()
 
     return asyncio.run(_run())
@@ -129,6 +131,48 @@ def _resolve_settings(args: argparse.Namespace) -> tuple[dict[str, Any], str]:
     return FL.load_settings_snapshot(args.settings_snapshot), f"snapshot:{args.settings_snapshot}"
 
 
+def _draws_from_store() -> list[dict[str, Any]]:
+    """从线上库读全部开奖（升序），口径与 ``list_draws()`` 一致。"""
+    try:
+        from dotenv import load_dotenv
+    except ImportError:  # pragma: no cover - 依赖缺失时明确报错，不静默
+        raise FL.LedgerError("--draws-from-store 需要 python-dotenv（requirements.txt 已含）")
+    load_dotenv(str(BACKEND_ROOT / ".env"), override=False)
+    try:
+        import db  # noqa: PLC0415
+        import repository  # noqa: PLC0415
+    except ImportError as exc:  # pragma: no cover
+        raise FL.LedgerError(f"--draws-from-store 无法导入后端存储层：{exc}") from exc
+
+    async def _run() -> list[dict[str, Any]]:
+        await db.init_pool()
+        try:
+            store = await repository.get_store()
+            draws = await store.list_draws()
+        finally:
+            # 每次 asyncio.run 都是新事件循环：不重置单例，下一个循环会复用已关闭的池
+            repository.reset_store()
+            await db.close_pool()
+        rows = [
+            {
+                "period": int(draw["period"]),
+                "draw_date": str(draw["draw_date"]),
+                "special_number": int(draw["special_number"]),
+            }
+            for draw in draws
+        ]
+        rows.sort(key=lambda row: (row["draw_date"], row["period"]))
+        return rows
+
+    return asyncio.run(_run())
+
+
+def _load_draws(args: argparse.Namespace) -> list[dict[str, Any]]:
+    if getattr(args, "draws_from_store", False):
+        return _draws_from_store()
+    return FL.load_draws(args.draws_json)
+
+
 def _resolve_strategies(raw: str | None) -> list[str] | None:
     """把 ``--strategies`` 的逗号列表解析成英文策略 id（``None`` = 默认全部）。
 
@@ -143,12 +187,15 @@ def _resolve_strategies(raw: str | None) -> list[str] | None:
         if not name:
             continue
         sid = FL.STRATEGY_ALIASES.get(name.lower())
-        if sid is None and name in FL.ALL_STRATEGIES:
+        if sid is None and name in (
+            *FL.ALL_STRATEGIES,
+            FL.STRATEGY_HUNTER,
+        ):
             sid = name
         if sid is None:
             raise FL.LedgerError(
                 f"未知策略名：{name}（可用短名：{'/'.join(sorted(FL.STRATEGY_ALIASES))}；"
-                f"或英文 id：{list(FL.ALL_STRATEGIES)}）"
+                f"或英文 id：{list(FL.ALL_STRATEGIES)} / {FL.STRATEGY_HUNTER}）"
             )
         if sid not in resolved:
             resolved.append(sid)
@@ -173,7 +220,7 @@ def _counts_by_strategy(score: dict[str, Any]) -> dict[str, dict[str, int]]:
 # --------------------------------------------------------------------------- #
 def cmd_freeze(args: argparse.Namespace) -> dict[str, Any]:
     ledger = FL.load_ledger(args.ledger)
-    draws = FL.load_draws(args.draws_json)
+    draws = _load_draws(args)
     settings, source = _resolve_settings(args)
     frozen_periods = [int(record["period"]) for record in ledger.get("records") or []]
     periods = (
@@ -383,7 +430,7 @@ def _print_score(score: dict[str, Any]) -> None:
 
 def cmd_score(args: argparse.Namespace) -> dict[str, Any]:
     ledger = FL.load_ledger(args.ledger)
-    draws = FL.load_draws(args.draws_json)
+    draws = _load_draws(args)
     score = FL.score_ledger(ledger, draws, alpha=args.alpha, power=args.power)
     _print_score(score)
     artifact = {
@@ -404,7 +451,7 @@ def cmd_score(args: argparse.Namespace) -> dict[str, Any]:
 # --------------------------------------------------------------------------- #
 def cmd_status(args: argparse.Namespace) -> dict[str, Any]:
     ledger = FL.load_ledger(args.ledger)
-    draws = FL.load_draws(args.draws_json)
+    draws = _load_draws(args)
     payload = FL.status_payload(ledger, draws)
     records = ledger.get("records") or []
 
@@ -456,7 +503,7 @@ def cmd_status(args: argparse.Namespace) -> dict[str, Any]:
 # --------------------------------------------------------------------------- #
 def cmd_verify(args: argparse.Namespace) -> dict[str, Any]:
     ledger = FL.load_ledger(args.ledger)
-    draws = FL.load_draws(args.draws_json)
+    draws = _load_draws(args)
     result = FL.verify_ledger(ledger, draws)
     print(f"账本：{args.ledger}")
     print(
@@ -662,7 +709,7 @@ def _print_regression(payload: dict[str, Any]) -> None:
 
 def cmd_regression(args: argparse.Namespace) -> dict[str, Any]:
     ledger = FL.load_ledger(args.ledger)
-    draws = FL.load_draws(args.draws_json)
+    draws = _load_draws(args)
     payload = FL.regression_payload(
         ledger,
         draws,
@@ -684,6 +731,69 @@ def cmd_regression(args: argparse.Namespace) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- #
+# watch（自动冻结：每次开奖后冻结下一期的 8 码票面）
+# --------------------------------------------------------------------------- #
+def cmd_watch(args: argparse.Namespace) -> dict[str, Any]:
+    """持续监听线上库：最新一期开奖后，自动冻结下一期的 ``POLAR_HUNTER_8``。
+
+    只做一件事：判断「下一期是否已冻结」，没有就冻结。已冻结就跳过 ——
+    绝不向同一期追加第二份预测，也绝不在开奖后补冻（由账本层硬拒绝）。
+    """
+    import time
+
+    interval = max(30, int(args.interval))
+    settings = _settings_from_store()
+    print(
+        f"监听中：每 {interval}s 检查一次；策略 {FL.STRATEGY_HUNTER}；账本 {args.ledger}"
+    )
+    frozen_now: list[int] = []
+    while True:
+        try:
+            draws = _draws_from_store()
+            ledger = FL.load_ledger(args.ledger)
+            latest = max(int(draw["period"]) for draw in draws)
+            target = latest + 1
+            existing = {
+                (int(record["period"]), str(entry["strategy"]))
+                for record in ledger.get("records") or []
+                for entry in record.get("strategies") or []
+            }
+            if (target, FL.STRATEGY_HUNTER) in existing:
+                print(f"[跳过] 第 {target} 期已冻结（最新已开奖第 {latest} 期）")
+            else:
+                updated = FL.freeze_periods(
+                    ledger,
+                    draws,
+                    [target],
+                    settings=settings,
+                    pick_count=8,
+                    include_fit_demo=False,
+                    strategies=[FL.STRATEGY_HUNTER],
+                )
+                FL.dump_ledger(updated, args.ledger)
+                entry = updated["records"][-1]["strategies"][0]
+                picks = " ".join(f"{int(number):02d}" for number in entry["picks"])
+                print(
+                    f"[冻结] 第 {target} 期（前缀到第 {latest} 期）"
+                    f" {entry['bet_advice_label']} 选号 {picks}"
+                )
+                frozen_now.append(target)
+        except Exception as exc:  # 监听进程绝不因单次失败退出
+            print(f"[失败] {exc}")
+        if bool(getattr(args, "once", False)):
+            break
+        time.sleep(interval)
+    artifact = {
+        "command": "watch",
+        "ledger": str(args.ledger),
+        "strategy": FL.STRATEGY_HUNTER,
+        "frozen_periods": frozen_now,
+    }
+    _write_json(Path(args.out), artifact)
+    return artifact
+
+
+# --------------------------------------------------------------------------- #
 # main
 # --------------------------------------------------------------------------- #
 def _add_common(parser: argparse.ArgumentParser) -> None:
@@ -691,7 +801,12 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--draws-json",
         default=str(BACKEND_ROOT / "data" / "draws_70_279.json"),
-        help="开奖数据 JSON（backend/data/* 被 .gitignore 忽略）",
+        help="开奖数据 JSON（backend/data/* 被 .gitignore 忽略；--draws-from-store 时忽略）",
+    )
+    parser.add_argument(
+        "--draws-from-store",
+        action="store_true",
+        help="从线上库读开奖（默认读 --draws-json）",
     )
     parser.add_argument("--out", default=None, help="JSON 产物路径（默认 backend/data/forward_validate_<子命令>.json）")
 
@@ -749,6 +864,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     regression.add_argument("--confidence", type=float, default=FL.CONFIDENCE_LEVEL)
     _add_common(regression)
 
+    watch = sub.add_parser(
+        "watch", help="持续监听线上库：每次开奖后自动冻结下一期的 8 码票面"
+    )
+    watch.add_argument("--interval", type=int, default=300, help="轮询间隔秒数（默认 300）")
+    watch.add_argument("--once", action="store_true", help="只检查一次就退出")
+    _add_common(watch)
+
     args = parser.parse_args(argv)
     if args.out is None:
         args.out = _default_out(args.command)
@@ -759,6 +881,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         "status": cmd_status,
         "verify": cmd_verify,
         "regression": cmd_regression,
+        "watch": cmd_watch,
     }
     handlers[args.command](args)
 
