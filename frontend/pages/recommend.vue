@@ -156,6 +156,24 @@ const { data: heatZodiacTable } = await useAsyncData(
 const { data: pnlSnapshot } = await useAsyncData('recommend-pnl-picks', () =>
   api.pnl(100).catch(() => null),
 )
+/** 累计模拟盈亏（已结算的采用快照）：口径来自 GET /api/stats/pnl 的 summary */
+const pnlSummary = computed(() => {
+  const summary = (pnlSnapshot.value as { summary?: Record<string, number | null> } | null)?.summary
+  if (!summary) return null
+  return {
+    totalCost: Number(summary.total_cost ?? 0),
+    totalPayout: Number(summary.total_payout ?? 0),
+    totalProfit: Number(summary.total_profit ?? 0),
+    hitRate: summary.hit_rate == null ? null : Number(summary.hit_rate),
+    settled: Number(summary.settled_rounds ?? 0),
+  }
+})
+
+function percentText(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return '—'
+  return `${(value * 100).toFixed(1)}%`
+}
+
 const picksByPeriod = computed(() => {
   const map = new Map<number, number[]>()
   for (const row of pnlSnapshot.value?.recent ?? []) {
@@ -2161,6 +2179,26 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                       {{ (result.multiplier ?? 0) >= 4.5 ? 'SIGNAL A' : (result.bet_advice === 'bet' ? 'SIGNAL B' : 'HOLD') }}
                     </span>
                   </div>
+                </div>
+
+                <!-- === 累计模拟盈亏（已结算采用快照，口径与「模拟收益」页一致） === -->
+                <div
+                  v-if="pnlSummary && pnlSummary.settled > 0"
+                  class="relative mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[10px]"
+                >
+                  <span class="font-black tracking-widest text-slate-200">累计模拟盈亏</span>
+                  <span class="text-slate-500">已结算 {{ pnlSummary.settled }} 期</span>
+                  <span class="text-slate-400">成本 ¥{{ Math.round(pnlSummary.totalCost) }}</span>
+                  <span class="text-slate-400">回收 ¥{{ Math.round(pnlSummary.totalPayout) }}</span>
+                  <span
+                    class="num font-black"
+                    :class="pnlSummary.totalProfit >= 0 ? 'text-emerald-300' : 'text-rose-300'"
+                  >{{ signedYuan(pnlSummary.totalProfit) }}</span>
+                  <span class="text-slate-400">命中率 {{ percentText(pnlSummary.hitRate) }}</span>
+                  <NuxtLink
+                    to="/stats/pnl"
+                    class="ml-auto font-bold text-sky-300 transition-colors hover:text-sky-200"
+                  >明细 ›</NuxtLink>
                 </div>
 
                 <!-- === 连升三期趋势软约束（降权 + 手动确认提示） === -->
