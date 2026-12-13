@@ -162,7 +162,7 @@ def _select_heavy_picks(
     
     统计依据（最近 200 期 274 期回测）：
       🥇 P3核心（≥80天+上期也是极寒） → 3.9%命中率 +1.7% vs大盘 → +¥10
-      🥈 极寒接力（≥80天+同肖或同尾） → 3.9%命中率 +1.7% vs大盘 → +¥10
+      🥈 极寒接力（已停用，见下）     → 21 注 0 命中，取消加注
       🥉 深极寒（≥100天）            → 3.8%命中率 +1.6% vs大盘 → +¥10
       4  绝杀主攻（5-15天+同肖≥2次） → 3.6%命中率 +1.4% vs大盘 → +¥5
       5  极寒基础（≥80天）           → 3.1%命中率 +0.9% vs大盘 → +¥5
@@ -195,12 +195,8 @@ def _select_heavy_picks(
         if d >= 80 and prev_is_extreme:
             conditions_hit.append((10.0, "P3极寒回补", 10, f"上期{latest_number}是极寒(omit≥80)，本期{num}遗漏{d}天也是极寒→3.9%命中"))
         
-        # 🥈 极寒接力
-        same_xiang = abs(num - latest_number) % 12 == 0 and num != latest_number
-        same_tail = num != latest_number and num % 10 == latest_number % 10
-        if d >= 80 and (same_xiang or same_tail):
-            link = "同肖" if same_xiang else "同尾"
-            conditions_hit.append((9.0, "极寒接力", 10, f"≥80天极寒+与上期{latest_number:02d}{link}→3.9%命中"))
+        # 🥈 极寒接力：已停用（267 期回测 21 注 0 命中、样本内外都是 0/21，
+        # 取消加注后 ROI 由 +143.5% 升到 +154.4%，号仍留在票面按基础注打）
         
         # 🥉 深极寒
         if d >= 100:
