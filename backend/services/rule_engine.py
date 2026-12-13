@@ -418,15 +418,17 @@ def generate_recommendation(
     # ========== 连升三期趋势软约束 ==========
     # 274 期统计：连升三期后次日 < 最新值 92.3%（随机期望 73.3%，+19pp）。
     # 只做降权（大于最新值的号排到各自池子末尾），不硬剔除，避免掏空极寒池。
+    # 注意：previous_numbers 不含最新一期（首位是上一期），所以要连 latest_number
+    # 一起判断，否则窗口整体晚一期（例如 01→13→46 已在 18 兑现，却又押到下一期）。
     trend_flag = False
     trend_cap: int | None = None
     trend_note = ""
     _pn = list(previous_numbers or [])
-    if trend_filter and len(_pn) >= 3 and _pn[0] > _pn[1] > _pn[2]:
+    if trend_filter and len(_pn) >= 2 and latest_number > _pn[0] > _pn[1]:
         trend_flag = True
-        trend_cap = int(_pn[0])
+        trend_cap = int(latest_number)
         trend_note = (
-            f"连升三期（{_pn[2]:02d}→{_pn[1]:02d}→{_pn[0]:02d}）后次日回落概率 92.3%，"
+            f"连升三期（{_pn[1]:02d}→{_pn[0]:02d}→{latest_number:02d}）后次日回落概率 92.3%，"
             f"大于 {trend_cap} 的号码已降权，建议手动确认后再下单"
         )
 
