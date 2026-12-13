@@ -251,25 +251,36 @@ def _build_heavy_copy_text(
     picks: list[dict[str, Any]],
     heavy_picks: list[dict[str, Any]],
 ) -> str:
-    """生成基础平推与额外加注分开列示的完整实战单。"""
-    mode = _mode_number(pattern_mode)
-    base_numbers = "、".join(f"{int(p['number']):02d}" for p in picks)
-    base_total = mode * 5
-    heavy_total = sum(int(p["add_amount"]) for p in heavy_picks)
+    """生成基础平推与额外加注分开列示的完整实战单。
+
+    号码用短横连接、金额直接跟在号码后（不加冒号），按基础注金额分组。
+    """
+    groups: list[tuple[int, list[int]]] = []
+    group_index: dict[int, int] = {}
+    for p in picks:
+        amount = int(p["base_amount"])
+        num = int(p["number"])
+        if amount in group_index:
+            groups[group_index[amount]][1].append(num)
+        else:
+            group_index[amount] = len(groups)
+            groups.append((amount, [num]))
     lines = [
-        f"基础平推（{mode}码）：",
-        f"{base_numbers}：各5元；",
-        "重炮加注：",
+        f"{'-'.join(f'{n:02d}' for n in sorted(numbers))}"
+        f"{'各' if len(numbers) > 1 else ''}{amount}元；"
+        for amount, numbers in groups
     ]
+    heavy_total = sum(int(p["add_amount"]) for p in heavy_picks)
+    total = sum(int(p["amount"]) for p in picks)
     if heavy_picks:
         lines.extend(
-            f"{int(p['number']):02d}（{p['label']}）：再加{int(p['add_amount'])}元，"
+            f"{int(p['number']):02d}（{p['label']}）再加{int(p['add_amount'])}元，"
             f"单压{int(p['amount'])}元；"
             for p in heavy_picks
         )
     else:
         lines.append("本期无合格重炮，不加注；")
-    lines.append(f"加注小计：{heavy_total}元；总投注：{base_total + heavy_total}元。")
+    lines.append(f"加注小计{heavy_total}元；总投注{total}元。")
     return "\n".join(lines)
 
 

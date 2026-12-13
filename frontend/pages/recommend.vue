@@ -536,12 +536,12 @@ function buildSelectionCopyText(picks: Array<{ number: number; amount: number }>
       groups[idx].numbers.push(number)
     }
   }
-  // 格式与用户粘贴样例一致：独额「号：N元；」/ 同额「号、号：各N元；」，无合计行
+  // 号码用短横连接，金额直接跟在号码后（不加冒号）
   const lines: string[] = []
   for (const group of groups) {
     const joined = group.numbers.map(pad).join('-')
-    if (group.numbers.length === 1) lines.push(`${joined}：${group.amount}元；`)
-    else lines.push(`${joined}：各${group.amount}元；`)
+    if (group.numbers.length === 1) lines.push(`${joined}${group.amount}元；`)
+    else lines.push(`${joined}各${group.amount}元；`)
   }
   return lines.join('\n')
 }
@@ -581,21 +581,19 @@ const heavyAddTotal = computed(() =>
 /** 重炮单与当前勾选共用一份号码和最终金额，取消勾选后不会残留加注。 */
 const currentHeavyCopyText = computed(() => {
   if (!selectionTicketPicks.value.length) return ''
-  const baseNumbers = selectionTicketPicks.value.map(pick => pad(pick.number)).join('-')
   const lines = [
     `【${patternMode.value}码】`,
-    `基础平推（${selectionTicketPicks.value.length}码）：`,
-    `${baseNumbers}：各5元；`,
-    '重炮加注：',
+    buildSelectionCopyText(selectionTicketPicks.value),
+    '重炮加注',
   ]
   if (heavyTicketPicks.value.length) {
     for (const pick of heavyTicketPicks.value) {
-      lines.push(`${pad(pick.number)}（${pick.heavy_label}）：再加${pick.add_amount}元，单压${pick.amount}元；`)
+      lines.push(`${pad(pick.number)}（${pick.heavy_label}）再加${pick.add_amount}元，单压${pick.amount}元；`)
     }
   } else {
     lines.push('本期无合格重炮，不加注；')
   }
-  lines.push(`加注小计：${heavyAddTotal.value}元；总投注：${selectionTicketTotal.value}元。`)
+  lines.push(`加注小计${heavyAddTotal.value}元；总投注${selectionTicketTotal.value}元`)
   return lines.join('\n')
 })
 
