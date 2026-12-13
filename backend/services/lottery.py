@@ -3029,9 +3029,8 @@ def build_copy_text(
 
     格式：
     1. 头部标注（选号策略 + 阵型 + 手法 + 加注倍数）
-    2. 单号独额：``号码：金额元；``
-    3. 相同金额合并：``号1-号2：各金额元；``
-    4. 组间用中文分号，分号后换行
+    2. 相同金额合并：``号1-号2各金额元；``（单号同样带「各」，不加冒号）
+    3. 组间用中文分号，分号后换行
     """
     del mode
     if not picks:
@@ -3071,10 +3070,8 @@ def build_copy_text(
     body_lines: list[str] = []
     for amount, numbers in groups:
         joined = "-".join(format_number(n) for n in numbers)
-        if len(numbers) == 1:
-            body_lines.append(f"{joined}：{amount}元；")
-        else:
-            body_lines.append(f"{joined}：各{amount}元；")
+        # 号码短横连接、金额紧跟号码后，不加冒号；单号也带「各」
+        body_lines.append(f"{joined}各{amount}元；")
 
     lines = []
     if header_parts:

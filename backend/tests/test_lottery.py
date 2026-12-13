@@ -819,7 +819,7 @@ def test_single_mode_bets_whole_total_amount():
         assert result["picks"][0]["amount"] == expected_amount
         assert result["total_amount"] == expected_amount
         num = result["picks"][0]["number"]
-        assert result["copy_text"] == f"{num:02d}：{expected_amount}元；"
+        assert result["copy_text"] == f"{num:02d}各{expected_amount}元；"
 
 
 def test_single_mode_budget_ignores_configured_pick_count():
@@ -1036,8 +1036,8 @@ def test_even_copy_text_lists_amounts_when_total_not_divisible():
         {"number": 31, "amount": 33, "role_label": "防守"},
     ]
     text = build_copy_text(MODE_EVEN, picks)
-    assert "各34元" not in text
-    assert text == "09：34元；\n19-31：各33元；"
+    assert "09-19" not in text
+    assert text == "09各34元；\n19-31各33元；"
 
 
 def test_random_copy_text_lists_each_amount():
@@ -1047,7 +1047,7 @@ def test_random_copy_text_lists_each_amount():
         {"number": 31, "amount": 50, "role_label": "防守"},
     ]
     text = build_copy_text(MODE_RANDOM, picks)
-    assert text == "09：15元；\n19：35元；\n31：50元；"
+    assert text == "09各15元；\n19各35元；\n31各50元；"
 
 
 def test_even_copy_text_merges_equal_amounts():
@@ -1056,7 +1056,7 @@ def test_even_copy_text_merges_equal_amounts():
         {"number": 19, "amount": 10, "role_label": "次选"},
         {"number": 31, "amount": 10, "role_label": "防守"},
     ]
-    assert build_copy_text(MODE_EVEN, picks) == "09-19-31：各10元；"
+    assert build_copy_text(MODE_EVEN, picks) == "09-19-31各10元；"
 
 
 def test_copy_text_pads_single_digit_numbers():
@@ -1065,7 +1065,7 @@ def test_copy_text_pads_single_digit_numbers():
         {"number": 7, "amount": 15, "role_label": "主推"},
         {"number": 39, "amount": 15, "role_label": "次选"},
     ]
-    assert build_copy_text(MODE_WEIGHTED, picks) == "07-39：各15元；"
+    assert build_copy_text(MODE_WEIGHTED, picks) == "07-39各15元；"
 
 
 def test_copy_text_keeps_two_digit_numbers_unchanged():
@@ -1074,7 +1074,7 @@ def test_copy_text_keeps_two_digit_numbers_unchanged():
         {"number": 13, "amount": 20, "role_label": "主推"},
         {"number": 49, "amount": 30, "role_label": "次选"},
     ]
-    assert build_copy_text(MODE_EVEN, picks) == "13：20元；\n49：30元；"
+    assert build_copy_text(MODE_EVEN, picks) == "13各20元；\n49各30元；"
 
 
 def test_format_number_helper():
@@ -1107,10 +1107,10 @@ def test_copy_text_user_sample_format():
         {"number": 37, "amount": 3, "role_label": "防守"},
     ]
     assert build_copy_text(MODE_LADDER, picks) == (
-        "33：15元；\n"
-        "16-46-42：各10元；\n"
-        "03-29-31-32-49：各5元；\n"
-        "02-05-07-34-35-36-37：各3元；"
+        "33各15元；\n"
+        "16-46-42各10元；\n"
+        "03-29-31-32-49各5元；\n"
+        "02-05-07-34-35-36-37各3元；"
     )
 
 
