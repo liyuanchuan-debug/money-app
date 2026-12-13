@@ -512,7 +512,14 @@ def cmd_verify(args: argparse.Namespace) -> dict[str, Any]:
         f"记录 {result['records']} 条；链根（最后一条 record_hash）：{result['chain_root']}"
     )
     print(f"创世哈希：{result['genesis_hash']}")
-    print(f"结果：{'OK —— 哈希链与数据摘要全部一致' if result['ok'] else 'FAILED'}")
+    print(
+        f"结果：{'OK —— 哈希链完整' if result['ok'] else 'FAILED —— 记录被改写或链断裂'}"
+    )
+    if result.get("data_drift"):
+        print(
+            f"提示：{len(result['data_drift'])} 处开奖前缀与当前开奖表不一致"
+            "（通常是事后纠正 / 补录；账本记录未改，链仍完整）"
+        )
     for detail in result["details"]:
         mark = "[OK]  " if detail["ok"] else "[FAIL]"
         print(f"  {mark} 第 {detail['period']} 期  record_hash {str(detail['record_hash'])[:16]}…")

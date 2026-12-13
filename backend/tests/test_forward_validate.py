@@ -190,6 +190,23 @@ def test_verify_detects_a_shortened_available_prefix() -> None:
     assert any("期数不符" in problem or "摘要" in problem for problem in result["problems"])
 
 
+def test_historical_draw_correction_is_drift_not_failure() -> None:
+    """事后纠正 / 补录历史开奖：链仍完整，只报数据漂移，不能把账本判死。"""
+    draws = synthetic_draws(30)
+    ledger = freeze(draws, [31])
+    corrected = [
+        {**row, "special_number": (int(row["special_number"]) % 49) + 1}
+        if int(row["period"]) == 30
+        else row
+        for row in draws
+    ]
+    result = FL.verify_ledger(ledger, corrected)
+    assert result["ok"] is True, result["chain_problems"]
+    assert result["chain_problems"] == []
+    assert result["data_status"] == "DRIFT"
+    assert result["data_drift"]
+
+
 # --------------------------------------------------------------------------- #
 # 无前视（no look-ahead）
 # --------------------------------------------------------------------------- #

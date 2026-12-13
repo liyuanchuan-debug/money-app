@@ -1069,12 +1069,24 @@ def next_undrawn_periods(
 def verify_ledger(
     ledger: Mapping[str, Any], draws: Sequence[Mapping[str, Any]]
 ) -> dict[str, Any]:
-    """逐条重算 ``record_hash`` 与 ``data_digest``，返回结构化校验结果。"""
+    """逐条重算 ``record_hash`` 与 ``data_digest``，返回结构化校验结果。
+
+    两类发现分开报：
+
+    - ``chain_problems``（硬失败）：记录被改写 / 链断裂 / 无前视凭证被破坏；
+    - ``data_drift``（提示）：该期的可用前缀与**当前**开奖表已不一致 —— 通常是
+      后来纠正 / 补录了历史开奖。账本记录没改，链仍然完整，只是它当时看到的数据
+      已经变了。``ok`` 只看链，所以日常纠正不会把账本判死。
+    """
     problems: list[str] = []
+    chain_problems: list[str] = []
+    data_drift: list[str] = []
     if int(ledger.get("version", 0)) != LEDGER_VERSION:
         problems.append(f"账本版本不是 {LEDGER_VERSION}：{ledger.get('version')!r}")
+        chain_problems.append(problems[-1])
     if ledger.get("genesis_hash") != GENESIS_HASH:
         problems.append("genesis_hash 与本协议不一致")
+        chain_problems.append(problems[-1])
 
     records = list(ledger.get("records") or [])
     expected_prev = GENESIS_HASH
@@ -1083,6 +1095,7 @@ def verify_ledger(
     derived_flags = independence_report(ledger)["by_period"]
     for index, record in enumerate(records):
         record_problems: list[str] = []
+        record_drift: list[str] = []
         period = int(record.get("period", -1))
         if str(record.get("prev_hash")) != expected_prev:
             record_problems.append("prev_hash 与上一条 record_hash 不一致（链断裂）")
@@ -1092,20 +1105,20 @@ def verify_ledger(
         try:
             available = available_rows(int(record["available_last_period"]), draws)
             if len(available) != int(record["available_length"]):
-                record_problems.append(
+                record_drift.append(
                     f"可用前缀期数不符：账本记 {record['available_length']}，"
-                    f"按截止期重算得 {len(available)}"
+                    f"按截止期重算得 {len(available)}（后续补录 / 删除过开奖）"
                 )
             if int(record["available_length"]) != int(record["period_index"]):
                 record_problems.append("available_length != period_index（无前视凭证被破坏）")
             if available_digest(available) != str(record["available_digest"]):
-                record_problems.append("available_digest 重算不一致（开奖前缀被改写）")
+                record_drift.append("available_digest 重算不一致（当期之后开奖被修正过）")
             if data_digest(
                 available,
                 record["settings"],
                 [str(entry["strategy"]) for entry in record["strategies"]],
             ) != str(record["data_digest"]):
-                record_problems.append("data_digest 重算不一致（输入数据或配置被改写）")
+                record_drift.append("data_digest 重算不一致（开奖前缀或配置被修正过）")
             leaked = [int(row["period"]) for row in available if int(row["period"]) >= period]
             if leaked:
                 record_problems.append(
@@ -1146,14 +1159,22 @@ def verify_ledger(
                 "period": period,
                 "record_hash": record.get("record_hash"),
                 "ok": not record_problems,
-                "problems": record_problems,
+                "problems": [*record_problems, *record_drift],
+                "chain_problems": record_problems,
+                "data_drift": record_drift,
             }
         )
         problems.extend(f"第 {period} 期：{text}" for text in record_problems)
+        problems.extend(f"第 {period} 期：{text}" for text in record_drift)
+        chain_problems.extend(f"第 {period} 期：{text}" for text in record_problems)
+        data_drift.extend(f"第 {period} 期：{text}" for text in record_drift)
         expected_prev = str(record.get("record_hash"))
 
     return {
-        "ok": not problems,
+        "ok": not chain_problems,
+        "data_status": "OK" if not data_drift else "DRIFT",
+        "chain_problems": chain_problems,
+        "data_drift": data_drift,
         "version": ledger.get("version"),
         "genesis_hash": GENESIS_HASH,
         "records": len(records),
@@ -1489,7 +1510,10 @@ def status_payload(
         **scoring,
         "integrity_ok": verification["ok"],
         "chain_root": verification["chain_root"],
-        "integrity_problems": verification["problems"],
+        "integrity_problems": verification["chain_problems"],
+        # 开奖被事后纠正过：链仍完整，只是当时看到的前缀与现在不一致
+        "data_status": verification["data_status"],
+        "data_drift": verification["data_drift"],
         # 真实样本量：raw（冻结条目）vs 有效独立（去重后）—— 让用户随时看到真数字
         "frozen_rows_by_strategy": {
             sid: block["frozen_rows"] for sid, block in scoring["strategies"].items()
