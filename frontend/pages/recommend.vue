@@ -169,6 +169,52 @@ const picksByPeriod = computed(() => {
   return map
 })
 
+/**
+ * 本期收益测算：只读当期票面的真实金额。
+ *
+ * 为什么不按「命中率 × 满额」算：重炮只压在少数几个号上，命中底注号的回收
+ * 覆盖不了总投入 —— 344 期开 13、13 只压 5 元就是典型。这里直接逐号列出
+ * 「中了回收多少、净盈亏多少」，并标出真正能盈利的保本号。
+ */
+const oddsValue = computed(() => {
+  const value = Number(settings.value?.odds)
+  return Number.isFinite(value) && value > 0 ? value : 47
+})
+
+const totalStake = computed(() => {
+  const staked = Number(result.value?.staked_total)
+  if (Number.isFinite(staked) && staked > 0) return staked
+  return (result.value?.picks ?? []).reduce((sum, pick) => sum + (Number(pick.amount) || 0), 0)
+})
+
+const profitRows = computed(() => {
+  const stake = totalStake.value
+  return (result.value?.picks ?? [])
+    .map((pick) => {
+      const amount = Number(pick.amount) || 0
+      const payout = amount * oddsValue.value
+      return {
+        number: pick.number,
+        amount,
+        net: payout - stake,
+        breakEven: stake > 0 && payout >= stake,
+        heavy: !!pick.heavy_label,
+      }
+    })
+    .sort((a, b) => b.amount - a.amount)
+})
+
+const breakEvenCount = computed(() => profitRows.value.filter(row => row.breakEven).length)
+const bestNet = computed(() =>
+  profitRows.value.length ? Math.max(...profitRows.value.map(row => row.net)) : 0)
+const worstNet = computed(() =>
+  profitRows.value.length ? Math.min(...profitRows.value.map(row => row.net)) : 0)
+
+function signedYuan(value: number): string {
+  const rounded = Math.round(value)
+  return `${rounded > 0 ? '+' : ''}${rounded}`
+}
+
 function parseDrawDayUtc(iso: string): number | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso).trim())
   if (!match) return null
@@ -2503,6 +2549,46 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 </div>
                 <code class="mt-2 block whitespace-pre-wrap break-words rounded border border-white/5 bg-black/30 px-2 py-1.5 font-mono text-[10px] leading-4 text-slate-500">{{ currentHeavyCopyText }}</code>
               </div>
+            </div>
+
+            <!-- 本期收益测算：每个号中了能回收多少、净盈亏多少 -->
+            <div
+              v-if="profitRows.length && totalStake > 0"
+              class="relative mt-1 border-t border-white/5 px-3 py-2"
+            >
+              <div class="mb-1.5 flex flex-wrap items-center gap-2">
+                <span class="text-[11px] font-black tracking-widest text-emerald-200">本期收益测算</span>
+                <span class="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10px] font-bold text-slate-300">
+                  投入 ¥{{ totalStake }} · 赔率 {{ oddsValue }}
+                </span>
+                <span class="rounded border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                  保本号 {{ breakEvenCount }} / {{ profitRows.length }}
+                </span>
+              </div>
+              <div class="grid gap-1 sm:grid-cols-2">
+                <div
+                  v-for="row in profitRows"
+                  :key="row.number"
+                  class="flex items-center justify-between rounded-lg border px-2 py-1 text-[11px]"
+                  :class="row.breakEven
+                    ? 'border-emerald-400/30 bg-emerald-500/[0.07]'
+                    : 'border-white/5 bg-white/[0.02]'"
+                >
+                  <span class="num font-bold text-slate-200">
+                    {{ pad(row.number) }}
+                    <span class="ml-1 text-[10px] font-medium text-slate-400">压 ¥{{ row.amount }}</span>
+                    <span v-if="row.heavy" class="ml-1 text-[9px] font-black text-amber-300">重炮</span>
+                  </span>
+                  <span
+                    class="num font-black"
+                    :class="row.net >= 0 ? 'text-emerald-300' : 'text-slate-500'"
+                  >{{ signedYuan(row.net) }}</span>
+                </div>
+              </div>
+              <p class="mt-1.5 text-[10px] leading-snug text-slate-500">
+                绿色才是保本号：命中它们才真正盈利；开在非保本号上，即使中奖也是亏的。
+                当前最好 <span class="num text-emerald-300">{{ signedYuan(bestNet) }}</span>、最差 <span class="num text-slate-400">{{ signedYuan(worstNet) }}</span>。
+              </p>
             </div>
 
             <!-- 投注串：默认保留当前阵型金额，自定义勾选后同步号码与重算金额 -->
