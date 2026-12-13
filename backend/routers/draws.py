@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 from dependencies import actor_user_id, require_actor, require_admin
 from repository import DRAW_ACTION_CORRECT, get_store
 from routers.lottery import generate_all_pattern_recommendations
+from services.forward_auto import freeze_next_hunter
 from services.lottery import lattice_band_hit_stats
 from services.mark_six import (
     APP_TIMEZONE_NAME,
@@ -315,6 +316,8 @@ async def quick_add_draw(
         admin,
         base_period=base_period,
     )
+    # 前瞻账本：录完开奖即刻冻结下一期 8 码票面（幂等、失败不影响录入）
+    background_tasks.add_task(freeze_next_hunter, base_period=base_period)
     return {
         **decorated,
         "lattice_band": lattice_band,

@@ -986,6 +986,30 @@ def test_forward_ledger_is_not_wired_into_lottery_module() -> None:
     assert not [name for name in vars(lottery) if "forward_ledger" in name]
 
 
+def test_forward_auto_is_only_wired_into_the_draw_entry_route() -> None:
+    """写侧桥只能被录入路由引用；推荐 / 选号路径一律看不到它。"""
+    routers = BACKEND_ROOT / "routers"
+    referencing = sorted(
+        path.name
+        for path in routers.rglob("*.py")
+        if "forward_auto" in path.read_text(encoding="utf-8")
+    )
+    assert referencing == ["draws.py"], (
+        f"forward_auto 只允许出现在 routers/draws.py，实际：{referencing}"
+    )
+    for relative in ("main.py", "services/lottery.py", "services/rule_engine.py", "services/mainline.py"):
+        path = BACKEND_ROOT / relative
+        if path.exists():
+            assert "forward_auto" not in path.read_text(encoding="utf-8"), (
+                f"{relative} 引用了 forward_auto：选号路径绝不能接触前瞻账本"
+            )
+    # 桥本身只能 import 账本层，不能反向 import 路由 / 推荐
+    bridge = (BACKEND_ROOT / "services" / "forward_auto.py").read_text(encoding="utf-8")
+    assert "from routers" not in bridge
+    assert "import routers" not in bridge
+    assert "rule_engine" not in bridge
+
+
 def test_stored_enums_are_english_or_numeric() -> None:
     """落盘字段（期号 / 策略 id / fit_role / 模式 / 选号 / 金额 / 摘要）禁止汉字。"""
     draws = synthetic_draws(20)
