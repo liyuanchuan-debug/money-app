@@ -495,17 +495,34 @@ def generate_recommendation(
         limit=heavy_limit,
     )
     heavy_by_number = {int(p["number"]): p for p in heavy_picks}
+
+    def _base_stake(number: int) -> int:
+        """基础注分档（元）：极寒 6、起爆点 5、其余 3。
+
+        - 极寒：遗漏 ≥60 天，资金押反转
+        - 起爆点：活跃 5–15 天（引擎活跃池最高优先级）
+        - 其余：活跃 0–4 / 16–20 天，最低档 3 元
+        """
+        days_omit = days.get(number, 0)
+        if days_omit >= 60:
+            return 6
+        if 5 <= days_omit <= 15:
+            return 5
+        return 3
+
     picks = []
     for number in selection["final_codes"]:
         heavy = heavy_by_number.get(number)
         reason = _make_reason(number, selection, days, latest_number, tail_heat)
         if heavy:
             reason = f"{reason}·{heavy['label']}：{heavy['reason']}"
+        base_stake = _base_stake(number)
+        add_stake = int(heavy["add_amount"]) if heavy else 0
         picks.append({
             "number": number,
-            "base_amount": 5,
-            "add_amount": int(heavy["add_amount"]) if heavy else 0,
-            "amount": int(heavy["amount"]) if heavy else 5,
+            "base_amount": base_stake,
+            "add_amount": add_stake,
+            "amount": base_stake + add_stake,
             "heavy_label": str(heavy["label"]) if heavy else "",
             "role": "defense",
             "reason": reason,
@@ -536,39 +553,32 @@ def generate_recommendation(
             p["base_amount"] = 0
             p["add_amount"] = 0
             p["amount"] = 0
-        # heavy_picks 金额也清零
-        for hp in heavy_picks:
-            hp["add_amount"] = 0
-            hp["amount"] = 0
     elif multiplier > 1:
-        # 每注的"加注部分"（即 amount - base_amount）× multiplier
-        # base_amount 保持 5 不变（因为基础注是必须的，加倍的是"在基础之上多投多少"）
+        # 只放大"重炮加注部分"，基础注按 3/5/6 分档原样保留
         for p in picks:
-            base = p["base_amount"]  # 永远是 5
-            extra = p["amount"] - base  # 重炮加注出来的部分
-            # 总金额 = base + extra × multiplier
-            p["amount"] = int(base + extra * multiplier)
+            base = p["base_amount"]
+            p["amount"] = int(base + p["add_amount"] * multiplier)
             if p["add_amount"] > 0:
                 p["add_amount"] = p["amount"] - base
-        for hp in heavy_picks:
-            base = 5
-            extra = hp["amount"] - base
-            hp["amount"] = int(base + extra * multiplier)
-            hp["add_amount"] = hp["amount"] - base
 
     # ========== 方案 A：1.5× 档按半注执行 ==========
     # 1.5× 档实测命中 16.1%，8 码盈亏平衡 17.0%，只差 0.9pp（统计上无法区分）。
     # 完全空仓会让出手频率掉到约 39% 且长期空窗；改为半注参与：
-    # 保留出手频率，单期暴露减半，期望损耗同样减半。
+    # 基础注降一档（6→5、5→3、3→3，最低 3 元），重炮加注减半。
     if not blocked and multiplier and 1.4 <= multiplier < 4.5:
-        half_base = max(1, int(round(5 * 0.5)))  # 基础注 5 元 → 2 元
         for p in picks:
-            p["amount"] = max(1, int(round(p["amount"] * 0.5)))
-            p["base_amount"] = min(p["amount"], half_base)
-            p["add_amount"] = max(0, p["amount"] - p["base_amount"])
-        for hp in heavy_picks:
-            hp["amount"] = max(1, int(round(hp["amount"] * 0.5)))
-            hp["add_amount"] = max(0, hp["amount"] - half_base)
+            base = p["base_amount"]
+            p["base_amount"] = 5 if base >= 6 else 3
+            p["add_amount"] = max(0, int(round(p["add_amount"] * 0.5)))
+            p["amount"] = p["base_amount"] + p["add_amount"]
+
+    # heavy_picks 金额与 picks 对齐（分档后基础注不再固定 5 元）
+    _pick_by_number = {int(p["number"]): p for p in picks}
+    for hp in heavy_picks:
+        src = _pick_by_number.get(int(hp["number"]))
+        if src is not None:
+            hp["amount"] = src["amount"]
+            hp["add_amount"] = src["add_amount"]
 
     return {
         "picks": picks,

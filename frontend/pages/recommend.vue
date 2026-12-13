@@ -562,9 +562,9 @@ const selectionTicketPicks = computed(() => {
     const original = originalPicks.get(number)
     return {
       number,
-      base_amount: 5,
+      base_amount: original?.base_amount ?? 3,
       add_amount: original?.add_amount ?? 0,
-      amount: original?.amount ?? 5,
+      amount: original?.amount ?? 3,
       heavy_label: original?.heavy_label ?? '',
       heavy_reason: heavyReasons.get(number) ?? '',
     }
