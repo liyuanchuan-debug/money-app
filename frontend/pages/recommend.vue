@@ -1474,6 +1474,13 @@ function chipIcon(_p: any): string {
   return ''
 }
 
+/** 避热肖：本期被降权但仍入选的号码（需手动确认） */
+const hotZodiacWarnNumbers = computed(() =>
+  (result.value?.picks ?? [])
+    .filter((pick) => pick.hot_zodiac_warn)
+    .map((pick) => pad(pick.number))
+    .join('、')
+)
 /** 连升三期软约束：本期被降权但仍入选的号码（需手动确认） */
 const trendWarnNumbers = computed(() =>
   (result.value?.picks ?? [])
@@ -2112,6 +2119,30 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     </p>
                     <p v-if="trendWarnNumbers" class="mt-0.5 text-[10px] font-semibold text-amber-300">
                       ⚠ 受影响号码：{{ trendWarnNumbers }} —— 请手动确认后再决定是否下单
+                    </p>
+                  </div>
+                </div>
+
+                <!-- === 避热肖软约束（近10期最热生肖降权 + 手动确认提示） === -->
+                <div
+                  v-if="result.hot_zodiac_label"
+                  class="relative mt-2 flex items-start gap-2 overflow-hidden rounded-lg border border-fuchsia-400/30 bg-fuchsia-400/[0.05] py-1.5 pl-3 pr-2.5"
+                >
+                  <span class="absolute inset-y-0 left-0 w-[3px] bg-fuchsia-400" />
+                  <span
+                    class="relative mt-0.5 shrink-0 rounded bg-fuchsia-400 px-1 py-[1px] text-[9px] font-black tracking-wide text-fuchsia-950"
+                  >
+                    避热肖
+                  </span>
+                  <div class="relative min-w-0 flex-1">
+                    <p class="text-[10px] leading-relaxed text-fuchsia-200/90">
+                      {{ result.hot_zodiac_note }}
+                    </p>
+                    <p
+                      v-if="hotZodiacWarnNumbers"
+                      class="mt-0.5 text-[10px] font-semibold text-fuchsia-300"
+                    >
+                      ⚠ 热肖号仍入选：{{ hotZodiacWarnNumbers }} —— 请手动确认后再决定是否下单
                     </p>
                   </div>
                 </div>

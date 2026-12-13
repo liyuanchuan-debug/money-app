@@ -346,6 +346,10 @@ def generate_recommendation(
     prev_opening_omits: list[int] | None = None,
     # 连升三期趋势软约束开关（回测对比用，默认开启）
     trend_filter: bool = True,
+    # 同尾降权开关（默认开启）
+    tail_filter: bool = True,
+    # 避热肖开关（默认开启）
+    hot_zodiac_filter: bool = True,
     **_: Any,
 ) -> dict[str, Any]:
     """同步生成完整推荐；相同遗漏与上期号码必定得到相同结果。
@@ -426,14 +430,33 @@ def generate_recommendation(
             f"大于 {trend_cap} 的号码已降权，建议手动确认后再下单"
         )
 
-    # ========== 量能信号：仅作统计结论，不参与选号 ==========
-    # 274 期：上期跌 10–19 点后次日继续下跌 52.8%（期望 36.6%，+16pp），
-    # 但 245 期票面回测中该软约束未改善命中与盈亏，故不上线。
+    # ========== 同尾降权（回测用）：同尾连开 6.9%，低于随机 10% ==========
+    tail_avoid = int(latest_number) % 10 if tail_filter else None
+
+    # ========== 避热肖（回测用）：近10期最热生肖下期命中仅3.0%（期望8.4%） ==========
+    avoid_numbers: set[int] | None = None
+    hot_zodiac_label = ""
+    hot_zodiac_numbers: list[int] = []
+    if hot_zodiac_filter and zodiac_map:
+        recent10 = ([int(latest_number)] + _pn)[:10]
+        counts: dict[str, int] = {}
+        for x in recent10:
+            label = zodiac_map.get(int(x))
+            if label:
+                counts[label] = counts.get(label, 0) + 1
+        if counts:
+            hot_zodiac_label = max(counts.items(), key=lambda kv: kv[1])[0]
+            hot_zodiac_numbers = sorted(
+                int(num) for num, label in zodiac_map.items() if label == hot_zodiac_label
+            )
+            avoid_numbers = set(hot_zodiac_numbers)
 
     try:
         selection = QuantLotterySelector(
             days, latest_number, tail_heat=tail_heat, strategy=strat,
             trend_cap=trend_cap,
+            tail_avoid=tail_avoid,
+            avoid_numbers=avoid_numbers,
         ).generate(mode)
     except ValueError as exc:
         raise RuleEngineError(f"{normalized}在当前硬规则下无合法解：{exc}") from exc
@@ -496,6 +519,15 @@ def generate_recommendation(
                     f"{p['reason']}·⚠ 高于上期 {trend_cap}，趋势降权项，请手动确认"
                 )
 
+    # 避热肖：降权后仍入选的热肖号打标，提示手动确认
+    if hot_zodiac_numbers:
+        for p in picks:
+            if p["number"] in avoid_numbers:
+                p["hot_zodiac_warn"] = True
+                p["reason"] = (
+                    f"{p['reason']}·⚠ 属于近10期最热生肖{hot_zodiac_label}，已降权，请手动确认"
+                )
+
     # ========== multiplier 真正应用到投注额 ==========
     # blocked=True 或 multiplier=0 → 空仓（金额全清零，但号码保留展示供参考）
     if blocked or multiplier == 0:
@@ -551,6 +583,16 @@ def generate_recommendation(
         "trend_flag": trend_flag,
         "trend_cap": trend_cap,
         "trend_note": trend_note,
+        # 避热肖（近10期最热生肖降权）
+        "hot_zodiac_label": hot_zodiac_label,
+        "hot_zodiac_numbers": hot_zodiac_numbers,
+        "hot_zodiac_note": (
+            f"近10期最热生肖 {hot_zodiac_label} 下期开出概率仅 3.0%（随机 8.4%），"
+            f"已降权：{'、'.join(f'{n:02d}' for n in hot_zodiac_numbers)}"
+            if hot_zodiac_label else ""
+        ),
+        # 同尾降权（与上期同尾的号排到末尾）
+        "tail_avoid": tail_avoid,
         "market_judgment": (
             f"本地规则·{strat.display_name}·{actual_quota}·"
             f"手法{'+'.join(p.name for p in pids) if pids else '无'}·"

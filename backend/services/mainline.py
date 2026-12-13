@@ -32,6 +32,8 @@ class QuantLotterySelector:
         tail_heat: dict[int, int] | None = None,
         strategy: Strategy | StrategyName | None = None,
         trend_cap: int | None = None,
+        tail_avoid: int | None = None,
+        avoid_numbers: set[int] | None = None,
     ) -> None:
         try:
             self.omission_data = {
@@ -57,6 +59,10 @@ class QuantLotterySelector:
         )
         # 连升三期趋势软约束：> trend_cap 的号码在池内排到末尾（不剔除）
         self.trend_cap = int(trend_cap) if trend_cap is not None else None
+        # 同尾降权（回测用）：与上期同尾的号排到末尾
+        self.tail_avoid = int(tail_avoid) if tail_avoid is not None else None
+        # 避热肖（回测用）：近 10 期最热生肖的号码排到末尾
+        self.avoid_numbers = set(avoid_numbers) if avoid_numbers else set()
         # QuantLotterySelector 构造器兼容层：
         # 测试和旧代码不显式传 strategy 时走 baseline；
         # rule_engine 入口显式传 strategy=aggro 或通过参数透传。
@@ -72,8 +78,12 @@ class QuantLotterySelector:
         return lo <= days <= hi
 
     def _trend_penalty(self, number: int) -> int:
-        """连升三期软约束：大于最新值的号排到本池末尾（0 正常，1 降权）。"""
+        """软约束降权（0 正常，1 降权）。"""
         if self.trend_cap is not None and number > self.trend_cap:
+            return 1
+        if self.tail_avoid is not None and number % 10 == self.tail_avoid:
+            return 1
+        if number in self.avoid_numbers:
             return 1
         return 0
 

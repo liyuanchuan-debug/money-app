@@ -174,6 +174,8 @@ export interface Pick {
   reason?: string
   /** 连升三期软约束：该号大于最新值、已降权但仍入选，需手动确认 */
   trend_warn?: boolean
+  /** 避热肖软约束：该号属于近10期最热生肖、已降权但仍入选 */
+  hot_zodiac_warn?: boolean
   is_repeat_zodiac: boolean
   /** 上期出过的号（重号）：不避开、只降权，命中时前端标「重号」 */
   is_repeat_number?: boolean
@@ -369,6 +371,14 @@ export interface RecommendResult {
   trend_cap?: number | null
   /** 趋势提示文案（含手动确认提醒） */
   trend_note?: string
+  /** 避热肖：近10期最热生肖名称 */
+  hot_zodiac_label?: string
+  /** 避热肖：该生肖对应的号码（已降权） */
+  hot_zodiac_numbers?: number[]
+  /** 避热肖提示文案 */
+  hot_zodiac_note?: string
+  /** 同尾降权：上期尾数（该尾号码已降权） */
+  tail_avoid?: number | null
   /** 本期阵型及各档位号码（老后端可能缺该字段） */
   formation?: {
     pattern_mode: string

@@ -361,7 +361,8 @@ async def post_recommend(
         history_tail = specials
     else:
         history_tail = specials[1:]
-    previous_numbers = history_tail[:5]
+    # 近 10 期（首位为最新一期）；避热肖需要 10 期窗口，其余规则只取前 5 位
+    previous_numbers = history_tail[:10]
 
     # 最新6肖：从最新一期开始倒序遍历，生肖去重后取前6个。
     zodiac_6_recent: list[dict] = []
@@ -1342,6 +1343,10 @@ async def post_recommend(
         "trend_flag": ai_result.get("trend_flag", False),
         "trend_cap": ai_result.get("trend_cap"),
         "trend_note": ai_result.get("trend_note", ""),
+        "hot_zodiac_label": ai_result.get("hot_zodiac_label", ""),
+        "hot_zodiac_numbers": ai_result.get("hot_zodiac_numbers", []),
+        "hot_zodiac_note": ai_result.get("hot_zodiac_note", ""),
+        "tail_avoid": ai_result.get("tail_avoid"),
         "multiplier": ai_result.get("multiplier", 1.0),
         "detected_patterns": ai_result.get("detected_patterns", []),
         "badge": ai_result.get("badge", ""),
