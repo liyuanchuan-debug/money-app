@@ -1903,19 +1903,19 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
           <GlassPanel
             padding="sm"
             rounded="2xl"
-            class="holo-card holo-scan overflow-hidden"
+            class="holo-card overflow-hidden"
             :class="
               result.bet_advice === 'bet'
-                ? 'ring-2 ring-emerald-400/45 shadow-[0_0_42px_rgba(16,185,129,0.22)]'
+                ? 'ring-1 ring-emerald-400/35 shadow-[0_0_28px_rgba(16,185,129,0.12)]'
                 : result.bet_advice === 'skip'
-                  ? 'ring-1 ring-slate-500/20'
+                  ? 'ring-1 ring-slate-600/25'
                   : ''
             "
           >
             <!-- 标题行 -->
             <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2">
-                <h2 class="text-base font-medium text-white">财富密码</h2>
+                <h2 class="text-[15px] font-semibold tracking-[0.08em] text-white">财富密码</h2>
                 <span class="rounded-lg bg-aqua-400/10 px-2 py-1 text-[11px] font-medium text-aqua-200 ring-1 ring-aqua-400/25">
                   双极轮动 · {{ result.pattern_label || '8码' }} · 基础5元
                 </span>
@@ -1937,7 +1937,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               </div>
               <!-- ========== ① 顶部行情状态大横幅（最醒目） ========== -->
               <div
-                class="relative w-full overflow-hidden rounded-xl border-2 px-4 py-3"
+                class="relative w-full overflow-hidden rounded-xl border px-4 py-2.5"
                 :class="statusBannerClass(result)"
               >
                 <!-- 动态发光背景 -->
@@ -2024,77 +2024,63 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
 
                 <!-- === 判定依据说明（所有状态都显示） === -->
                 <div
-                  class="relative mt-2 rounded-md border px-3 py-1.5"
+                  class="relative mt-2 border-l-2 pl-2.5"
                   :class="
-                    isStopped(result) ? 'border-red-400/40 bg-red-950/40' :
-                    isMaxBull(result) ? 'border-emerald-400/40 bg-emerald-950/40' :
-                    'border-slate-400/30 bg-slate-800/40'
+                    isStopped(result) ? 'border-red-400/60' :
+                    isMaxBull(result) ? 'border-emerald-400/60' :
+                    'border-slate-500/40'
                   "
                 >
                   <!-- 空仓/拦截依据 -->
-                  <p v-if="isStopped(result)" class="text-[11px] font-semibold leading-relaxed" :class="result.blocked ? 'text-red-200' : 'text-rose-200'">
+                  <p v-if="isStopped(result)" class="text-[11px] font-medium leading-relaxed text-red-200">
                     {{ result.block_reason || '检测到庄家收割手法或盘面无信号，系统强制拦截' }}
                   </p>
                   <!-- MAX BULL 依据 -->
-                  <p v-else-if="isMaxBull(result)" class="text-[11px] font-semibold leading-relaxed text-emerald-200">
-                    🔥 强信号触发（{{ strongestPattern(result) }}），历史平均 ROI +84.8% —— 建议 5× 极加注
+                  <p v-else-if="isMaxBull(result)" class="text-[11px] font-medium leading-relaxed text-emerald-200">
+                    强信号（{{ strongestPattern(result) }}）· 历史平均 ROI +84.8% · 建议 5× 极加注
                   </p>
                   <!-- LIGHT BULL 依据 -->
-                  <p v-else-if="(result.multiplier ?? 0) >= 1.5" class="text-[11px] font-semibold leading-relaxed text-amber-200">
-                    ⭐ 中等信号（{{ strongestPattern(result) }}），历史可赚但不及 P3 —— 建议 1.5-2× 轻加注
+                  <p v-else-if="(result.multiplier ?? 0) >= 1.5" class="text-[11px] font-medium leading-relaxed text-amber-200">
+                    中等信号（{{ strongestPattern(result) }}）· 建议 1.5× 轻加注
                   </p>
                   <!-- STANDARD 依据 -->
-                  <p v-else class="text-[11px] font-semibold leading-relaxed text-slate-300">
-                    ● 弱信号组合（{{ strongestPattern(result) }}），风险较高 —— 建议 1× 标准注或观望
+                  <p v-else class="text-[11px] font-medium leading-relaxed text-slate-300">
+                    弱信号组合（{{ strongestPattern(result) }}）· 建议 1× 标准注或观望
                   </p>
                 </div>
 
-                <!-- === 实盘执行建议（大横幅：5× 全打 / 仅 P10 的 1.5× 可打 / 其余空仓） === -->
+                <!-- === 实盘执行建议（5× 全打 / 仅 P10 的 1.5× 可打 / 其余空仓） === -->
                 <div
                   v-if="result.bet_advice"
-                  class="relative mt-2 overflow-hidden rounded-xl border px-3.5 py-2.5"
+                  class="relative mt-2 overflow-hidden rounded-lg border bg-slate-950/40 py-1.5 pl-3 pr-2.5"
                   :class="
                     result.bet_advice === 'bet'
-                      ? 'border-emerald-400/60 bg-gradient-to-r from-emerald-950/80 via-emerald-900/40 to-emerald-950/80 shadow-[0_0_24px_rgba(16,185,129,0.22)]'
-                      : 'border-slate-500/30 bg-gradient-to-r from-slate-900/80 via-slate-800/40 to-slate-900/80'
+                      ? 'border-emerald-400/25'
+                      : 'border-slate-600/25'
                   "
                 >
-                  <div
-                    class="pointer-events-none absolute inset-0 opacity-70"
-                    :class="
-                      result.bet_advice === 'bet'
-                        ? 'animate-pulse bg-[radial-gradient(circle_at_left,rgba(16,185,129,0.25),transparent_65%)]'
-                        : 'bg-[radial-gradient(circle_at_left,rgba(148,163,184,0.12),transparent_65%)]'
-                    "
+                  <span
+                    class="absolute inset-y-0 left-0 w-[3px]"
+                    :class="result.bet_advice === 'bet' ? 'bg-emerald-400' : 'bg-slate-500/70'"
                   />
-                  <div class="relative flex items-center gap-3">
+                  <div class="relative flex items-center gap-2.5">
                     <span
-                      class="text-2xl leading-none"
-                      :class="result.bet_advice === 'bet' ? 'animate-pulse' : ''"
+                      class="shrink-0 text-[11px] font-bold tracking-wide"
+                      :class="result.bet_advice === 'bet' ? 'text-emerald-300' : 'text-slate-400'"
                     >
-                      {{ result.bet_advice === 'bet' ? '🎯' : '💤' }}
+                      {{ result.bet_advice_label || (result.bet_advice === 'bet' ? '建议执行' : '建议跳过') }}
                     </span>
-                    <div class="min-w-0 flex-1">
-                      <p
-                        class="text-sm font-black tracking-wide"
-                        :class="result.bet_advice === 'bet' ? 'text-emerald-200' : 'text-slate-200'"
-                      >
-                        {{ result.bet_advice_label || (result.bet_advice === 'bet' ? '建议执行' : '建议跳过') }}
-                      </p>
-                      <p
-                        class="mt-0.5 text-[10px] leading-relaxed"
-                        :class="result.bet_advice === 'bet' ? 'text-emerald-100/80' : 'text-slate-400'"
-                      >
-                        {{ result.bet_advice_reason }}
-                      </p>
-                    </div>
+                    <span class="h-3 w-px shrink-0 bg-white/10" />
+                    <p
+                      class="min-w-0 flex-1 truncate text-[10px] leading-relaxed"
+                      :class="result.bet_advice === 'bet' ? 'text-emerald-100/80' : 'text-slate-400'"
+                      :title="result.bet_advice_reason"
+                    >
+                      {{ result.bet_advice_reason }}
+                    </p>
                     <span
-                      class="shrink-0 rounded-md px-2 py-1 text-[10px] font-black tracking-wider"
-                      :class="
-                        result.bet_advice === 'bet'
-                          ? 'bg-emerald-400 text-emerald-950'
-                          : 'bg-slate-700 text-slate-300'
-                      "
+                      class="shrink-0 font-mono text-[9px] font-bold tracking-[0.16em]"
+                      :class="result.bet_advice === 'bet' ? 'text-emerald-400/80' : 'text-slate-500'"
                     >
                       {{ (result.multiplier ?? 0) >= 4.5 ? 'SIGNAL A' : (result.bet_advice === 'bet' ? 'SIGNAL B' : 'HOLD') }}
                     </span>
@@ -2253,7 +2239,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
             <!-- 三档票据 · 赛博终端风 -->
             <div
               v-if="!noTicket"
-              class="overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-slate-900/40 via-slate-950/30 to-slate-900/40"
+              class="overflow-hidden rounded-xl border border-white/[0.07] bg-slate-950/25"
             >
               <!-- 1档 · 20元 主攻（金色大横幅 + 呼吸光） -->
               <div v-if="primaryPicks.length" class="relative">
