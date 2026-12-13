@@ -172,6 +172,8 @@ export interface Pick {
   heavy_label?: '' | '绝杀主攻' | '极寒接力' | '同尾奇兵' | '明牌妖王'
   /** AI 给这一注的推荐理由（可选） */
   reason?: string
+  /** 连升三期软约束：该号大于最新值、已降权但仍入选，需手动确认 */
+  trend_warn?: boolean
   is_repeat_zodiac: boolean
   /** 上期出过的号（重号）：不避开、只降权，命中时前端标「重号」 */
   is_repeat_number?: boolean
@@ -361,6 +363,12 @@ export interface RecommendResult {
   bet_advice_label?: string
   /** 执行建议依据（中文说明） */
   bet_advice_reason?: string
+  /** 连升三期趋势软约束是否触发 */
+  trend_flag?: boolean
+  /** 趋势分界值：大于该值的号码已被降权 */
+  trend_cap?: number | null
+  /** 趋势提示文案（含手动确认提醒） */
+  trend_note?: string
   /** 本期阵型及各档位号码（老后端可能缺该字段） */
   formation?: {
     pattern_mode: string

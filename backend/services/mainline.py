@@ -31,6 +31,7 @@ class QuantLotterySelector:
         last_win_num: int | None = None,
         tail_heat: dict[int, int] | None = None,
         strategy: Strategy | StrategyName | None = None,
+        trend_cap: int | None = None,
     ) -> None:
         try:
             self.omission_data = {
@@ -54,6 +55,8 @@ class QuantLotterySelector:
         self.strategy: Strategy = (
             strategy if isinstance(strategy, Strategy) else get_strategy(strategy)
         )
+        # 连升三期趋势软约束：> trend_cap 的号码在池内排到末尾（不剔除）
+        self.trend_cap = int(trend_cap) if trend_cap is not None else None
         # QuantLotterySelector 构造器兼容层：
         # 测试和旧代码不显式传 strategy 时走 baseline；
         # rule_engine 入口显式传 strategy=aggro 或通过参数透传。
@@ -67,6 +70,12 @@ class QuantLotterySelector:
     def _in_range(self, number: int, lo: int, hi: int) -> bool:
         days = self.omission_data[number]
         return lo <= days <= hi
+
+    def _trend_penalty(self, number: int) -> int:
+        """连升三期软约束：大于最新值的号排到本池末尾（0 正常，1 降权）。"""
+        if self.trend_cap is not None and number > self.trend_cap:
+            return 1
+        return 0
 
     def _active_order(self, number: int) -> tuple[int, int]:
         """活跃池内排序：黄金起爆点优先级最高。"""
@@ -165,7 +174,7 @@ class QuantLotterySelector:
         a_lo, a_hi = strat.active_range
         active_candidates = sorted(
             (n for n in candidate_numbers if self._in_range(n, a_lo, a_hi)),
-            key=self._active_order,
+            key=lambda n: (self._trend_penalty(n), self._active_order(n)),
         )
         if len(active_candidates) < active_quota:
             raise ValueError(
@@ -179,22 +188,25 @@ class QuantLotterySelector:
         if strat.name == "baseline" and strat.extreme_match_priority:
             extreme_candidates = sorted(
                 (n for n in candidate_numbers if self._in_range(n, e_lo, e_hi)),
-                key=self._extreme_order,
+                key=lambda n: (self._trend_penalty(n), self._extreme_order(n)),
             )
         else:
             extreme_candidates = sorted(
                 (n for n in candidate_numbers if self._in_range(n, e_lo, e_hi)),
-                key=self._cold_order,
+                key=lambda n: (self._trend_penalty(n), self._cold_order(n)),
             )
         extreme_pool = extreme_candidates[:extreme_quota]
 
         # 4) 次极寒/温号池（polar/aggro 里这个池也是极寒区；baseline 里是真温号）
         w_lo, w_hi = strat.warm_range
         used = {*active_pool, *extreme_pool}
-        warm_candidates = [
-            n for n in candidate_numbers
-            if self._in_range(n, w_lo, w_hi) and n not in used
-        ]
+        warm_candidates = sorted(
+            (
+                n for n in candidate_numbers
+                if self._in_range(n, w_lo, w_hi) and n not in used
+            ),
+            key=lambda n: (self._trend_penalty(n), n),
+        )
         warm_pool = warm_candidates[:warm_quota]
         used.update(warm_pool)
 

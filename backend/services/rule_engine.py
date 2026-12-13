@@ -344,6 +344,8 @@ def generate_recommendation(
     prev_number_opening_omit: int | None = None,
     # 上期之后各期开前 omit（最新在前，给 P2 极寒连杀用）
     prev_opening_omits: list[int] | None = None,
+    # 连升三期趋势软约束开关（回测对比用，默认开启）
+    trend_filter: bool = True,
     **_: Any,
 ) -> dict[str, Any]:
     """同步生成完整推荐；相同遗漏与上期号码必定得到相同结果。
@@ -408,9 +410,30 @@ def generate_recommendation(
     else:
         bet_advice, bet_advice_label = "skip", "建议跳过"
         bet_advice_reason = "非强信号期，历史收益接近打平，建议空仓"
+
+    # ========== 连升三期趋势软约束 ==========
+    # 274 期统计：连升三期后次日 < 最新值 92.3%（随机期望 73.3%，+19pp）。
+    # 只做降权（大于最新值的号排到各自池子末尾），不硬剔除，避免掏空极寒池。
+    trend_flag = False
+    trend_cap: int | None = None
+    trend_note = ""
+    _pn = list(previous_numbers or [])
+    if trend_filter and len(_pn) >= 3 and _pn[0] > _pn[1] > _pn[2]:
+        trend_flag = True
+        trend_cap = int(_pn[0])
+        trend_note = (
+            f"连升三期（{_pn[2]:02d}→{_pn[1]:02d}→{_pn[0]:02d}）后次日回落概率 92.3%，"
+            f"大于 {trend_cap} 的号码已降权，建议手动确认后再下单"
+        )
+
+    # ========== 量能信号：仅作统计结论，不参与选号 ==========
+    # 274 期：上期跌 10–19 点后次日继续下跌 52.8%（期望 36.6%，+16pp），
+    # 但 245 期票面回测中该软约束未改善命中与盈亏，故不上线。
+
     try:
         selection = QuantLotterySelector(
-            days, latest_number, tail_heat=tail_heat, strategy=strat
+            days, latest_number, tail_heat=tail_heat, strategy=strat,
+            trend_cap=trend_cap,
         ).generate(mode)
     except ValueError as exc:
         raise RuleEngineError(f"{normalized}在当前硬规则下无合法解：{exc}") from exc
@@ -464,6 +487,15 @@ def generate_recommendation(
             "reason": reason,
         })
 
+    # 连升三期软约束：对降权后仍入选的高位号打标，提示用户手动确认
+    if trend_flag and trend_cap is not None:
+        for p in picks:
+            if p["number"] > trend_cap:
+                p["trend_warn"] = True
+                p["reason"] = (
+                    f"{p['reason']}·⚠ 高于上期 {trend_cap}，趋势降权项，请手动确认"
+                )
+
     # ========== multiplier 真正应用到投注额 ==========
     # blocked=True 或 multiplier=0 → 空仓（金额全清零，但号码保留展示供参考）
     if blocked or multiplier == 0:
@@ -515,6 +547,10 @@ def generate_recommendation(
         "bet_advice": bet_advice,          # "bet" / "skip"
         "bet_advice_label": bet_advice_label,
         "bet_advice_reason": bet_advice_reason,
+        # 连升三期趋势软约束（> cap 的号已降权，前端需提示手动确认）
+        "trend_flag": trend_flag,
+        "trend_cap": trend_cap,
+        "trend_note": trend_note,
         "market_judgment": (
             f"本地规则·{strat.display_name}·{actual_quota}·"
             f"手法{'+'.join(p.name for p in pids) if pids else '无'}·"
