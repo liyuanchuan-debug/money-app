@@ -405,7 +405,10 @@ def generate_recommendation(
         bet_advice_reason = "5× 强信号（P3 极寒回补），历史命中 32.8%，按系统金额执行"
     elif multiplier >= 1.4 and _codes == {"P10"}:
         bet_advice, bet_advice_label = "bet", "建议执行"
-        bet_advice_reason = "仅大小偏向单独触发，1.5× 期历史命中 30.8%，可执行"
+        bet_advice_reason = (
+            "仅大小偏向单独触发，1.5× 档实测命中 16.7%（随机 16.3%），"
+            "无优势，不建议加注"
+        )
     elif multiplier >= 1.4:
         bet_advice, bet_advice_label = "skip", "建议跳过"
         bet_advice_reason = (

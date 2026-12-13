@@ -2056,7 +2056,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   </p>
                   <!-- LIGHT BULL 依据 -->
                   <p v-else-if="(result.multiplier ?? 0) >= 1.5" class="text-[11px] font-medium leading-relaxed text-amber-200">
-                    中等信号（{{ strongestPattern(result) }}）· 建议 1.5× 轻加注
+                    弱信号（{{ strongestPattern(result) }}）· 1.5× 档实测命中 16.7%，接近随机，建议轻仓或跳过
                   </p>
                   <!-- STANDARD 依据 -->
                   <p v-else class="text-[11px] font-medium leading-relaxed text-slate-300">
