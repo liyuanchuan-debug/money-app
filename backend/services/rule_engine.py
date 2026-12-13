@@ -266,8 +266,7 @@ def _build_heavy_copy_text(
             group_index[amount] = len(groups)
             groups.append((amount, [num]))
     lines = [
-        f"{'-'.join(f'{n:02d}' for n in sorted(numbers))}"
-        f"{'各' if len(numbers) > 1 else ''}{amount}元；"
+        f"{'-'.join(f'{n:02d}' for n in sorted(numbers))}各{amount}元；"
         for amount, numbers in groups
     ]
     heavy_total = sum(int(p["add_amount"]) for p in heavy_picks)

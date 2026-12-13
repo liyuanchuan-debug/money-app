@@ -536,12 +536,11 @@ function buildSelectionCopyText(picks: Array<{ number: number; amount: number }>
       groups[idx].numbers.push(number)
     }
   }
-  // 号码用短横连接，金额直接跟在号码后（不加冒号）
+  // 号码用短横连接，金额直接跟在号码后（不加冒号，单号也带「各」）
   const lines: string[] = []
   for (const group of groups) {
     const joined = group.numbers.map(pad).join('-')
-    if (group.numbers.length === 1) lines.push(`${joined}${group.amount}元；`)
-    else lines.push(`${joined}各${group.amount}元；`)
+    lines.push(`${joined}各${group.amount}元；`)
   }
   return lines.join('\n')
 }
