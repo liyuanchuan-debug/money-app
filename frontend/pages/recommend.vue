@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+﻿﻿﻿﻿<script setup lang="ts">
 import type { DrawItem } from '~/composables/useApi'
 import {
   CHIP_MODE_OPTIONS,
@@ -2021,6 +2021,34 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   <p v-else class="text-[11px] font-semibold leading-relaxed text-slate-300">
                     ● 弱信号组合（{{ strongestPattern(result) }}），风险较高 —— 建议 1× 标准注或观望
                   </p>
+                </div>
+
+                <!-- === 实盘执行建议（5× 全打 / 仅 P10 的 1.5× 可打 / 其余空仓） === -->
+                <div
+                  v-if="result.bet_advice"
+                  class="relative mt-2 flex items-start gap-2 rounded-md border px-3 py-1.5"
+                  :class="
+                    result.bet_advice === 'bet'
+                      ? 'border-emerald-400/50 bg-emerald-950/50 shadow-[0_0_18px_rgba(16,185,129,0.18)]'
+                      : 'border-slate-500/30 bg-slate-800/60'
+                  "
+                >
+                  <span
+                    class="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-black tracking-wider"
+                    :class="
+                      result.bet_advice === 'bet'
+                        ? 'bg-emerald-400 text-emerald-950'
+                        : 'bg-slate-600 text-slate-100'
+                    "
+                  >
+                    {{ result.bet_advice_label || (result.bet_advice === 'bet' ? '建议执行' : '建议跳过') }}
+                  </span>
+                  <span
+                    class="text-[10px] leading-relaxed"
+                    :class="result.bet_advice === 'bet' ? 'text-emerald-200' : 'text-slate-300'"
+                  >
+                    {{ result.bet_advice_reason }}
+                  </span>
                 </div>
 
                 <!-- market_judgment 完整展示（代码生成、非 AI 编造） -->

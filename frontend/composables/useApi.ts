@@ -355,6 +355,12 @@ export interface RecommendResult {
   blocked?: boolean
   /** 拦截原因（中文，直接展示给用户） */
   block_reason?: string
+  /** 实盘执行建议：bet = 建议执行，skip = 建议跳过 */
+  bet_advice?: string
+  /** 执行建议标签（"建议执行" / "建议跳过"） */
+  bet_advice_label?: string
+  /** 执行建议依据（中文说明） */
+  bet_advice_reason?: string
   /** 本期阵型及各档位号码（老后端可能缺该字段） */
   formation?: {
     pattern_mode: string

@@ -388,6 +388,26 @@ def generate_recommendation(
     blocked = should_block(pids)  # 独立判断，不再依赖 multiplier == 0
     block_reason = _block_reason(pids) if blocked else ""
     action, badge, badge_color = _status_summary(pids)
+    # ========== 实盘执行建议（245 期过滤回测的落地规则） ==========
+    # 5× 期全打；1.5× 且仅 P10 单独触发时打；其余建议空仓等 5× 期。
+    _codes = {p.code for p in pids}
+    if blocked or multiplier == 0:
+        bet_advice, bet_advice_label = "skip", "建议跳过"
+        bet_advice_reason = "庄家手法判定空仓，本期不下注"
+    elif multiplier >= 4.5:
+        bet_advice, bet_advice_label = "bet", "建议执行"
+        bet_advice_reason = "5× 强信号（P3 极寒回补），历史命中 32.8%，按系统金额执行"
+    elif multiplier >= 1.4 and _codes == {"P10"}:
+        bet_advice, bet_advice_label = "bet", "建议执行"
+        bet_advice_reason = "仅大小偏向单独触发，1.5× 期历史命中 30.8%，可执行"
+    elif multiplier >= 1.4:
+        bet_advice, bet_advice_label = "skip", "建议跳过"
+        bet_advice_reason = (
+            f"1.5× 期含 {'+'.join(sorted(_codes))}，历史命中低于随机，建议空仓等 5× 期"
+        )
+    else:
+        bet_advice, bet_advice_label = "skip", "建议跳过"
+        bet_advice_reason = "非强信号期，历史收益接近打平，建议空仓"
     try:
         selection = QuantLotterySelector(
             days, latest_number, tail_heat=tail_heat, strategy=strat
@@ -491,6 +511,10 @@ def generate_recommendation(
         "badge_color": badge_color,     # "emerald" / "red" / ...
         "blocked": blocked,              # 是否应该拦截
         "block_reason": block_reason if blocked else "",
+        # 实盘执行建议（5× 全打 / 仅 P10 的 1.5× 可打 / 其余空仓）
+        "bet_advice": bet_advice,          # "bet" / "skip"
+        "bet_advice_label": bet_advice_label,
+        "bet_advice_reason": bet_advice_reason,
         "market_judgment": (
             f"本地规则·{strat.display_name}·{actual_quota}·"
             f"手法{'+'.join(p.name for p in pids) if pids else '无'}·"
