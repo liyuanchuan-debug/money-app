@@ -1,0 +1,64 @@
+"""开奖录入后的「精准算号」前向记录钩子（**只写**，不参与选号 / 投注）。
+
+与 ``forward_auto`` 同样的边界：只被 ``routers/draws.py`` 的录入后置任务调用，
+任何异常都只记日志，不影响开奖录入本身。结算与冻结都在这一处完成：
+
+  1. 用刚录入的这一期结算上一期冻结的候选（命中标记）；
+  2. 把下一期的候选冻结进 ``backend/data/precision_signals.json``。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+
+from services import precision_signals as PS
+
+logger = logging.getLogger(__name__)
+
+_lock = asyncio.Lock()
+
+
+async def refresh_precision(*, base_period: int | None = None) -> dict[str, object] | None:
+    """录入一期后刷新实验记录，返回 ``{settled_period, frozen_period}``。"""
+    from repository import get_store
+
+    try:
+        async with _lock:
+            store = await get_store()
+            draws = await store.list_draws()
+            rows = sorted(
+                (
+                    {
+                        "period": int(draw["period"]),
+                        "draw_date": str(draw["draw_date"]),
+                        "special_number": int(draw["special_number"]),
+                    }
+                    for draw in draws
+                ),
+                key=lambda row: (row["draw_date"], row["period"]),
+            )
+            if not rows:
+                return None
+            latest = rows[-1]
+            if base_period is not None and int(latest["period"]) != int(base_period):
+                logger.info(
+                    "precision_refresh_skipped base_period=%s latest=%s",
+                    base_period,
+                    latest["period"],
+                )
+                return None
+            log = PS.load_log()
+            settled = PS.settle(log, latest["period"], latest["special_number"])
+            frozen = PS.freeze_next(rows, log)
+            if settled or frozen is not None:
+                PS.save_log(log)
+            logger.info(
+                "precision_refresh_ok settled=%s frozen=%s",
+                latest["period"] if settled else None,
+                frozen,
+            )
+            return {"settled_period": latest["period"], "frozen_period": frozen}
+    except Exception as exc:  # 实验记录失败绝不打断开奖录入
+        logger.warning("precision_refresh_failed reason=%s", exc)
+        return None

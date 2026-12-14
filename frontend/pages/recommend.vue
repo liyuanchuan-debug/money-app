@@ -174,6 +174,22 @@ function percentText(value: number | null): string {
   return `${(value * 100).toFixed(1)}%`
 }
 
+/** 精准算号（实验）：只展示候选与历史命中，不参与投注金额 */
+const { data: precisionData } = await useAsyncData('recommend-precision', () =>
+  api.precision().catch(() => null),
+)
+
+function precisionRuleText(rule: string): string {
+  const row = precisionData.value?.stats?.rules?.find(item => item.rule === rule)
+  if (!row || !row.attempts) return '暂无样本'
+  return `${row.hits}/${row.attempts}（${percentText(row.rate)}）`
+}
+
+const precisionReasonText = computed(() =>
+  (precisionData.value?.signals ?? [])
+    .map(signal => `${pad(signal.number)} ${signal.rule}：${signal.reason}`)
+    .join('；'))
+
 const picksByPeriod = computed(() => {
   const map = new Map<number, number[]>()
   for (const row of pnlSnapshot.value?.recent ?? []) {
@@ -2206,6 +2222,38 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     to="/stats/pnl"
                     class="ml-auto font-bold text-sky-300 transition-colors hover:text-sky-200"
                   >明细 ›</NuxtLink>
+                </div>
+
+                <!-- === 精准算号（实验）：固定规则候选，只展示不计注 === -->
+                <div
+                  v-if="precisionData"
+                  class="relative mt-2 rounded-lg border border-violet-400/25 bg-violet-400/[0.04] px-3 py-2 text-[10px]"
+                >
+                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span class="font-black tracking-widest text-violet-200">精准算号（实验）</span>
+                    <span class="text-slate-500">第 {{ precisionData.next_period ?? '—' }} 期 · 不计入投注</span>
+                    <span class="ml-auto text-slate-400">
+                      连环号 {{ precisionRuleText('连环号') }} · 差值平移 {{ precisionRuleText('差值平移') }}
+                    </span>
+                  </div>
+                  <div v-if="precisionData.signals.length" class="mt-1 flex flex-wrap items-center gap-1.5">
+                    <span
+                      v-for="signal in precisionData.signals"
+                      :key="signal.rule + signal.number"
+                      class="inline-flex items-center gap-1 rounded border border-violet-400/30 bg-violet-500/10 px-1.5 py-0.5"
+                    >
+                      <b class="num text-[13px] font-black text-violet-100">{{ pad(signal.number) }}</b>
+                      <span class="text-violet-300">{{ signal.rule }}</span>
+                    </span>
+                  </div>
+                  <p v-else class="mt-1 text-slate-400">本期两条规则均未触发。</p>
+                  <p v-if="precisionReasonText" class="mt-1 leading-relaxed text-slate-400">
+                    {{ precisionReasonText }}
+                  </p>
+                  <p class="mt-1 text-[9px] leading-relaxed text-slate-500">
+                    两条规则固定不筛号：近30期出现2次的号、以及同向等幅波动的平移落点。
+                    样本不足时命中率不可信，仅作参考，切勿因此加注。
+                  </p>
                 </div>
 
                 <!-- === 连升三期趋势软约束（降权 + 手动确认提示） === -->

@@ -43,7 +43,7 @@ from models.pick_ticket import (
     PickTicketSimulateRequest,
 )
 from repository import get_store
-from services import pick_freeze
+from services import pick_freeze, precision_signals as precision
 from services.pick_ticket import (
     TicketDataError,
     build_ticket,
@@ -137,6 +137,22 @@ async def get_pick_ledger_records(actor=Depends(require_vip)):
     except Exception as exc:  # pragma: no cover - 账本文件损坏等罕见情况
         raise HTTPException(
             status_code=502, detail=f"账本读取失败：{type(exc).__name__}: {exc}"
+        ) from exc
+
+
+@router.get("/precision")
+async def get_precision_signals(actor=Depends(require_vip)):
+    """精准算号（实验）：两条固定规则的下一期候选 + 前向统计。
+
+    只读接口：候选号仅作参考，不进入票面、不参与金额与倍数计算。
+    """
+    store = await get_store()
+    draws = await store.list_draws()
+    try:
+        return precision.report(draws, precision.load_log())
+    except Exception as exc:  # pragma: no cover - 记录文件损坏等罕见情况
+        raise HTTPException(
+            status_code=502, detail=f"精准算号读取失败：{type(exc).__name__}: {exc}"
         ) from exc
 
 

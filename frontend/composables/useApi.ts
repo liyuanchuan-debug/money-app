@@ -864,6 +864,33 @@ export interface LedgerRecordsResult {
   records: LedgerRecord[]
 }
 
+/** 精准算号（实验）单条候选：固定规则的落点，不参与投注 */
+export interface PrecisionSignal {
+  rule: string
+  number: number
+  reason: string
+  hit?: boolean | null
+}
+
+export interface PrecisionRecord {
+  period: number
+  actual?: number | null
+  signals: PrecisionSignal[]
+}
+
+export interface PrecisionResult {
+  next_period: number | null
+  signals: PrecisionSignal[]
+  stats: {
+    periods: number
+    period_hits: number
+    period_rate: number | null
+    rules: Array<{ rule: string; attempts: number; hits: number; rate: number | null }>
+  }
+  recent: PrecisionRecord[]
+  rules: { repeat_window: number; min_step: number; step_lookback: number }
+}
+
 /** `POST /api/pick/freeze` 回执（append-only 冻结，冻结后不可改写） */
 export interface FreezeResult {
   ok: boolean
@@ -1712,6 +1739,9 @@ export function useApi() {
     /** 逐期冻结明细（票面 / 建议 / 实开 / 命中）；只读 */
     pickLedgerRecords: () =>
       apiFetch<LedgerRecordsResult>('/api/pick/ledger/records'),
+
+    /** 精准算号（实验）：固定规则的下一期候选 + 前向统计；不参与投注 */
+    precision: () => apiFetch<PrecisionResult>('/api/pick/precision'),
 
     /**
      * 把出票单冻结进前瞻验证账本（开奖前冻结、开奖后诚实计分）。
