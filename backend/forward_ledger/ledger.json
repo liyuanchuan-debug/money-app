@@ -213,6 +213,112 @@
         "冻结后不可改写；任何事后改动都会被 hash 链与 data_digest 查出。"
       ],
       "record_hash": "59dfdaf0e7456f6cd8ebf819f64cf7cba42d5450ba3613208c8dce83b804ad7a"
+    },
+    {
+      "period": 349,
+      "frozen_at": "2026-12-14T13:41:37+00:00",
+      "period_index": 279,
+      "available_length": 279,
+      "available_first_period": 70,
+      "available_last_period": 348,
+      "available_digest": "6633aad60b7297d188b02e4a1e04b7c812af0a8ef653f47f1ddf42903e0a8208",
+      "data_digest": "080c7cbed3be32adedfb6c2888fef6bff3dfa5281b12ea6521712b6d2d8687cd",
+      "settings": {
+        "small_max": 10,
+        "normal_max": 30,
+        "total_amount": 50,
+        "amount_unit": 5,
+        "mode": "even",
+        "pick_count": 10,
+        "stake_top": 10,
+        "odds": 47.0,
+        "exclude_repeat_zodiac": false,
+        "exclude_streak2": true,
+        "reverse_game_enabled": true,
+        "restrict_recent_zodiacs": false,
+        "recent_zodiac_limit": 6,
+        "max_outside_recent_zodiacs": 2,
+        "restrict_pick_zodiacs": true,
+        "max_pick_zodiacs": 4,
+        "trend_bias": "neutral",
+        "trend_window": 20,
+        "avoid_cold_enabled": false,
+        "avoid_cold_days": 60,
+        "pick_strategy": "wave_round",
+        "wave_alloc": "balanced",
+        "pick_sampling": "seeded_random",
+        "score_w_focus": 1.0,
+        "score_w_mid": 2.0,
+        "score_w_omit": 0.0,
+        "score_w_diff": 0.5,
+        "trend_bias_explicit": true,
+        "include_repeat_number": true,
+        "repeat_number_weight": 0.5,
+        "repeat_zodiac_weight": 0.8,
+        "stale_periods": 60,
+        "stale_weight": 0.3,
+        "lattice_enabled": true,
+        "lattice_window": 30,
+        "pivot_prefer_enabled": true,
+        "pivot_span": 1,
+        "pivot_lookback": 60,
+        "role_w_primary": 3.0,
+        "role_w_secondary": 2.0,
+        "role_w_defense": 1.0
+      },
+      "strategies": [
+        {
+          "strategy": "POLAR_HUNTER_8",
+          "label": "两极猎庄 8 码（aggro / 线上实际票面）",
+          "fit_role": "LIVE",
+          "available_length": 279,
+          "pick_count": 8,
+          "picks": [
+            1,
+            4,
+            9,
+            11,
+            12,
+            16,
+            22,
+            24
+          ],
+          "amounts": [
+            7,
+            3,
+            5,
+            5,
+            3,
+            9,
+            3,
+            3
+          ],
+          "staked_total": 38,
+          "odds": 47.0,
+          "budget": 50,
+          "mode": "8码模式",
+          "ranking": null,
+          "probabilities": null,
+          "bet_advice": "bet",
+          "bet_advice_label": "建议半注",
+          "notes": [
+            "两极猎庄 8 码（aggro）+ 连升趋势 / 同尾 / 避热肖软约束，选号由 services.rule_engine 确定性生成，与 /api/recommend 同口径。",
+            "本期执行建议：建议半注（1.5× 期含 P10+P5：实测命中 16.1%、盈亏平衡 17.0%，差距在噪声内，改为半注参与（保留出手频率、单期暴露减半））",
+            "建议空仓的期 amounts 记为 0：命中率照常统计，投入不计入，净盈亏即真实执行口径。",
+            "引擎只输出 top-k，不提供 1..49 完整排序 / 概率向量，故 mean_rank / log_loss / brier 为 null（不适用）。"
+          ],
+          "prediction_digest": "11b489ae8b690439eccdd4cd2d367e121eda6ad4e8737dc194150ad757627060",
+          "independent": true,
+          "duplicate_of_period": null
+        }
+      ],
+      "prev_hash": "59dfdaf0e7456f6cd8ebf819f64cf7cba42d5450ba3613208c8dce83b804ad7a",
+      "notes": [
+        "本记录在开奖前冻结：available_length = period_index = 策略实际看到的期数，目标期从不出现在输入里（无前视）。",
+        "可用前缀：第 70…348 期，共 279 期。",
+        "冻结后不可改写；任何事后改动都会被 hash 链与 data_digest 查出。"
+      ],
+      "record_hash": "745ab8bda86b12ae716f4fa3f175965f0788377638c4dce38ce0f31a021f3865"
     }
   ]
 }
