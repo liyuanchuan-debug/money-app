@@ -244,6 +244,34 @@ const bestNet = computed(() =>
 const worstNet = computed(() =>
   profitRows.value.length ? Math.min(...profitRows.value.map(row => row.net)) : 0)
 
+/**
+ * 看板首屏三块指标：执行建议 / 本期投入 / 保本号。
+ * 只做视觉聚合，数值全部来自上面的既有口径（bet_advice、totalStake、profitRows），不引入新算法。
+ */
+const adviceTone = computed<'emerald' | 'amber' | 'slate'>(() => {
+  const advice = result.value?.bet_advice
+  if (advice !== 'bet') return 'slate'
+  return Number(result.value?.multiplier ?? 0) >= 4.5 ? 'emerald' : 'amber'
+})
+
+const adviceHeadline = computed(() => {
+  const advice = result.value?.bet_advice
+  if (advice !== 'bet') return result.value?.bet_advice_label || '建议空仓'
+  return result.value?.bet_advice_label || '建议下注'
+})
+
+const multipleText = computed(() => {
+  const multiplier = Number(result.value?.multiplier ?? 0)
+  if (multiplier >= 4.5) return `${multiplier}× 全打`
+  if (multiplier >= 1.4) return `${multiplier}× 半注`
+  return '1× 标准注'
+})
+
+const avgStake = computed(() => {
+  const count = (result.value?.picks ?? []).length
+  return count ? Math.round(totalStake.value / count) : 0
+})
+
 function signedYuan(value: number): string {
   const rounded = Math.round(value)
   return `${rounded > 0 ? '+' : ''}${rounded}`
@@ -1708,8 +1736,55 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
           </p>
 
           <div v-else class="space-y-5">
-            <!-- 连黑提醒：只提醒，不拦截任何功能 -->
-            <div
+            <!-- === 看板首屏三指标：执行建议 / 本期投入 / 保本号（只聚合既有口径） === -->
+            <div class="grid grid-cols-3 gap-2 sm:gap-3">
+              <div
+                class="relative overflow-hidden rounded-xl border px-3 py-2.5"
+                :class="adviceTone === 'emerald'
+                  ? 'border-emerald-400/30 bg-emerald-400/[0.07]'
+                  : adviceTone === 'amber'
+                    ? 'border-amber-400/30 bg-amber-400/[0.07]'
+                    : 'border-white/10 bg-white/[0.03]'"
+              >
+                <span
+                  class="absolute inset-y-0 left-0 w-[2px]"
+                  :class="adviceTone === 'emerald'
+                    ? 'bg-emerald-400'
+                    : adviceTone === 'amber' ? 'bg-amber-400' : 'bg-slate-500/60'"
+                />
+                <p class="text-[10px] font-black tracking-[0.18em] text-slate-500">执行建议</p>
+                <p
+                  class="mt-1.5 truncate text-lg font-black leading-none"
+                  :class="adviceTone === 'emerald'
+                    ? 'text-emerald-200'
+                    : adviceTone === 'amber' ? 'text-amber-200' : 'text-slate-300'"
+                >
+                  {{ adviceHeadline }}
+                </p>
+                <p class="mt-1 truncate text-[11px] text-slate-400">{{ multipleText }}</p>
+              </div>
+              <div class="relative overflow-hidden rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
+                <p class="text-[10px] font-black tracking-[0.18em] text-slate-500">本期投入</p>
+                <p class="mt-1.5 truncate text-lg font-black leading-none text-slate-100">
+                  <span class="text-[11px] font-bold text-slate-500">¥</span><span class="num">{{ totalStake }}</span>
+                </p>
+                <p class="mt-1 truncate text-[11px] text-slate-400">
+                  {{ (result.picks ?? []).length }} 注 · 均注 ¥{{ avgStake }}
+                </p>
+              </div>
+              <div class="relative overflow-hidden rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
+                <p class="text-[10px] font-black tracking-[0.18em] text-slate-500">保本号</p>
+                <p class="mt-1.5 truncate text-lg font-black leading-none text-slate-100">
+                  <span class="num">{{ breakEvenCount }}</span>
+                  <span class="text-[11px] font-bold text-slate-500">/{{ profitRows.length }}</span>
+                </p>
+                <p class="mt-1 truncate text-[11px] text-slate-400">
+                  最好 <span class="num text-emerald-300">{{ signedYuan(bestNet) }}</span>
+                </p>
+              </div>
+            </div>
+
+            <!-- 连黑提醒：只提醒，不拦截任何功能 -->            <div
               v-if="fuseAlert"
               class="overflow-hidden rounded-2xl border border-amber-400/30 bg-gradient-to-br from-amber-400/[0.18] via-amber-400/[0.05] to-transparent p-4"
             >
@@ -2189,14 +2264,14 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     </span>
                     <span class="h-3 w-px shrink-0 bg-white/10" />
                     <p
-                      class="min-w-0 flex-1 truncate text-[10px] leading-relaxed"
+                      class="min-w-0 flex-1 truncate text-[11px] leading-relaxed"
                       :class="result.bet_advice === 'bet' ? 'text-emerald-100/80' : 'text-slate-400'"
                       :title="result.bet_advice_reason"
                     >
                       {{ result.bet_advice_reason }}
                     </p>
                     <span
-                      class="shrink-0 font-mono text-[9px] font-bold tracking-[0.16em]"
+                      class="shrink-0 font-mono text-[10px] font-bold tracking-[0.16em]"
                       :class="result.bet_advice === 'bet' ? 'text-emerald-400/80' : 'text-slate-500'"
                     >
                       {{ (result.multiplier ?? 0) >= 4.5 ? 'SIGNAL A' : (result.bet_advice === 'bet' ? 'SIGNAL B' : 'HOLD') }}
@@ -2250,7 +2325,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   <p v-if="precisionReasonText" class="mt-1 leading-relaxed text-slate-400">
                     {{ precisionReasonText }}
                   </p>
-                  <p class="mt-1 text-[9px] leading-relaxed text-slate-500">
+                  <p class="mt-1 text-[10px] leading-relaxed text-slate-500">
                     两条规则固定不筛号，候选全部列出：近30期正好出现2次的号；号位相近(±5)的历史大波动(位移≥20)平移到本期。
                     只供人工审核，样本不足时命中率不可信，切勿因此加注。
                   </p>
