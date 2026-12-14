@@ -190,6 +190,24 @@ const precisionReasonText = computed(() =>
     .map(signal => `${pad(signal.number)} ${signal.tag || signal.rule}：${signal.reason}`)
     .join('；'))
 
+/**
+ * 夹心空档（隔号）：票内同时有 n 与 n+2、而中间的 n+1 没买。
+ * 纯展示标记，不改变票面；回测 219 期 338 个空档号命中 2.66%（随机 2.04%），差异在噪声内。
+ */
+const gapPicks = computed(() => {
+  const numbers = (result.value?.picks ?? []).map(pick => Number(pick.number))
+  const set = new Set(numbers)
+  const out: Array<{ gap: number, left: number, right: number }> = []
+  for (const number of [...set].sort((a, b) => a - b)) {
+    const right = number + 2
+    if (!set.has(right)) continue
+    const gap = number + 1
+    if (set.has(gap)) continue
+    out.push({ gap, left: number, right })
+  }
+  return out
+})
+
 const picksByPeriod = computed(() => {
   const map = new Map<number, number[]>()
   for (const row of pnlSnapshot.value?.recent ?? []) {
@@ -2380,6 +2398,32 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   <p class="mt-1 text-[10px] leading-relaxed text-slate-500">
                     三条规则固定不筛号，候选全部列出：近30期正好出现2次的号；号位相近(±5)的历史大波动(位移≥20)平移到本期；单步急涨≥25后的半吐(−18)与整吐(−28)位。
                     只供人工审核，样本不足时命中率不可信，切勿因此加注。
+                  </p>
+                </div>
+
+                <!-- === 夹心空档（隔号）：票内 n 与 n+2 都有、中间 n+1 空着 === -->
+                <div
+                  v-if="gapPicks.length"
+                  class="relative mt-2 rounded-lg border border-fuchsia-400/25 bg-fuchsia-400/[0.04] px-3 py-2 text-[10px]"
+                >
+                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span class="font-black tracking-widest text-fuchsia-200">夹心空档</span>
+                    <span class="text-slate-500">票内跳过的中间号 · 不计入投注</span>
+                  </div>
+                  <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                    <span
+                      v-for="row in gapPicks"
+                      :key="row.gap"
+                      class="inline-flex items-center gap-1 rounded border border-fuchsia-400/40 bg-fuchsia-500/10 px-1.5 py-0.5"
+                      :title="`${pad(row.left)} 与 ${pad(row.right)} 都在票内，中间 ${pad(row.gap)} 空着`"
+                    >
+                      <b class="num text-[13px] font-black text-fuchsia-100">{{ pad(row.gap) }}</b>
+                      <span class="text-fuchsia-300/80">{{ pad(row.left) }}·{{ pad(row.right) }}之间</span>
+                    </span>
+                  </div>
+                  <p class="mt-1 text-[10px] leading-relaxed text-slate-500">
+                    回测 219 期 338 个空档号命中 2.66%（随机 2.04%，差异在噪声内）。
+                    只做标记提示，是否单挑由你决定。
                   </p>
                 </div>
 
