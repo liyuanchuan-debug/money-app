@@ -368,10 +368,15 @@ const recent100Counts = computed(() => {
   return map
 })
 
-/** 平推号描述性数据：遗漏天数 + 近 100 期出现次数（不改变下期概率） */
-function pickHistoryText(number: number): string {
+/**
+ * 平推号描述性数据：遗漏天数 + 近 100 期出现次数（不改变下期概率）。
+ * 号码行下方已有引擎给出的 reason（其中自带「遗漏N天」），此时只补近 100 期次数，避免同一信息重复两行。
+ */
+function pickHistoryText(number: number, includeOmit = true): string {
+  const count = recent100Counts.value.get(number) ?? 0
+  if (!includeOmit) return `近100期 ${count} 次`
   const days = heatDaysSinceLastByNumber.value.get(number)
-  return `遗漏 ${heatDaysSinceShort(days)} · 近100期 ${recent100Counts.value.get(number) ?? 0} 次`
+  return `遗漏 ${heatDaysSinceShort(days)} · 近100期 ${count} 次`
 }
 
 /** 01 - 49 固定 49 格；格内附带生肖、距上次出现；本期推荐号码由 HeatGrid marked 角标「预」标识 */
@@ -2660,7 +2665,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                             <span v-if="pick.heavy_label" class="text-[10px] font-bold text-amber-400">+{{ pick.add_amount }}元</span>
                           </div>
                           <div class="mt-0.5 text-[10px] font-medium leading-snug text-emerald-300/70">
-                            {{ pickHistoryText(pick.number) }}
+                            {{ pickHistoryText(pick.number, !pick.reason) }}
                           </div>
                           <p
                             v-if="pick.reason"
