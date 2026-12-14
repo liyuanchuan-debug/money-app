@@ -9,6 +9,9 @@
      「大步长（|Δ| ≥ 20）」，把该步长平移到本期（落点 = 本期号 + Δ′，越界跳过），
      取最近若干个、按落点去重；
      依据是用户观察到的「42→14 的 −28 复现成 46→18」。
+  3. 急涨回吐：上一期是**单步急涨 ≥25** 时，列出两个回吐位——
+     半吐位（本期号 −18，tag=急涨半吐）与整吐位（本期号 −28，tag=急涨整吐）；
+     依据是用户观察到的「急涨分 2–3 期往回吐，整段约吐八成」。
 
 记录文件放在 ``backend/data/``（已被 .gitignore 忽略），每录入一期开奖，
 后台任务会先结算上一期、再冻结下一期，无需手动操作。
@@ -28,8 +31,12 @@ MIN_STEP = 20
 STEP_LOOKBACK = 120
 MATCH_TOLERANCE = 5
 MAX_PER_RULE = 4
+STEEP_RISE = 25
+PULLBACK_HALF = 18
+PULLBACK_FULL = 28
 RULE_REPEAT = "连环号"
 RULE_ANALOG = "号位相似"
+RULE_PULLBACK = "急涨回吐"
 
 LOG_PATH = Path(__file__).resolve().parent.parent / "data" / "precision_signals.json"
 
@@ -100,6 +107,27 @@ def build_signals(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             })
             if len(seen) >= MAX_PER_RULE:
                 break
+
+    # ── 规则 3：单步急涨后的回吐位（半吐 −18 / 整吐 −28）
+    if len(nums) >= 2:
+        rise = nums[-1] - nums[-2]
+        if rise >= STEEP_RISE:
+            for offset, tag, label in (
+                (PULLBACK_HALF, "急涨半吐", "半吐位"),
+                (PULLBACK_FULL, "急涨整吐", "整吐位"),
+            ):
+                landing = nums[-1] - offset
+                if not 1 <= landing <= 49:
+                    continue
+                signals.append({
+                    "rule": RULE_PULLBACK,
+                    "tag": tag,
+                    "number": landing,
+                    "reason": (
+                        f"第{periods[-2]}期{nums[-2]:02d}→第{periods[-1]}期{nums[-1]:02d}"
+                        f"单步急涨{rise:+d}，{label}−{offset}→{landing:02d}"
+                    ),
+                })
 
     return signals
 

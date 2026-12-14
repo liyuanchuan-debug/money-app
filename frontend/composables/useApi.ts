@@ -867,6 +867,8 @@ export interface LedgerRecordsResult {
 /** 精准算号（实验）单条候选：固定规则的落点，不参与投注 */
 export interface PrecisionSignal {
   rule: string
+  /** 细分标识（如「急涨整吐」「急涨半吐」），缺省时按 rule 显示 */
+  tag?: string
   number: number
   reason: string
   hit?: boolean | null

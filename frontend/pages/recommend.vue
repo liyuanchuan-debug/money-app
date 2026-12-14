@@ -187,7 +187,7 @@ function precisionRuleText(rule: string): string {
 
 const precisionReasonText = computed(() =>
   (precisionData.value?.signals ?? [])
-    .map(signal => `${pad(signal.number)} ${signal.rule}：${signal.reason}`)
+    .map(signal => `${pad(signal.number)} ${signal.tag || signal.rule}：${signal.reason}`)
     .join('；'))
 
 const picksByPeriod = computed(() => {
@@ -2313,17 +2313,17 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     <span class="font-black tracking-widest text-violet-200">精准算号（实验）</span>
                     <span class="text-slate-500">第 {{ precisionData.next_period ?? '—' }} 期 · 多候选人工审核 · 不计入投注</span>
                     <span class="ml-auto text-slate-400">
-                      连环号 {{ precisionRuleText('连环号') }} · 号位相似 {{ precisionRuleText('号位相似') }}
+                      连环号 {{ precisionRuleText('连环号') }} · 号位相似 {{ precisionRuleText('号位相似') }} · 急涨回吐 {{ precisionRuleText('急涨回吐') }}
                     </span>
                   </div>
                   <div v-if="precisionData.signals.length" class="mt-1 flex flex-wrap items-center gap-1.5">
                     <span
                       v-for="signal in precisionData.signals"
-                      :key="signal.rule + signal.number"
+                      :key="(signal.tag || signal.rule) + signal.number"
                       class="inline-flex items-center gap-1 rounded border border-violet-400/30 bg-violet-500/10 px-1.5 py-0.5"
                     >
                       <b class="num text-[13px] font-black text-violet-100">{{ pad(signal.number) }}</b>
-                      <span class="text-violet-300">{{ signal.rule }}</span>
+                      <span class="text-violet-300">{{ signal.tag || signal.rule }}</span>
                     </span>
                   </div>
                   <p v-else class="mt-1 text-slate-400">本期两条规则均未触发。</p>
@@ -2331,7 +2331,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     {{ precisionReasonText }}
                   </p>
                   <p class="mt-1 text-[10px] leading-relaxed text-slate-500">
-                    两条规则固定不筛号，候选全部列出：近30期正好出现2次的号；号位相近(±5)的历史大波动(位移≥20)平移到本期。
+                    三条规则固定不筛号，候选全部列出：近30期正好出现2次的号；号位相近(±5)的历史大波动(位移≥20)平移到本期；单步急涨≥25后的半吐(−18)与整吐(−28)位。
                     只供人工审核，样本不足时命中率不可信，切勿因此加注。
                   </p>
                 </div>
