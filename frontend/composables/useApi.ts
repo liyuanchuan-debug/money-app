@@ -888,7 +888,7 @@ export interface PrecisionResult {
     rules: Array<{ rule: string; attempts: number; hits: number; rate: number | null }>
   }
   recent: PrecisionRecord[]
-  rules: { repeat_window: number; min_step: number; step_lookback: number }
+  rules: { repeat_window: number; min_step: number; step_lookback: number; match_tolerance: number }
 }
 
 /** `POST /api/pick/freeze` 回执（append-only 冻结，冻结后不可改写） */

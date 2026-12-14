@@ -2231,9 +2231,9 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 >
                   <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span class="font-black tracking-widest text-violet-200">精准算号（实验）</span>
-                    <span class="text-slate-500">第 {{ precisionData.next_period ?? '—' }} 期 · 不计入投注</span>
+                    <span class="text-slate-500">第 {{ precisionData.next_period ?? '—' }} 期 · 多候选人工审核 · 不计入投注</span>
                     <span class="ml-auto text-slate-400">
-                      连环号 {{ precisionRuleText('连环号') }} · 差值平移 {{ precisionRuleText('差值平移') }}
+                      连环号 {{ precisionRuleText('连环号') }} · 号位相似 {{ precisionRuleText('号位相似') }}
                     </span>
                   </div>
                   <div v-if="precisionData.signals.length" class="mt-1 flex flex-wrap items-center gap-1.5">
@@ -2251,8 +2251,8 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     {{ precisionReasonText }}
                   </p>
                   <p class="mt-1 text-[9px] leading-relaxed text-slate-500">
-                    两条规则固定不筛号：近30期出现2次的号、以及同向等幅波动的平移落点。
-                    样本不足时命中率不可信，仅作参考，切勿因此加注。
+                    两条规则固定不筛号，候选全部列出：近30期正好出现2次的号；号位相近(±5)的历史大波动(位移≥20)平移到本期。
+                    只供人工审核，样本不足时命中率不可信，切勿因此加注。
                   </p>
                 </div>
 

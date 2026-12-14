@@ -2,11 +2,12 @@
 
 **只做展示与前向统计**：不参与选号、不进入票面、不影响倍数与执行建议。
 
-两条规则都是「事前可复现」的，不允许事后挑号：
-  1. 连环号：近 30 期里**正好出现 2 次**的号，取两次间隔最短的那个；
+两条规则都是「事前可复现」的，不允许事后挑号；每条规则**列出全部候选**供人工审核：
+  1. 连环号：近 30 期里**正好出现 2 次**的号，按两次间隔从短到长排列；
      依据是用户观察到的「13 连开两次后又来一次」。
-  2. 差值平移：本期步长 |Δ| ≥ 20 时，回看 120 期内**同方向、幅度差 ≤1** 的
-     上一次步长 Δ′，预测落点 = 本期号 + Δ′（越界则不预测）；
+  2. 号位相似：以本期开奖号为中心，回看 120 期内**号位差 ≤5** 的每一段
+     「大步长（|Δ| ≥ 20）」，把该步长平移到本期（落点 = 本期号 + Δ′，越界跳过），
+     取最近若干个、按落点去重；
      依据是用户观察到的「42→14 的 −28 复现成 46→18」。
 
 记录文件放在 ``backend/data/``（已被 .gitignore 忽略），每录入一期开奖，
@@ -25,8 +26,10 @@ from typing import Any
 WINDOW_REPEAT = 30
 MIN_STEP = 20
 STEP_LOOKBACK = 120
+MATCH_TOLERANCE = 5
+MAX_PER_RULE = 4
 RULE_REPEAT = "连环号"
-RULE_STEP = "差值平移"
+RULE_ANALOG = "号位相似"
 
 LOG_PATH = Path(__file__).resolve().parent.parent / "data" / "precision_signals.json"
 
@@ -52,20 +55,17 @@ def build_signals(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     nums = [row["special_number"] for row in rows]
     signals: list[dict[str, Any]] = []
 
-    # ── 规则 1：近 30 期正好出现 2 次的号，取间隔最短
+    # ── 规则 1：近 30 期正好出现 2 次的号，按间隔从短到长全部列出
     window = nums[-WINDOW_REPEAT:]
     counts = Counter(window)
-    picked: tuple[int, int, int, int, int] | None = None
+    repeats: list[tuple[int, int, int, int, int]] = []
     for number, count in counts.items():
         if count != 2:
             continue
         hits = [i for i, value in enumerate(window) if value == number]
-        gap = hits[1] - hits[0]
-        candidate = (gap, -hits[1], number, hits[0], hits[1])
-        if picked is None or candidate < picked:
-            picked = candidate
-    if picked is not None:
-        gap, _, number, first, second = picked
+        repeats.append((hits[1] - hits[0], -hits[1], number, hits[0], hits[1]))
+    repeats.sort()
+    for gap, _, number, first, second in repeats[:MAX_PER_RULE]:
         signals.append({
             "rule": RULE_REPEAT,
             "number": number,
@@ -75,28 +75,31 @@ def build_signals(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             ),
         })
 
-    # ── 规则 2：本期步长较大时，找上一次同向等幅步长平移
+    # ── 规则 2：号位相似的各段大波动，把位移平移到本期
     if len(nums) >= 2:
-        delta = nums[-1] - nums[-2]
-        if abs(delta) >= MIN_STEP:
-            for back in range(2, min(len(nums), STEP_LOOKBACK + 2)):
-                prev_delta = nums[-back] - nums[-back - 1]
-                if (
-                    abs(prev_delta) >= MIN_STEP
-                    and (prev_delta > 0) == (delta > 0)
-                    and abs(abs(prev_delta) - abs(delta)) <= 1
-                ):
-                    landing = nums[-1] + prev_delta
-                    if 1 <= landing <= 49:
-                        signals.append({
-                            "rule": RULE_STEP,
-                            "number": landing,
-                            "reason": (
-                                f"本期步长{delta:+d}，第{periods[-back]}期同向等幅"
-                                f"{prev_delta:+d}，{nums[-1]:02d}{prev_delta:+d}={landing:02d}"
-                            ),
-                        })
-                    break
+        current = nums[-1]
+        seen: set[int] = set()
+        for back in range(2, min(len(nums), STEP_LOOKBACK + 2)):
+            prev_number = nums[-back]
+            prev_delta = nums[-back + 1] - prev_number
+            if abs(prev_number - current) > MATCH_TOLERANCE:
+                continue
+            if abs(prev_delta) < MIN_STEP:
+                continue
+            landing = current + prev_delta
+            if not 1 <= landing <= 49 or landing in seen:
+                continue
+            seen.add(landing)
+            signals.append({
+                "rule": RULE_ANALOG,
+                "number": landing,
+                "reason": (
+                    f"第{periods[-back]}期{prev_number:02d}→{nums[-back + 1]:02d}"
+                    f"（{prev_delta:+d}），平移到本期{current:02d}{prev_delta:+d}={landing:02d}"
+                ),
+            })
+            if len(seen) >= MAX_PER_RULE:
+                break
 
     return signals
 
@@ -209,6 +212,7 @@ def report(rows: list[dict[str, Any]], log: dict[str, Any], recent: int = 10) ->
             "repeat_window": WINDOW_REPEAT,
             "min_step": MIN_STEP,
             "step_lookback": STEP_LOOKBACK,
+            "match_tolerance": MATCH_TOLERANCE,
         },
     }
 
