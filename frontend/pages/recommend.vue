@@ -1,4 +1,4 @@
-﻿﻿﻿﻿<script setup lang="ts">
+﻿﻿﻿<script setup lang="ts">
 import type { DrawItem } from '~/composables/useApi'
 import {
   CHIP_MODE_OPTIONS,
@@ -1822,7 +1822,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     ? 'bg-emerald-400'
                     : adviceTone === 'amber' ? 'bg-amber-400' : 'bg-slate-500/60'"
                 />
-                <p class="text-[10px] font-black tracking-[0.18em] text-slate-500">执行建议</p>
+                <p class="text-[12px] font-black tracking-[0.18em] text-slate-500">执行建议</p>
                 <p
                   class="mt-1.5 truncate text-lg font-black leading-none"
                   :class="adviceTone === 'emerald'
@@ -1831,24 +1831,24 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 >
                   {{ adviceHeadline }}
                 </p>
-                <p class="mt-1 truncate text-[11px] text-slate-400">{{ multipleText }}</p>
+                <p class="mt-1 truncate text-[12px] text-slate-400">{{ multipleText }}</p>
               </div>
               <div class="relative overflow-hidden rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
-                <p class="text-[10px] font-black tracking-[0.18em] text-slate-500">本期投入</p>
+                <p class="text-[12px] font-black tracking-[0.18em] text-slate-500">本期投入</p>
                 <p class="mt-1.5 truncate text-lg font-black leading-none text-slate-100">
-                  <span class="text-[11px] font-bold text-slate-500">¥</span><span class="num">{{ totalStake }}</span>
+                  <span class="text-[12px] font-bold text-slate-500">¥</span><span class="num">{{ totalStake }}</span>
                 </p>
-                <p class="mt-1 truncate text-[11px] text-slate-400">
+                <p class="mt-1 truncate text-[12px] text-slate-400">
                   {{ (result.picks ?? []).length }} 注 · 均注 ¥{{ avgStake }}
                 </p>
               </div>
               <div class="relative overflow-hidden rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
-                <p class="text-[10px] font-black tracking-[0.18em] text-slate-500">保本号</p>
+                <p class="text-[12px] font-black tracking-[0.18em] text-slate-500">保本号</p>
                 <p class="mt-1.5 truncate text-lg font-black leading-none text-slate-100">
                   <span class="num">{{ breakEvenCount }}</span>
-                  <span class="text-[11px] font-bold text-slate-500">/{{ profitRows.length }}</span>
+                  <span class="text-[12px] font-bold text-slate-500">/{{ profitRows.length }}</span>
                 </p>
-                <p class="mt-1 truncate text-[11px] text-slate-400">
+                <p class="mt-1 truncate text-[12px] text-slate-400">
                   最好 <span class="num text-emerald-300">{{ signedYuan(bestNet) }}</span>
                 </p>
               </div>
@@ -1880,7 +1880,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   <div class="flex flex-wrap items-center gap-2">
                     <p class="text-sm font-semibold text-amber-100">连黑提醒 · 建议暂停下注</p>
                     <span
-                      class="rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-medium text-amber-200 ring-1 ring-amber-400/30"
+                      class="rounded-full bg-amber-400/15 px-2 py-0.5 text-[12px] font-medium text-amber-200 ring-1 ring-amber-400/30"
                     >
                       连黑 {{ fuseAlert.streak }} 把
                     </span>
@@ -1888,7 +1888,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   <p class="text-xs leading-relaxed text-amber-100/70">
                     已连续超过 3 把未命中，盘感与模型正在被庄家克制。系统仍按当前数据正常生成号码，下注与否由你决定。
                   </p>
-                  <div class="flex flex-wrap items-center gap-2 text-[11px]">
+                  <div class="flex flex-wrap items-center gap-2 text-[12px]">
                     <span
                       class="inline-flex items-center gap-1 rounded-lg bg-white/[0.06] px-2 py-1 text-slate-200 ring-1 ring-white/10"
                     >
@@ -1919,8 +1919,8 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     </span>
                   </div>
                   <div class="text-left">
-                    <p class="text-[10px] font-black tracking-[0.22em] text-aqua-200/80">LATEST DRAW</p>
-                    <p class="mt-0.5 text-[11px] text-slate-400">本期推演锚点</p>
+                    <p class="text-[12px] font-black tracking-[0.22em] text-aqua-200/80">LATEST DRAW</p>
+                    <p class="mt-0.5 text-[12px] text-slate-400">本期推演锚点</p>
                   </div>
                 </div>
                 <div class="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
@@ -1955,7 +1955,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     模拟买入 · 第{{ result.adopted_round.period }}期 · 模拟成本
                     {{ result.adopted_round.cost }}元 · 赔率 {{ result.adopted_round.odds }}
                   </StatChip>
-                  <p class="w-full text-[11px] leading-relaxed text-slate-500 sm:w-auto">
+                  <p class="w-full text-[12px] leading-relaxed text-slate-500 sm:w-auto">
                     按当期生成号码与设定赔率试算；非真实投注记录。
                   </p>
                 </div>
@@ -1977,7 +1977,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   </StatChip>
                   <span
                     v-if="!result.settings?.exclude_repeat_zodiac"
-                    class="text-[11px] text-slate-500"
+                    class="text-[12px] text-slate-500"
                   >
                     （当前未避开，同肖号可入选）
                   </span>
@@ -2018,7 +2018,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     </StatChip>
                     <span
                       v-if="result.extreme_cold.length > 8"
-                      class="text-[11px] text-slate-500"
+                      class="text-[12px] text-slate-500"
                     >
                       +{{ result.extreme_cold.length - 8 }}
                     </span>
@@ -2028,23 +2028,23 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 <!-- 最近重号 / 最近重肖 / X 后曾开 -->
                 <div
                   v-if="latestRepeatGaps.numberPair || latestNumberNextDraws.anchor != null"
-                  class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500"
+                  class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-500"
                 >
                   <span v-if="latestRepeatGaps.numberPair" class="inline-flex items-center gap-1.5">
                     <span>最近重号</span>
                     <StatChip tone="bloom" size="xs">{{ pad(latestRepeatGaps.numberPair.number) }}</StatChip>
-                    <span class="num rounded-md border border-bloom-400/35 bg-bloom-400/10 px-1.5 py-0.5 text-[10px] text-bloom-200/90">{{ periodsAgoLabel(latestRepeatGaps.numberAgo) }}</span>
+                    <span class="num rounded-md border border-bloom-400/35 bg-bloom-400/10 px-1.5 py-0.5 text-[12px] text-bloom-200/90">{{ periodsAgoLabel(latestRepeatGaps.numberAgo) }}</span>
                   </span>
                   <span v-if="latestRepeatGaps.zodiacPair" class="inline-flex items-center gap-1.5">
                     <span>最近重肖</span>
                     <StatChip tone="amber" size="xs">{{ pad(latestRepeatGaps.zodiacPair.newer) }}</StatChip>
-                    <span class="text-[10px] text-slate-500">/</span>
+                    <span class="text-[12px] text-slate-500">/</span>
                     <StatChip tone="amber" size="xs">{{ pad(latestRepeatGaps.zodiacPair.older) }}</StatChip>
-                    <span class="num rounded-md border border-amber-400/35 bg-amber-400/10 px-1.5 py-0.5 text-[10px] text-amber-200/90">{{ periodsAgoLabel(latestRepeatGaps.zodiacAgo) }}</span>
+                    <span class="num rounded-md border border-amber-400/35 bg-amber-400/10 px-1.5 py-0.5 text-[12px] text-amber-200/90">{{ periodsAgoLabel(latestRepeatGaps.zodiacAgo) }}</span>
                   </span>
                   <template v-if="latestNumberNextDraws.anchor != null">
                     <span v-if="latestRepeatGaps.numberPair || latestRepeatGaps.zodiacPair" class="mx-1 text-slate-600">·</span>
-                    <span class="text-[11px] text-slate-500">
+                    <span class="text-[12px] text-slate-500">
                       <span class="num text-slate-300">{{ pad(latestNumberNextDraws.anchor) }}</span>
                       后曾开 <template v-if="latestNumberNextDraws.successors.length">· {{ latestNumberNextDraws.successors.length }} 次</template>
                     </span>
@@ -2055,10 +2055,10 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                         class="inline-flex items-center gap-1"
                       >
                         <StatChip tone="aqua" size="xs">{{ pad(item.number) }}</StatChip>
-                        <span class="num text-[10px] text-slate-500">{{ item.periodsAgo === 0 ? '最新' : `${item.periodsAgo}期前` }}</span>
+                        <span class="num text-[12px] text-slate-500">{{ item.periodsAgo === 0 ? '最新' : `${item.periodsAgo}期前` }}</span>
                       </span>
                     </span>
-                    <span v-else class="text-[11px] text-amber-200/90">本池此前未开过该号</span>
+                    <span v-else class="text-[12px] text-amber-200/90">本池此前未开过该号</span>
                   </template>
                 </div>
               </div>
@@ -2075,8 +2075,8 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 >
                   <template #label>
                     <span class="block text-center leading-tight">
-                      <span class="block text-[11px] font-semibold text-aqua-200/90">{{ latestPeriodLabel || '最新一期' }}</span>
-                      <span v-if="latestDateLabel" class="mt-0.5 block text-[10px] text-slate-500">{{ latestDateLabel }}</span>
+                      <span class="block text-[12px] font-semibold text-aqua-200/90">{{ latestPeriodLabel || '最新一期' }}</span>
+                      <span v-if="latestDateLabel" class="mt-0.5 block text-[12px] text-slate-500">{{ latestDateLabel }}</span>
                     </span>
                   </template>
                 </SpecialBall>
@@ -2095,14 +2095,14 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 v-for="option in strategyOptions"
                 :key="option.value"
                 type="button"
-                class="rounded-lg px-2.5 py-1.5 text-[11px] ring-1 transition"
+                class="rounded-lg px-2.5 py-1.5 text-[12px] ring-1 transition"
                 :class="strategyMode === option.value
                   ? 'bg-amber-400/15 text-amber-200 ring-amber-400/35'
                   : 'bg-white/[0.03] text-slate-400 ring-white/10 hover:text-slate-200'"
                 @click="strategyMode = option.value"
               >
                 {{ option.label }}
-                <span class="ml-1 text-[10px] opacity-60">{{ option.sub }}</span>
+                <span class="ml-1 text-[12px] opacity-60">{{ option.sub }}</span>
               </button>
             </div>
           </div>
@@ -2116,7 +2116,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   v-for="option in patternOptions"
                   :key="option.value"
                   type="button"
-                  class="rounded-lg px-2.5 py-1.5 text-[11px] ring-1 transition"
+                  class="rounded-lg px-2.5 py-1.5 text-[12px] ring-1 transition"
                   :class="patternMode === option.value
                     ? 'bg-aqua-400/15 text-aqua-200 ring-aqua-400/35'
                     : 'bg-white/[0.03] text-slate-400 ring-white/10 hover:text-slate-200'"
@@ -2178,12 +2178,12 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
             <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2">
                 <h2 class="text-[15px] font-semibold tracking-[0.08em] text-white">财富密码</h2>
-                <span class="rounded-lg bg-aqua-400/10 px-2 py-1 text-[11px] font-medium text-aqua-200 ring-1 ring-aqua-400/25">
+                <span class="rounded-lg bg-aqua-400/10 px-2 py-1 text-[12px] font-medium text-aqua-200 ring-1 ring-aqua-400/25">
                   双极轮动 · {{ result.pattern_label || '8码' }} · 基础5元
                 </span>
                 <span
                   v-if="result.bet_advice"
-                  class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-black tracking-wide"
+                  class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12px] font-black tracking-wide"
                   :class="
                     result.bet_advice === 'bet'
                       ? 'bg-emerald-400/15 text-emerald-200 ring-1 ring-emerald-400/60 shadow-[0_0_16px_rgba(16,185,129,0.35)]'
@@ -2224,7 +2224,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     <p class="font-black tracking-wide leading-tight" :class="statusTitleClass(result)" style="font-size: 1.15rem;">
                       {{ result.badge || statusBadgeLabel(result) }}
                     </p>
-                    <p class="text-[11px] font-bold uppercase tracking-[0.2em]" :class="statusMetaClass(result)">
+                    <p class="text-[12px] font-bold uppercase tracking-[0.2em]" :class="statusMetaClass(result)">
                       {{ isStopped(result) ? 'SYSTEM LOCKED · 强制拦截' : 'READY TO BET · 可以买入' }}
                     </p>
                   </div>
@@ -2236,7 +2236,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     >
                       {{ isStopped(result) ? '空仓' : ((result.multiplier ?? 0) === 0 ? '0×' : `${(result.multiplier ?? 0).toFixed(1)}×`) }}
                     </span>
-                    <span class="text-[10px] font-semibold opacity-70" :class="statusMetaClass(result)">
+                    <span class="text-[12px] font-semibold opacity-70" :class="statusMetaClass(result)">
                       {{ result.action || (isStopped(result) ? '强制空仓' : '标准注') }}
                     </span>
                   </div>
@@ -2248,7 +2248,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     <div
                       v-for="p in result.detected_patterns"
                       :key="p.code"
-                      class="group relative flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition-transform hover:scale-105"
+                      class="group relative flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[12px] font-bold transition-transform hover:scale-105"
                       :class="chipClass(p)"
                     >
                       <span :class="chipIcon(p)">{{ chipEmoji(p.code) }}</span>
@@ -2262,19 +2262,19 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                         {{ p.multiplier }}×
                       </span>
                       <!-- hover 详情（中文名 + 完整描述） -->
-                      <div class="pointer-events-none absolute bottom-full left-0 z-10 mb-1 hidden min-w-[200px] rounded-md border border-white/20 bg-slate-900/95 px-2 py-1.5 text-[10px] font-normal text-slate-200 shadow-lg group-hover:block">
+                      <div class="pointer-events-none absolute bottom-full left-0 z-10 mb-1 hidden min-w-[200px] rounded-md border border-white/20 bg-slate-900/95 px-2 py-1.5 text-[12px] font-normal text-slate-200 shadow-lg group-hover:block">
                         <div class="mb-0.5 font-bold" :class="chipTextClass(p)">{{ p.name }}</div>
                         <div class="text-slate-400">{{ p.description }}</div>
-                        <div class="mt-1 flex gap-2 text-[9px]">
+                        <div class="mt-1 flex gap-2 text-[11px]">
                           <span class="text-emerald-400">🎯 命中 {{ p.hit_rate }}%</span>
                           <span :class="p.roi >= 0 ? 'text-emerald-400' : 'text-red-400'">ROI {{ p.roi > 0 ? '+' : '' }}{{ p.roi }}%</span>
                         </div>
-                        <div class="mt-0.5 text-[9px] text-slate-500">建议加注 {{ p.multiplier }}×</div>
+                        <div class="mt-0.5 text-[11px] text-slate-500">建议加注 {{ p.multiplier }}×</div>
                       </div>
                     </div>
                   </template>
                   <!-- Normal 无手法 -->
-                  <div class="flex items-center gap-1 rounded-md border border-slate-500/40 bg-slate-700/30 px-1.5 py-0.5 text-[10px] font-bold text-slate-400">
+                  <div class="flex items-center gap-1 rounded-md border border-slate-500/40 bg-slate-700/30 px-1.5 py-0.5 text-[12px] font-bold text-slate-400">
                     <span>○</span>
                     <span>NORMAL</span>
                     <span class="opacity-60">·</span>
@@ -2294,19 +2294,19 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   "
                 >
                   <!-- 空仓/拦截依据 -->
-                  <p v-if="isStopped(result)" class="text-[11px] font-medium leading-relaxed text-red-200">
+                  <p v-if="isStopped(result)" class="text-[12px] font-medium leading-relaxed text-red-200">
                     {{ result.block_reason || '检测到庄家收割手法或盘面无信号，系统强制拦截' }}
                   </p>
                   <!-- MAX BULL 依据 -->
-                  <p v-else-if="isMaxBull(result)" class="text-[11px] font-medium leading-relaxed text-emerald-200">
+                  <p v-else-if="isMaxBull(result)" class="text-[12px] font-medium leading-relaxed text-emerald-200">
                     强信号（{{ strongestPattern(result) }}）· 历史平均 ROI +84.8% · 建议 5× 极加注
                   </p>
                   <!-- LIGHT BULL 依据 -->
-                  <p v-else-if="(result.multiplier ?? 0) >= 1.5" class="text-[11px] font-medium leading-relaxed text-amber-200">
+                  <p v-else-if="(result.multiplier ?? 0) >= 1.5" class="text-[12px] font-medium leading-relaxed text-amber-200">
                     弱信号（{{ strongestPattern(result) }}）· 1.5× 档实测命中 16.7%，接近随机，建议轻仓或跳过
                   </p>
                   <!-- STANDARD 依据 -->
-                  <p v-else class="text-[11px] font-medium leading-relaxed text-slate-300">
+                  <p v-else class="text-[12px] font-medium leading-relaxed text-slate-300">
                     弱信号组合（{{ strongestPattern(result) }}）· 建议 1× 标准注或观望
                   </p>
                 </div>
@@ -2327,21 +2327,21 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   />
                   <div class="relative flex items-center gap-2.5">
                     <span
-                      class="shrink-0 text-[11px] font-bold tracking-wide"
+                      class="shrink-0 text-[12px] font-bold tracking-wide"
                       :class="result.bet_advice === 'bet' ? 'text-emerald-300' : 'text-slate-400'"
                     >
                       {{ result.bet_advice_label || (result.bet_advice === 'bet' ? '建议执行' : '建议跳过') }}
                     </span>
                     <span class="h-3 w-px shrink-0 bg-white/10" />
                     <p
-                      class="min-w-0 flex-1 truncate text-[11px] leading-relaxed"
+                      class="min-w-0 flex-1 truncate text-[12px] leading-relaxed"
                       :class="result.bet_advice === 'bet' ? 'text-emerald-100/80' : 'text-slate-400'"
                       :title="result.bet_advice_reason"
                     >
                       {{ result.bet_advice_reason }}
                     </p>
                     <span
-                      class="shrink-0 font-mono text-[10px] font-bold tracking-[0.16em]"
+                      class="shrink-0 font-mono text-[12px] font-bold tracking-[0.16em]"
                       :class="result.bet_advice === 'bet' ? 'text-emerald-400/80' : 'text-slate-500'"
                     >
                       {{ (result.multiplier ?? 0) >= 4.5 ? 'SIGNAL A' : (result.bet_advice === 'bet' ? 'SIGNAL B' : 'HOLD') }}
@@ -2352,7 +2352,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 <!-- === 累计模拟盈亏（已结算采用快照，口径与「模拟收益」页一致） === -->
                 <div
                   v-if="pnlSummary && pnlSummary.settled > 0"
-                  class="relative mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[10px]"
+                  class="relative mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[12px]"
                 >
                   <span class="font-black tracking-widest text-slate-200">累计模拟盈亏</span>
                   <span class="text-slate-500">已结算 {{ pnlSummary.settled }} 期</span>
@@ -2372,7 +2372,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 <!-- === 精准算号（实验）：固定规则候选，只展示不计注 === -->
                 <div
                   v-if="precisionData"
-                  class="relative mt-2 rounded-lg border border-violet-400/25 bg-violet-400/[0.04] px-3 py-2 text-[10px]"
+                  class="relative mt-2 rounded-lg border border-violet-400/25 bg-violet-400/[0.04] px-3 py-2 text-[12px]"
                 >
                   <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span class="font-black tracking-widest text-violet-200">精准算号（实验）</span>
@@ -2395,7 +2395,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   <p v-if="precisionReasonText" class="mt-1 leading-relaxed text-slate-400">
                     {{ precisionReasonText }}
                   </p>
-                  <p class="mt-1 text-[10px] leading-relaxed text-slate-500">
+                  <p class="mt-1 text-[12px] leading-relaxed text-slate-500">
                     三条规则固定不筛号，候选全部列出：近30期正好出现2次的号；号位相近(±5)的历史大波动(位移≥20)平移到本期；单步急涨≥25后的半吐(−18)与整吐(−28)位。
                     只供人工审核，样本不足时命中率不可信，切勿因此加注。
                   </p>
@@ -2404,7 +2404,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 <!-- === 夹心空档（隔号）：票内 n 与 n+2 都有、中间 n+1 空着 === -->
                 <div
                   v-if="gapPicks.length"
-                  class="relative mt-2 rounded-lg border border-fuchsia-400/25 bg-fuchsia-400/[0.04] px-3 py-2 text-[10px]"
+                  class="relative mt-2 rounded-lg border border-fuchsia-400/25 bg-fuchsia-400/[0.04] px-3 py-2 text-[12px]"
                 >
                   <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span class="font-black tracking-widest text-fuchsia-200">夹心空档</span>
@@ -2421,7 +2421,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                       <span class="text-fuchsia-300/80">{{ pad(row.left) }}·{{ pad(row.right) }}之间</span>
                     </span>
                   </div>
-                  <p class="mt-1 text-[10px] leading-relaxed text-slate-500">
+                  <p class="mt-1 text-[12px] leading-relaxed text-slate-500">
                     回测 219 期 338 个空档号命中 2.66%（随机 2.04%，差异在噪声内）。
                     只做标记提示，是否单挑由你决定。
                   </p>
@@ -2434,15 +2434,15 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 >
                   <span class="absolute inset-y-0 left-0 w-[3px] bg-amber-400" />
                   <span
-                    class="relative mt-0.5 shrink-0 rounded bg-amber-400 px-1 py-[1px] text-[9px] font-black tracking-wide text-amber-950"
+                    class="relative mt-0.5 shrink-0 rounded bg-amber-400 px-1 py-[1px] text-[11px] font-black tracking-wide text-amber-950"
                   >
                     软约束
                   </span>
                   <div class="relative min-w-0 flex-1">
-                    <p class="text-[10px] leading-relaxed text-amber-200/90">
+                    <p class="text-[12px] leading-relaxed text-amber-200/90">
                       {{ result.trend_note }}
                     </p>
-                    <p v-if="trendWarnNumbers" class="mt-0.5 text-[10px] font-semibold text-amber-300">
+                    <p v-if="trendWarnNumbers" class="mt-0.5 text-[12px] font-semibold text-amber-300">
                       ⚠ 受影响号码：{{ trendWarnNumbers }} —— 请手动确认后再决定是否下单
                     </p>
                   </div>
@@ -2455,17 +2455,17 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 >
                   <span class="absolute inset-y-0 left-0 w-[3px] bg-fuchsia-400" />
                   <span
-                    class="relative mt-0.5 shrink-0 rounded bg-fuchsia-400 px-1 py-[1px] text-[9px] font-black tracking-wide text-fuchsia-950"
+                    class="relative mt-0.5 shrink-0 rounded bg-fuchsia-400 px-1 py-[1px] text-[11px] font-black tracking-wide text-fuchsia-950"
                   >
                     避热肖
                   </span>
                   <div class="relative min-w-0 flex-1">
-                    <p class="text-[10px] leading-relaxed text-fuchsia-200/90">
+                    <p class="text-[12px] leading-relaxed text-fuchsia-200/90">
                       {{ result.hot_zodiac_note }}
                     </p>
                     <p
                       v-if="hotZodiacWarnNumbers"
-                      class="mt-0.5 text-[10px] font-semibold text-fuchsia-300"
+                      class="mt-0.5 text-[12px] font-semibold text-fuchsia-300"
                     >
                       ⚠ 热肖号仍入选：{{ hotZodiacWarnNumbers }} —— 请手动确认后再决定是否下单
                     </p>
@@ -2473,7 +2473,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 </div>
 
                 <!-- market_judgment 完整展示（代码生成、非 AI 编造） -->
-                <p v-if="result.market_judgment" class="relative mt-1.5 text-[10px] leading-relaxed text-slate-400">
+                <p v-if="result.market_judgment" class="relative mt-1.5 text-[12px] leading-relaxed text-slate-400">
                   {{ result.market_judgment }}
                 </p>
               </div>
@@ -2505,7 +2505,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     >
                       {{ formatMultiplier(result.multiplier) }}
                     </span>
-                    <span class="mt-0.5 text-[10px] font-semibold tracking-widest uppercase" :class="badgeLabelClass(result)">
+                    <span class="mt-0.5 text-[12px] font-semibold tracking-widest uppercase" :class="badgeLabelClass(result)">
                       {{ multiplierLabel(result.multiplier) }}
                     </span>
                   </div>
@@ -2516,35 +2516,35 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                       <div
                         v-for="p in result.detected_patterns"
                         :key="p.code"
-                        class="group relative flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition-transform hover:scale-105"
+                        class="group relative flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[12px] font-bold transition-transform hover:scale-105"
                         :class="chipClass(p)"
                         :title="`${p.name} · 历史命中${p.hit_rate}% · ROI ${p.roi}%`"
                       >
                         <span :class="chipIcon(p)">{{ chipEmoji(p.code) }}</span>
                         <span class="opacity-80">{{ p.code }}</span>
-                        <span class="ml-0.5 text-[9px] opacity-60">{{ p.multiplier }}×</span>
+                        <span class="ml-0.5 text-[11px] opacity-60">{{ p.multiplier }}×</span>
                         <!-- hover 弹出详情 -->
-                        <div class="pointer-events-none absolute bottom-full left-0 z-10 mb-1 hidden min-w-[180px] rounded-md border border-white/20 bg-slate-900/95 px-2 py-1.5 text-[10px] font-normal text-slate-200 shadow-lg group-hover:block">
+                        <div class="pointer-events-none absolute bottom-full left-0 z-10 mb-1 hidden min-w-[180px] rounded-md border border-white/20 bg-slate-900/95 px-2 py-1.5 text-[12px] font-normal text-slate-200 shadow-lg group-hover:block">
                           <div class="mb-0.5 font-bold" :class="chipTextClass(p)">{{ p.code }} {{ p.name }}</div>
                           <div class="text-slate-400">{{ p.description }}</div>
-                          <div class="mt-1 flex gap-2 text-[9px]">
+                          <div class="mt-1 flex gap-2 text-[11px]">
                             <span class="text-emerald-400">🎯 命中 {{ p.hit_rate }}%</span>
                             <span :class="p.roi >= 0 ? 'text-emerald-400' : 'text-red-400'">ROI {{ p.roi > 0 ? '+' : '' }}{{ p.roi }}%</span>
                           </div>
                         </div>
                       </div>
                     </template>
-                    <div v-else class="rounded-md border border-slate-600/40 bg-slate-600/20 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
+                    <div v-else class="rounded-md border border-slate-600/40 bg-slate-600/20 px-1.5 py-0.5 text-[12px] font-semibold text-slate-400">
                       ○ NORMAL
                     </div>
                   </div>
                   
                   <!-- 右：金额统计 -->
                   <div class="ml-auto flex flex-col items-end text-right">
-                    <span class="text-[10px] font-semibold tracking-wider text-slate-400">本期投入</span>
+                    <span class="text-[12px] font-semibold tracking-wider text-slate-400">本期投入</span>
                     <span class="font-mono text-sm font-bold text-amber-300">
                       ¥{{ (displayTicketTotal * (result.multiplier ?? 1)).toFixed(0) }}
-                      <span class="text-[10px] text-slate-500">· {{ displayTicketCount }}注</span>
+                      <span class="text-[12px] text-slate-500">· {{ displayTicketCount }}注</span>
                     </span>
                   </div>
                 </div>
@@ -2554,7 +2554,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   <div
                     v-for="p in result.detected_patterns"
                     :key="'bar-'+p.code"
-                    class="flex items-center gap-1 text-[9px]"
+                    class="flex items-center gap-1 text-[11px]"
                   >
                     <span class="font-bold" :class="chipTextClass(p)">{{ p.code }}</span>
                     <!-- ROI 迷你条 -->
@@ -2582,14 +2582,14 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   <span class="text-2xl animate-bounce">🛑</span>
                   <div>
                     <p class="text-xs font-black tracking-wider text-red-300 uppercase">SYSTEM LOCK · 系统拦截</p>
-                    <p class="text-[11px] font-semibold text-red-200">
+                    <p class="text-[12px] font-semibold text-red-200">
                       {{ result.block_reason || '当前盘面无明确手法信号，历史 ROI -3%，建议空仓' }}
                     </p>
                   </div>
                 </div>
               </div>
             </div>
-            <p v-if="result.logic_brief" class="mb-1.5 text-[11px] leading-relaxed text-slate-400">
+            <p v-if="result.logic_brief" class="mb-1.5 text-[12px] leading-relaxed text-slate-400">
               {{ result.logic_brief }}
             </p>
 
@@ -2611,7 +2611,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
             </div>
             <p
               v-if="result.ai_violations?.length"
-              class="mb-1.5 text-[10px] leading-relaxed text-amber-300/80"
+              class="mb-1.5 text-[12px] leading-relaxed text-amber-300/80"
             >
               AI 第 {{ result.ai_attempts }} 次生成通过校验 · 拦截：{{ result.ai_violations.join('；') }}
             </p>
@@ -2637,13 +2637,13 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 <div class="relative px-3 py-2.5">
                   <div class="mb-2 flex items-center gap-2.5">
                     <!-- 筹码图标 -->
-                    <span class="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-amber-300 to-amber-600 text-[10px] font-black text-amber-950 shadow-[0_0_10px_rgba(251,191,36,0.5)] ring-1 ring-amber-200">1</span>
+                    <span class="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-amber-300 to-amber-600 text-[12px] font-black text-amber-950 shadow-[0_0_10px_rgba(251,191,36,0.5)] ring-1 ring-amber-200">1</span>
                     <span class="text-xs font-black tracking-widest text-amber-200">攻 · PRIMARY</span>
-                    <span class="rounded border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">¥{{ primaryPicks[0].amount }} × {{ primaryPicks.length }}</span>
+                    <span class="rounded border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-[12px] font-bold text-amber-300">¥{{ primaryPicks[0].amount }} × {{ primaryPicks.length }}</span>
                     <span class="ml-auto flex items-center gap-1">
                       <template v-if="(result?.multiplier ?? 0) >= 4.5">
-                        <span class="animate-pulse text-[10px] font-black text-emerald-300">🔥</span>
-                        <span class="animate-pulse rounded border border-emerald-400/50 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-black tracking-wider text-emerald-300">MAX BULL</span>
+                        <span class="animate-pulse text-[12px] font-black text-emerald-300">🔥</span>
+                        <span class="animate-pulse rounded border border-emerald-400/50 bg-emerald-500/10 px-1.5 py-0.5 text-[12px] font-black tracking-wider text-emerald-300">MAX BULL</span>
                       </template>
                     </span>
                   </div>
@@ -2664,17 +2664,17 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                           </div>
                         </div>
                         <div class="min-w-0 flex-1">
-                          <div class="flex items-center gap-1.5 text-[10px]">
+                          <div class="flex items-center gap-1.5 text-[12px]">
                             <span class="font-bold text-amber-200">{{ pickZodiac(pick) || '—' }}</span>
                             <span class="text-slate-600">·</span>
                             <span class="text-slate-400">差值 {{ pick.diff }}</span>
-                            <span v-if="pick.heavy_label" class="ml-1 rounded bg-amber-500/20 px-1 py-[1px] text-[9px] font-bold text-amber-200">{{ pick.heavy_label }}</span>
+                            <span v-if="pick.heavy_label" class="ml-1 rounded bg-amber-500/20 px-1 py-[1px] text-[11px] font-bold text-amber-200">{{ pick.heavy_label }}</span>
                           </div>
-                          <p v-if="pick.reason" class="mt-1 text-[11px] leading-tight text-slate-300" :title="pick.reason">{{ pick.reason }}</p>
+                          <p v-if="pick.reason" class="mt-1 text-[12px] leading-tight text-slate-300" :title="pick.reason">{{ pick.reason }}</p>
                         </div>
                         <!-- 金额 chip -->
                         <div class="shrink-0 rounded-md border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-right">
-                          <div class="num text-[11px] font-black leading-none text-amber-200">¥{{ pick.amount }}</div>
+                          <div class="num text-[12px] font-black leading-none text-amber-200">¥{{ pick.amount }}</div>
                         </div>
                       </div>
                     </div>
@@ -2687,9 +2687,9 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 <span class="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-sky-300 via-sky-500 to-sky-700" />
                 <div class="relative px-3 py-2">
                   <div class="mb-2 flex items-center gap-2">
-                    <span class="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-br from-sky-300 to-sky-600 text-[9px] font-black text-sky-950 ring-1 ring-sky-200">2</span>
-                    <span class="text-[11px] font-bold tracking-wider text-sky-200">中坚</span>
-                    <span class="rounded border border-sky-400/40 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">¥{{ secondaryPicks[0].amount }} × {{ secondaryPicks.length }}</span>
+                    <span class="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-br from-sky-300 to-sky-600 text-[11px] font-black text-sky-950 ring-1 ring-sky-200">2</span>
+                    <span class="text-[12px] font-bold tracking-wider text-sky-200">中坚</span>
+                    <span class="rounded border border-sky-400/40 bg-sky-500/10 px-1.5 py-0.5 text-[12px] font-bold text-sky-300">¥{{ secondaryPicks[0].amount }} × {{ secondaryPicks.length }}</span>
                   </div>
                   <div class="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
                     <div
@@ -2700,17 +2700,17 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                       <div class="relative shrink-0">
                         <div class="absolute -inset-0.5 rounded-full bg-gradient-to-br from-sky-400/40 to-sky-600/20 blur-[2px]" />
                         <div class="pick-orb relative flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-sky-200 via-sky-400 to-sky-700 shadow-[inset_0_2px_3px_rgba(255,255,255,0.4),0_1px_3px_rgba(56,189,248,0.3)] ring-1 ring-sky-200/40">
-                          <span class="font-black leading-none text-sky-950 text-[10px]">{{ pad(pick.number) }}</span>
+                          <span class="font-black leading-none text-sky-950 text-[12px]">{{ pad(pick.number) }}</span>
                         </div>
                       </div>
                       <div class="min-w-0 flex-1">
-                        <div class="flex items-center gap-1 text-[10px] font-semibold text-slate-200">
+                        <div class="flex items-center gap-1 text-[12px] font-semibold text-slate-200">
                           <span>{{ pickZodiac(pick) || '—' }}</span>
                           <span v-if="pick.heavy_label" class="rounded bg-sky-500/20 px-1 py-[1px] text-[8px] font-bold text-sky-200">{{ pick.heavy_label }}</span>
                         </div>
-                        <p v-if="pick.reason" class="mt-0.5 text-[10px] leading-tight text-slate-300" :title="pick.reason">{{ pick.reason }}</p>
+                        <p v-if="pick.reason" class="mt-0.5 text-[12px] leading-tight text-slate-300" :title="pick.reason">{{ pick.reason }}</p>
                       </div>
-                      <div class="shrink-0 text-[10px] font-bold text-sky-300">¥{{ pick.amount }}</div>
+                      <div class="shrink-0 text-[12px] font-bold text-sky-300">¥{{ pick.amount }}</div>
                     </div>
                   </div>
                 </div>
@@ -2723,11 +2723,11 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 <div v-if="(result?.multiplier ?? 0) >= 4.5" class="pointer-events-none absolute inset-0 animate-pulse bg-[radial-gradient(circle_at_center,rgba(16,185,129,0.10),transparent_60%)]" />
                 <div class="relative px-3 py-2">
                   <div class="mb-2 flex items-center gap-2">
-                    <span class="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-br from-emerald-300 to-emerald-600 text-[9px] font-black text-emerald-950 shadow-[0_0_10px_rgba(16,185,129,0.5)] ring-1 ring-emerald-200">3</span>
+                    <span class="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-br from-emerald-300 to-emerald-600 text-[11px] font-black text-emerald-950 shadow-[0_0_10px_rgba(16,185,129,0.5)] ring-1 ring-emerald-200">3</span>
                     <span class="text-xs font-black tracking-widest text-emerald-200">平推 · DEFENSE</span>
-                    <span class="rounded border border-emerald-400/40 bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-bold text-emerald-300">合计 ¥{{ defenseStake }} × {{ defensePicks.length }} 注</span>
-                    <span v-if="isHalfStake" class="rounded border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-black text-amber-300">半注</span>
-                    <span v-if="heavyAddTotal" class="ml-auto rounded border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-bold text-amber-300">⚡ 重炮 +¥{{ heavyAddTotal }}</span>
+                    <span class="rounded border border-emerald-400/40 bg-emerald-500/10 px-1.5 py-0.5 text-[12px] font-bold text-emerald-300">合计 ¥{{ defenseStake }} × {{ defensePicks.length }} 注</span>
+                    <span v-if="isHalfStake" class="rounded border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-[12px] font-black text-amber-300">半注</span>
+                    <span v-if="heavyAddTotal" class="ml-auto rounded border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-[12px] font-bold text-amber-300">⚡ 重炮 +¥{{ heavyAddTotal }}</span>
                   </div>
                   <div class="grid gap-2 sm:grid-cols-2">
                     <div
@@ -2750,29 +2750,29 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                           </div>
                         </div>
                         <div class="min-w-0 flex-1">
-                          <div class="flex items-center gap-1.5 text-[11px]">
+                          <div class="flex items-center gap-1.5 text-[12px]">
                             <span class="font-bold text-emerald-100">{{ pickZodiac(pick) || '—' }}</span>
-                            <span v-if="pick.heavy_label" class="rounded border border-amber-400/50 bg-amber-500/10 px-1 py-[1px] text-[9px] font-black text-amber-300">{{ pick.heavy_label }}</span>
-                            <span v-if="pick.heavy_label" class="text-[10px] font-bold text-amber-400">+{{ pick.add_amount }}元</span>
+                            <span v-if="pick.heavy_label" class="rounded border border-amber-400/50 bg-amber-500/10 px-1 py-[1px] text-[11px] font-black text-amber-300">{{ pick.heavy_label }}</span>
+                            <span v-if="pick.heavy_label" class="text-[12px] font-bold text-amber-400">+{{ pick.add_amount }}元</span>
                           </div>
-                          <div class="mt-0.5 text-[10px] font-medium leading-snug text-emerald-300/70">
+                          <div class="mt-0.5 text-[12px] font-medium leading-snug text-emerald-300/70">
                             {{ pickHistoryText(pick.number, !pick.reason) }}
                           </div>
                           <p
                             v-if="pick.reason"
-                            class="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-300"
+                            class="mt-0.5 line-clamp-2 text-[12px] leading-snug text-slate-300"
                             :title="pick.reason"
                           >
                             <span class="mr-1 text-emerald-400/70">›</span>{{ pick.reason }}
                           </p>
                         </div>
-                        <div class="shrink-0 rounded-md border border-emerald-400/40 bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-black text-emerald-200">
+                        <div class="shrink-0 rounded-md border border-emerald-400/40 bg-emerald-500/10 px-1.5 py-0.5 text-[12px] font-black text-emerald-200">
                           ¥{{ pick.amount }}
                         </div>
                       </div>
                     </div>
                   </div>
-                  <p class="mt-1.5 text-[10px] leading-snug text-slate-500">
+                  <p class="mt-1.5 text-[12px] leading-snug text-slate-500">
                     单号命中概率恒为 1/49（≈2.04%）；遗漏天数与近 100 期次数只描述过去，不改变下期概率。
                   </p>
                 </div>
@@ -2784,10 +2784,10 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 <div class="mb-2 flex items-center justify-between">
                   <div class="flex items-center gap-2">
                     <span class="text-sm">🎯</span>
-                    <span class="text-[11px] font-black tracking-wider text-amber-200">重炮加注卡</span>
-                    <span class="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-black text-amber-300">+¥{{ heavyAddTotal }}</span>
+                    <span class="text-[12px] font-black tracking-wider text-amber-200">重炮加注卡</span>
+                    <span class="rounded bg-amber-500/20 px-1.5 py-0.5 text-[12px] font-black text-amber-300">+¥{{ heavyAddTotal }}</span>
                   </div>
-                  <GlassButton size="sm" variant="ghost" class="!h-7 !text-[10px]" @click="copyHeavyTicket">
+                  <GlassButton size="sm" variant="ghost" class="!h-7 !text-[12px]" @click="copyHeavyTicket">
                     {{ copied && copiedSource === 'heavy' ? '已复制 ✓' : '复制' }}
                   </GlassButton>
                 </div>
@@ -2802,17 +2802,17 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                         </div>
                       </div>
                       <div class="min-w-0 flex-1">
-                        <div class="text-[10px] font-black tracking-wide text-amber-200">{{ pick.heavy_label }}</div>
-                        <p class="mt-0.5 truncate text-[10px] text-slate-400">{{ pick.heavy_reason }}</p>
+                        <div class="text-[12px] font-black tracking-wide text-amber-200">{{ pick.heavy_label }}</div>
+                        <p class="mt-0.5 truncate text-[12px] text-slate-400">{{ pick.heavy_reason }}</p>
                       </div>
                       <div class="shrink-0 text-right">
                         <div class="num text-sm font-black text-amber-300">+{{ pick.add_amount }}</div>
-                        <div class="text-[9px] text-slate-500">单压 ¥{{ pick.amount }}</div>
+                        <div class="text-[11px] text-slate-500">单压 ¥{{ pick.amount }}</div>
                       </div>
                     </div>
                   </div>
                 </div>
-                <code class="mt-2 block whitespace-pre-wrap break-words rounded border border-white/5 bg-black/30 px-2 py-1.5 font-mono text-[10px] leading-4 text-slate-500">{{ currentHeavyCopyText }}</code>
+                <code class="mt-2 block whitespace-pre-wrap break-words rounded border border-white/5 bg-black/30 px-2 py-1.5 font-mono text-[12px] leading-4 text-slate-500">{{ currentHeavyCopyText }}</code>
               </div>
             </div>
 
@@ -2822,11 +2822,11 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               class="relative mt-1 border-t border-white/5 px-3 py-2"
             >
               <div class="mb-1.5 flex flex-wrap items-center gap-2">
-                <span class="text-[11px] font-black tracking-widest text-emerald-200">本期收益测算</span>
-                <span class="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10px] font-bold text-slate-300">
+                <span class="text-[12px] font-black tracking-widest text-emerald-200">本期收益测算</span>
+                <span class="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[12px] font-bold text-slate-300">
                   投入 ¥{{ totalStake }} · 赔率 {{ oddsValue }}
                 </span>
-                <span class="rounded border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                <span class="rounded border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-0.5 text-[12px] font-bold text-emerald-300">
                   保本号 {{ breakEvenCount }} / {{ profitRows.length }}
                 </span>
               </div>
@@ -2834,15 +2834,15 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 <div
                   v-for="row in profitRows"
                   :key="row.number"
-                  class="flex items-center justify-between rounded-lg border px-2 py-1 text-[11px]"
+                  class="flex items-center justify-between rounded-lg border px-2 py-1 text-[12px]"
                   :class="row.breakEven
                     ? 'border-emerald-400/30 bg-emerald-500/[0.07]'
                     : 'border-white/5 bg-white/[0.02]'"
                 >
                   <span class="num font-bold text-slate-200">
                     {{ pad(row.number) }}
-                    <span class="ml-1 text-[10px] font-medium text-slate-400">压 ¥{{ row.amount }}</span>
-                    <span v-if="row.heavy" class="ml-1 text-[9px] font-black text-amber-300">重炮</span>
+                    <span class="ml-1 text-[12px] font-medium text-slate-400">压 ¥{{ row.amount }}</span>
+                    <span v-if="row.heavy" class="ml-1 text-[11px] font-black text-amber-300">重炮</span>
                   </span>
                   <span
                     class="num font-black"
@@ -2850,7 +2850,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   >{{ signedYuan(row.net) }}</span>
                 </div>
               </div>
-              <p class="mt-1.5 text-[10px] leading-snug text-slate-500">
+              <p class="mt-1.5 text-[12px] leading-snug text-slate-500">
                 绿色才是保本号：命中它们才真正盈利；开在非保本号上，即使中奖也是亏的。
                 当前最好 <span class="num text-emerald-300">{{ signedYuan(bestNet) }}</span>、最差 <span class="num text-slate-400">{{ signedYuan(worstNet) }}</span>。
               </p>
@@ -2862,7 +2862,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-2"
             >
               <code
-                class="min-w-0 flex-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-4 text-slate-300"
+                class="min-w-0 flex-1 whitespace-pre-wrap break-words font-mono text-[12px] leading-4 text-slate-300"
                 :title="currentCopyText"
               >
                 {{ currentCopyText }}
@@ -2881,22 +2881,22 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 </GlassButton>
               </div>
             </div>
-            <p v-if="copyError && copiedSource === 'heavy'" class="mt-1 text-[10px] text-bloom-300">
+            <p v-if="copyError && copiedSource === 'heavy'" class="mt-1 text-[12px] text-bloom-300">
               {{ copyError }}
             </p>
-            <p v-else-if="copied && copiedSource === 'heavy'" class="mt-1 text-[10px] text-emerald-300">
+            <p v-else-if="copied && copiedSource === 'heavy'" class="mt-1 text-[12px] text-emerald-300">
               已复制基础平推与重炮加注单
             </p>
-            <p v-if="copyError && copiedSource === 'ticket'" class="mt-1 text-[10px] text-bloom-300">
+            <p v-if="copyError && copiedSource === 'ticket'" class="mt-1 text-[12px] text-bloom-300">
               {{ copyError }}
             </p>
-            <p v-else-if="copied && copiedSource === 'ticket'" class="mt-1 text-[10px] text-emerald-300">
+            <p v-else-if="copied && copiedSource === 'ticket'" class="mt-1 text-[12px] text-emerald-300">
               已复制到剪贴板
             </p>
-            <p v-if="copyError && copiedSource === 'ai'" class="mt-1 text-[10px] text-bloom-300">
+            <p v-if="copyError && copiedSource === 'ai'" class="mt-1 text-[12px] text-bloom-300">
               {{ copyError }}
             </p>
-            <p v-else-if="copied && copiedSource === 'ai'" class="mt-1 text-[10px] text-emerald-300">
+            <p v-else-if="copied && copiedSource === 'ai'" class="mt-1 text-[12px] text-emerald-300">
               已复制本期数据与当前推荐，可直接粘贴给 AI
             </p>
           </GlassPanel>
@@ -3016,7 +3016,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               v-if="result.price_pivots"
               class="space-y-1.5 border-t border-white/5 pt-2"
             >
-              <p class="text-[11px] leading-relaxed text-slate-500">
+              <p class="text-[12px] leading-relaxed text-slate-500">
                 特码拐点（左右各 {{ result.price_pivots.span }} 期，近
                 {{ result.price_pivots.lookback ?? 60 }} 期）
                 <template v-if="result.price_pivots.enabled">· 近窗抬权</template>
@@ -3025,7 +3025,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               </p>
               <div
                 v-if="(result.price_pivots.preferred_numbers ?? []).length"
-                class="flex flex-wrap gap-x-3 gap-y-1 text-[11px]"
+                class="flex flex-wrap gap-x-3 gap-y-1 text-[12px]"
               >
                 <span class="inline-flex flex-wrap items-center gap-1 text-emerald-300/90">
                   支撑
@@ -3060,7 +3060,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               </div>
               <p
                 v-else
-                class="text-[11px] text-amber-200/90"
+                class="text-[12px] text-amber-200/90"
                 role="status"
               >
                 样本不足以标出局部高低点，本期不抬权。
@@ -3079,7 +3079,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
             <div class="mb-2 flex flex-wrap items-end justify-between gap-x-3 gap-y-1.5">
               <div class="space-y-0.5">
                 <h2 class="text-base font-medium text-white">01 - 49 出现热度</h2>
-                <p class="text-[11px] leading-relaxed text-slate-500">
+                <p class="text-[12px] leading-relaxed text-slate-500">
                   点格勾选后在上方点阵连线。「预」=本期预测；绿=带内预测，红=带外预测，紫=自选。已选 {{ latticeSelectedCount }}。
                 </p>
               </div>
@@ -3162,7 +3162,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               class="space-y-4 border-t border-white/5 pt-3"
             >
               <div class="space-y-2">
-                <p class="text-[11px] leading-relaxed text-slate-500">
+                <p class="text-[12px] leading-relaxed text-slate-500">
                   取样窗只改本块统计展示，不改上方财富密码号码或金额。热号 / 冷号偏好加权已停用。
                 </p>
                 <div
@@ -3183,7 +3183,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   </GlassButton>
                 </div>
               </div>
-              <p class="text-[11px] leading-relaxed text-slate-500">
+              <p class="text-[12px] leading-relaxed text-slate-500">
                 {{ result.trend_distributions.rule }}
               </p>
 
@@ -3232,7 +3232,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   </ul>
                   <p
                     v-if="roleNumbers(block.key).length > 8"
-                    class="text-[11px] text-slate-500"
+                    class="text-[12px] text-slate-500"
                   >
                     另有 {{ roleNumbers(block.key).length - 8 }} 个号码未展开
                   </p>
