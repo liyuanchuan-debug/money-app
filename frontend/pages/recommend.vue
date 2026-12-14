@@ -1643,10 +1643,57 @@ function chipEmoji(code: string): string {
 const chipModes = CHIP_MODE_OPTIONS
 const trendWindowOptions = TREND_WINDOW_OPTIONS
 
+/**
+ * 手机走局域网地址（http://192.168.x.x）时不是安全上下文，
+ * `navigator.clipboard` 直接不存在（不只是权限被拒），因此必须留一条
+ * textarea + execCommand 的退路，否则移动端永远提示「复制失败」。
+ */
+function legacyCopy(text: string): boolean {
+  const area = document.createElement('textarea')
+  area.value = text
+  area.setAttribute('readonly', '')
+  area.contentEditable = 'true'
+  area.style.position = 'fixed'
+  area.style.top = '0'
+  area.style.left = '0'
+  area.style.width = '1px'
+  area.style.height = '1px'
+  area.style.padding = '0'
+  area.style.border = '0'
+  area.style.opacity = '0'
+  document.body.appendChild(area)
+  const selection = document.getSelection()
+  const saved = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+  area.focus()
+  area.select()
+  area.setSelectionRange(0, text.length)
+  let ok = false
+  try {
+    ok = document.execCommand('copy')
+  } catch {
+    ok = false
+  }
+  document.body.removeChild(area)
+  if (saved && selection) {
+    selection.removeAllRanges()
+    selection.addRange(saved)
+  }
+  return ok
+}
+
 async function writeClipboard(text: string, source: 'ticket' | 'heavy' | 'ai') {
   if (!text) return
-  try {
-    await navigator.clipboard.writeText(text)
+  let ok = false
+  if (window.isSecureContext && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text)
+      ok = true
+    } catch {
+      ok = false
+    }
+  }
+  if (!ok) ok = legacyCopy(text)
+  if (ok) {
     copied.value = true
     copiedSource.value = source
     copyError.value = ''
@@ -1655,7 +1702,7 @@ async function writeClipboard(text: string, source: 'ticket' | 'heavy' | 'ai') {
       copied.value = false
       copiedSource.value = ''
     }, 2000)
-  } catch {
+  } else {
     copied.value = false
     copiedSource.value = source
     copyError.value = '复制失败，请手动选中下方文本'
