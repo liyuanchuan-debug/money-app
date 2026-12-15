@@ -179,16 +179,23 @@ const { data: precisionData } = await useAsyncData('recommend-precision', () =>
   api.precision().catch(() => null),
 )
 
-function precisionRuleText(rule: string): string {
-  const row = precisionData.value?.stats?.rules?.find(item => item.rule === rule)
-  if (!row || !row.attempts) return '暂无样本'
-  return `${row.hits}/${row.attempts}（${percentText(row.rate)}）`
-}
-
 const precisionReasonText = computed(() =>
   (precisionData.value?.signals ?? [])
     .map(signal => `${pad(signal.number)} ${signal.tag || signal.rule}：${signal.reason}`)
     .join('；'))
+
+/** 已结算记录（过滤空 signals 的脏数据），按期号倒序 */
+const precisionSettled = computed(() =>
+  (precisionData.value?.recent ?? [])
+    .filter(r => (r.signals ?? []).length > 0)
+    .sort((a, b) => b.period - a.period))
+
+const precisionStats = computed(() => precisionData.value?.stats ?? null)
+
+function hitRateText(hits: number, attempts: number): string {
+  if (!attempts) return '—'
+  return `${((hits / attempts) * 100).toFixed(1)}%`
+}
 
 /**
  * 夹心空档（隔号）：票内同时有 n 与 n+2、而中间的 n+1 没买。
@@ -2377,9 +2384,6 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span class="font-black tracking-widest text-violet-200">精准算号（实验）</span>
                     <span class="text-slate-500">第 {{ precisionData.next_period ?? '—' }} 期 · 多候选人工审核 · 不计入投注</span>
-                    <span class="ml-auto text-slate-400">
-                      连环号 {{ precisionRuleText('连环号') }} · 号位相似 {{ precisionRuleText('号位相似') }} · 急涨回吐 {{ precisionRuleText('急涨回吐') }}
-                    </span>
                   </div>
                   <div v-if="precisionData.signals.length" class="mt-1 flex flex-wrap items-center gap-1.5">
                     <span
@@ -2395,6 +2399,58 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   <p v-if="precisionReasonText" class="mt-1 leading-relaxed text-slate-400">
                     {{ precisionReasonText }}
                   </p>
+
+                  <!-- 命中率统计区：独立成行，不再埋在副标题 -->
+                  <div v-if="precisionStats && precisionStats.periods > 0" class="mt-2 rounded border border-violet-400/20 bg-slate-900/40 px-2 py-1.5">
+                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span class="text-slate-400">已结算 <b class="num text-slate-200">{{ precisionStats.periods }}</b> 期</span>
+                      <span class="text-slate-400">
+                        期命中 <b class="num" :class="precisionStats.period_hits > 0 ? 'text-emerald-300' : 'text-slate-300'">
+                          {{ precisionStats.period_hits }}/{{ precisionStats.periods }}
+                        </b>
+                        <span class="num text-slate-300">（{{ hitRateText(precisionStats.period_hits, precisionStats.periods) }}）</span>
+                      </span>
+                    </div>
+                    <div class="mt-1 grid gap-0.5">
+                      <div
+                        v-for="rule in precisionStats.rules"
+                        :key="rule.rule"
+                        class="flex items-center gap-2 text-slate-400"
+                      >
+                        <span class="w-16 text-violet-300">{{ rule.rule }}</span>
+                        <span class="num">{{ rule.hits }}/{{ rule.attempts }}</span>
+                        <span class="num" :class="rule.hits > 0 ? 'text-emerald-300' : 'text-slate-500'">
+                          {{ hitRateText(rule.hits, rule.attempts) }}
+                        </span>
+                        <span class="text-[11px] text-slate-600">随机基准 2.0%</span>
+                      </div>
+                    </div>
+                  </div>
+                  <p v-else class="mt-2 text-slate-500">暂无已结算记录，开奖后自动累计命中率。</p>
+
+                  <!-- 最近结算明细 -->
+                  <div v-if="precisionSettled.length" class="mt-1.5 space-y-0.5">
+                    <div
+                      v-for="record in precisionSettled.slice(0, 5)"
+                      :key="record.period"
+                      class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-400"
+                    >
+                      <span class="num text-slate-500">第{{ record.period }}期</span>
+                      <span>开 <b class="num text-slate-200">{{ pad(record.actual ?? 0) }}</b></span>
+                      <span class="flex flex-wrap gap-1">
+                        <span
+                          v-for="sig in record.signals"
+                          :key="(sig.tag || sig.rule) + sig.number"
+                          class="num rounded px-1"
+                          :class="sig.hit ? 'bg-emerald-500/20 text-emerald-300' : 'text-slate-500'"
+                        >{{ pad(sig.number) }}</span>
+                      </span>
+                      <span :class="record.signals.some(s => s.hit) ? 'text-emerald-300' : 'text-slate-600'">
+                        {{ record.signals.some(s => s.hit) ? '中' : '未中' }}
+                      </span>
+                    </div>
+                  </div>
+
                   <p class="mt-1 text-[12px] leading-relaxed text-slate-500">
                     三条规则固定不筛号，候选全部列出：近30期正好出现2次的号；号位相近(±5)的历史大波动(位移≥20)平移到本期；单步急涨≥25后的半吐(−18)与整吐(−28)位。
                     只供人工审核，样本不足时命中率不可信，切勿因此加注。
