@@ -1829,16 +1829,50 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     ? 'bg-emerald-400'
                     : adviceTone === 'amber' ? 'bg-amber-400' : 'bg-slate-500/60'"
                 />
-                <p class="text-[12px] font-black tracking-[0.18em] text-slate-500">执行建议</p>
-                <p
-                  class="mt-1.5 truncate text-lg font-black leading-none"
-                  :class="adviceTone === 'emerald'
-                    ? 'text-emerald-200'
-                    : adviceTone === 'amber' ? 'text-amber-200' : 'text-slate-300'"
-                >
-                  {{ adviceHeadline }}
-                </p>
-                <p class="mt-1 truncate text-[12px] text-slate-400">{{ multipleText }}</p>
+                <div class="flex items-start gap-2">
+                  <div class="min-w-0 flex-1">
+                    <p class="text-[12px] font-black tracking-[0.18em] text-slate-500">执行建议</p>
+                    <p
+                      class="mt-1.5 truncate text-lg font-black leading-none"
+                      :class="adviceTone === 'emerald'
+                        ? 'text-emerald-200'
+                        : adviceTone === 'amber' ? 'text-amber-200' : 'text-slate-300'"
+                    >
+                      {{ adviceHeadline }}
+                    </p>
+                    <p class="mt-1 truncate text-[12px] text-slate-400">{{ multipleText }}</p>
+                  </div>
+                  <!-- 精准算号前向成绩：桌面端放在建议右侧空位，手机端见下方紫色卡片 -->
+                  <div
+                    v-if="precisionStats && precisionStats.periods > 0"
+                    class="ml-auto hidden shrink-0 text-right sm:block"
+                  >
+                    <p class="text-[11px] font-black tracking-wider text-violet-300/90">
+                      精算已结算 <span class="num">{{ precisionStats.periods }}</span> 期
+                    </p>
+                    <p class="mt-0.5 text-[11px] text-slate-400">
+                      期命中
+                      <b class="num" :class="precisionStats.period_hits > 0 ? 'text-emerald-300' : 'text-slate-300'">
+                        {{ precisionStats.period_hits }}/{{ precisionStats.periods }}
+                      </b>
+                      <span class="num text-slate-400">（{{ hitRateText(precisionStats.period_hits, precisionStats.periods) }}）</span>
+                    </p>
+                    <div class="mt-0.5 space-y-0.5">
+                      <p
+                        v-for="rule in precisionStats.rules"
+                        :key="rule.rule"
+                        class="text-[11px] text-slate-500"
+                      >
+                        {{ rule.rule }}
+                        <b class="num" :class="rule.hits > 0 ? 'text-emerald-300' : 'text-slate-400'">
+                          {{ rule.hits }}/{{ rule.attempts }}
+                        </b>
+                        <span class="num">{{ hitRateText(rule.hits, rule.attempts) }}</span>
+                      </p>
+                      <p class="text-[10px] text-slate-600">随机基准 2.0%</p>
+                    </div>
+                  </div>
+                </div>
               </div>
               <div class="relative overflow-hidden rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
                 <p class="text-[12px] font-black tracking-[0.18em] text-slate-500">本期投入</p>
