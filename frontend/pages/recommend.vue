@@ -1870,7 +1870,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               落在 21–69 段
             </p>
             <p class="text-[13px] leading-relaxed text-white/95">
-              <b>触发条件</b>：第 {{ periodText(bandSkipInfo.period) }} 期开
+              <b>触发条件</b>：第 {{ bandSkipInfo.period }} 期开
               <b class="num">{{ pad(bandSkipInfo.number) }}</b>，开出时遗漏
               <b class="num">{{ bandSkipInfo.days }}</b> 天（≥21 且 ≤69）→ 命中本规则，本期跳一期。
             </p>
