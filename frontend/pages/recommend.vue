@@ -554,6 +554,51 @@ const result = computed(() => normalizeRecommendResult(rawResult.value))
 /** 连黑提醒（后端只告警不拦功能）：连黑超过 3 把时展示提示卡 */
 const fuseAlert = computed(() => result.value?.fuse_alert ?? null)
 
+/**
+ * 手动参考：段内连开 → 本期跳过（只提示，**不改票面、不改执行建议**）。
+ *
+ * 触发条件：最新一期开出的号，在它**开出时**的遗漏落在 21–69 段；
+ * 往前连续多期都这样时，streak 记录连开长度。
+ * 恢复条件：某一期开奖号离开 21–69 段（遗漏 <21 或 >69），提示自动消失。
+ *
+ * 回测 221 期（aggro 8 码、票面真实金额）：
+ *   · 段内连开期间出手 95 期，命中 8 期 = 8.4%，净 −1106（ROI −32.0%）
+ *   · 段外 126 期，命中 30 期 = 23.8%，净 +16699（ROI +192.4%）
+ *   · 46 个 5× 期**全部**出现在段外，所以跳过不会错过 5× 出手
+ */
+const bandSkipInfo = computed(() => {
+  const rows = normalizeDraws(rawDraws.value)
+  if (rows.length < 2) return null
+  let streak = 0
+  let days = 0
+  let number = 0
+  let period: string | number = ''
+  for (let i = 0; i < rows.length - 1; i += 1) {
+    const num = Number(rows[i].special_number)
+    const dayMs = parseDrawDayUtc(rows[i].draw_date ?? '')
+    let prevMs: number | null = null
+    for (let j = i + 1; j < rows.length; j += 1) {
+      if (Number(rows[j].special_number) === num) {
+        prevMs = parseDrawDayUtc(rows[j].draw_date ?? '')
+        break
+      }
+    }
+    if (dayMs == null || prevMs == null) break
+    const gap = Math.round((dayMs - prevMs) / 86_400_000)
+    if (gap < 21 || gap > 69) break
+    if (streak === 0) {
+      streak = 1
+      days = gap
+      number = num
+      period = rows[i].period
+    } else {
+      streak += 1
+    }
+  }
+  if (!streak) return null
+  return { streak, days, number, period }
+})
+
 /** 点阵 / 热力共用：当前选中会连线的号码（默认 = 本期预测 picks） */
 const latticeSelected = ref<number[]>([])
 
@@ -1895,7 +1940,61 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               </div>
             </div>
 
-            <!-- 连黑提醒：只提醒，不拦截任何功能 -->            <div
+            <!-- === 手动参考：段内连开 → 本期跳过（只提示，不改票面与执行建议） === -->
+            <div
+              v-if="bandSkipInfo"
+              class="overflow-hidden rounded-2xl border-2 border-rose-400/50 bg-gradient-to-br from-rose-500/[0.16] via-rose-500/[0.05] to-transparent p-4"
+            >
+              <div class="flex items-start gap-3">
+                <span
+                  class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-400/15 ring-1 ring-rose-400/40"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="h-5 w-5 text-rose-200"
+                  >
+                    <circle cx="12" cy="12" r="8.5" />
+                    <path d="M7.5 12h9" />
+                  </svg>
+                </span>
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="rounded-md bg-rose-500/90 px-2 py-0.5 text-[12px] font-black tracking-wider text-white">
+                      手动参考 · 本期跳过
+                    </span>
+                    <span class="text-[12px] font-black text-rose-100">
+                      已连续 <span class="num">{{ bandSkipInfo.streak }}</span> 期开在 21–69 段
+                    </span>
+                  </div>
+                  <p class="text-[12px] leading-relaxed text-rose-100/90">
+                    触发：上期（第 {{ periodText(bandSkipInfo.period) }} 期）开
+                    <b class="num text-rose-50">{{ pad(bandSkipInfo.number) }}</b>，
+                    开出时遗漏 <b class="num text-rose-50">{{ bandSkipInfo.days }}</b> 天，落在 <b class="text-rose-50">21–69 段</b>。
+                  </p>
+                  <p class="text-[12px] leading-relaxed text-rose-200/75">
+                    规则：只要「上期开奖号仍在 21–69 段」，本期就空仓；等下一期开奖号离开该段（遗漏 &lt;21 或 &gt;69）再恢复下注。
+                  </p>
+                  <p class="text-[11px] leading-relaxed text-rose-200/55">
+                    回测 221 期：段内连开期间出手 95 期仅中 8 期（8.4%），净 −1106；段外 126 期中 30 期（23.8%）。
+                    46 个 5× 期全部出现在段外，跳过不会错过 5×。执行建议仍照常显示，是否跳过由你决定。
+                  </p>
+                </div>
+              </div>
+            </div>
+            <p
+              v-else-if="sampleSize >= 2"
+              class="px-1 text-[11px] leading-relaxed text-slate-600"
+            >
+              手动参考：上期开奖号不在 21–69 段，跳过规则未触发，按执行建议正常下注。
+            </p>
+
+            <!-- 连黑提醒：只提醒，不拦截任何功能 -->
+            <div
               v-if="fuseAlert"
               class="overflow-hidden rounded-2xl border border-amber-400/30 bg-gradient-to-br from-amber-400/[0.18] via-amber-400/[0.05] to-transparent p-4"
             >
