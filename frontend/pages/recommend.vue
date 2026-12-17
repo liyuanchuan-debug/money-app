@@ -420,6 +420,63 @@ const pullbackZodiacInfo = computed(() => {
   }))
   return { groups }
 })
+
+/** 生肖雷达四态配色：共振=红（避）/ 回抽=绿（看）/ 短线突发=琥珀 / 其余=灰 */
+const ZODIAC_STATE_STYLE: Record<string, string> = {
+  resonance: 'border-rose-400/60 bg-rose-500/15 text-rose-100',
+  pullback: 'border-emerald-400/60 bg-emerald-500/15 text-emerald-100',
+  surge: 'border-amber-400/60 bg-amber-500/15 text-amber-100',
+  neutral: 'border-slate-600/40 bg-slate-700/20 text-slate-400',
+}
+
+const ZODIAC_STATE_LABEL: Record<string, string> = {
+  resonance: '共振',
+  pullback: '回抽',
+  surge: '突发',
+  neutral: '中性',
+}
+
+/**
+ * 12 生肖温度矩阵：横看中线（近30期）、纵看短线（近10期），按排名着色。
+ * 口径与回抽判定完全一致（都是频次前 3，并列按名称序），纯展示、不参与选号。
+ */
+const zodiacMatrix = computed(() => {
+  const rows = normalizeDraws(rawDraws.value)
+  if (rows.length < 30) return null
+  const labelOf = heatZodiacLabelByNumber.value
+  if (!labelOf.size) return null
+  const labels = [...new Set(labelOf.values())]
+  const tally = (slice: typeof rows) => {
+    const map = new Map<string, number>()
+    for (const row of slice) {
+      const label = labelOf.get(Number(row.special_number))
+      if (!label) continue
+      map.set(label, (map.get(label) ?? 0) + 1)
+    }
+    return map
+  }
+  const count30 = tally(rows.slice(0, 30))
+  const count10 = tally(rows.slice(0, 10))
+  const order = (map: Map<string, number>) =>
+    [...labels].sort((a, b) => (map.get(b) ?? 0) - (map.get(a) ?? 0) || a.localeCompare(b))
+  const order30 = order(count30)
+  const order10 = order(count10)
+  const hot30 = new Set(order30.slice(0, 3))
+  const hot10 = new Set(order10.slice(0, 3))
+  return order30.map((label, index) => {
+    const in30 = hot30.has(label)
+    const in10 = hot10.has(label)
+    const state = in30 && in10 ? 'resonance' : in30 ? 'pullback' : in10 ? 'surge' : 'neutral'
+    return {
+      label,
+      count30: count30.get(label) ?? 0,
+      count10: count10.get(label) ?? 0,
+      rank30: index + 1,
+      rank10: order10.indexOf(label) + 1,
+      state,
+    }
+  })
+})
 const scope = computed(() => scopeLabel(sampleSize.value))
 const truncated = computed(() => sampleSize.value >= SAMPLE_LIMIT)
 
@@ -2733,16 +2790,48 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   </p>
                 </div>
 
-                <!-- === 回抽生肖（中线热 + 短线冷）：只作人工单挑参考，不参与选号 === -->
+                <!-- === 生肖雷达（中线近30期 × 短线近10期）：只作人工单挑参考，不参与选号 === -->
                 <div
-                  v-if="pullbackZodiacInfo"
+                  v-if="pullbackZodiacInfo && zodiacMatrix"
                   class="relative mt-2 rounded-lg border border-emerald-400/25 bg-emerald-400/[0.04] px-3 py-2 text-[12px]"
                 >
                   <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span class="font-black tracking-widest text-emerald-200">回抽生肖</span>
-                    <span class="text-slate-500">中线热、短线冷 · 不参与选号</span>
+                    <span class="font-black tracking-widest text-emerald-200">生肖雷达</span>
+                    <span class="text-slate-500">灰度 = 近30期次数 / 近10期次数 · 不参与选号</span>
                   </div>
-                  <div class="mt-1 flex flex-col gap-1">
+
+                  <!-- 四态图例 -->
+                  <div class="mt-1 flex flex-wrap items-center gap-1">
+                    <span
+                      v-for="key in ['resonance', 'pullback', 'surge', 'neutral']"
+                      :key="key"
+                      class="rounded border px-1.5 py-0.5 text-[11px] font-semibold"
+                      :class="ZODIAC_STATE_STYLE[key]"
+                    >
+                      {{ ZODIAC_STATE_LABEL[key] }}
+                      <template v-if="key === 'resonance'">· 避</template>
+                      <template v-else-if="key === 'pullback'">· 看</template>
+                    </span>
+                  </div>
+
+                  <!-- 12 生肖矩阵（按中线排名排列） -->
+                  <div class="mt-1.5 grid grid-cols-4 gap-1">
+                    <div
+                      v-for="row in zodiacMatrix"
+                      :key="row.label"
+                      class="rounded border px-1 py-1 text-center"
+                      :class="ZODIAC_STATE_STYLE[row.state]"
+                      :title="`近30期第${row.rank30}名（${row.count30}次）· 近10期第${row.rank10}名（${row.count10}次）`"
+                    >
+                      <div class="text-[13px] font-black leading-tight">{{ row.label }}</div>
+                      <div class="num text-[11px] leading-tight opacity-80">
+                        {{ row.count30 }} / {{ row.count10 }}
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 回抽号码明细（绿底 = 已在票内） -->
+                  <div class="mt-1.5 flex flex-col gap-1">
                     <div
                       v-for="group in pullbackZodiacInfo.groups"
                       :key="group.label"
@@ -2767,9 +2856,10 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                       </span>
                     </div>
                   </div>
+
                   <p class="mt-1 text-[12px] leading-relaxed text-slate-500">
-                    回测 221 期：这类号单注命中 5.04%（随机 2.04%），但换进票面反而变差。
-                    只作人工单挑加分参考，不改票面、不改金额。
+                    红色「共振」= 中线热且短线仍热（回测单注 1.26%，最该避）；绿色「回抽」= 中线热、短线已退（5.04%）；
+                    琥珀「突发」= 短线刚热起来，尚无中线支撑。以上只作人工单挑参考，不改票面、不改金额。
                   </p>
                 </div>
 
