@@ -12,6 +12,10 @@
   3. 急涨回吐：上一期是**单步急涨 ≥25** 时，列出两个回吐位——
      半吐位（本期号 −18，tag=急涨半吐）与整吐位（本期号 −28，tag=急涨整吐）；
      依据是用户观察到的「急涨分 2–3 期往回吐，整段约吐八成」。
+  4. 动量延续（实验第 5 条，只做前向记录）：把上一期的实际位移**等幅外推**到本期，
+     落点越界时按折返收回（<1 用 2−p，>49 用 98−p），每期恒定给出 1 个号。
+     200 期回测：单号 3.50%（7/200，随机 2.04%）、±2 五号 13.0%，z≈1.5 未达显著，
+     因此**只记录、不进票面**；其余倍率（半幅/七成/一倍半）与条件均值均无优势。
 
 记录文件放在 ``backend/data/``（已被 .gitignore 忽略），每录入一期开奖，
 后台任务会先结算上一期、再冻结下一期，无需手动操作。
@@ -37,8 +41,19 @@ PULLBACK_FULL = 28
 RULE_REPEAT = "连环号"
 RULE_ANALOG = "号位相似"
 RULE_PULLBACK = "急涨回吐"
+RULE_MOMENTUM = "动量延续"
 
 LOG_PATH = Path(__file__).resolve().parent.parent / "data" / "precision_signals.json"
+
+
+def fold_into_range(value: int) -> int:
+    """落点越界时按折返收回 1..49：<1 用 2−p，>49 用 98−p（与回测口径一致）。"""
+    while value < 1 or value > 49:
+        if value < 1:
+            value = 2 - value
+        if value > 49:
+            value = 98 - value
+    return value
 
 
 def _normalize(draws: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -128,6 +143,23 @@ def build_signals(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                         f"单步急涨{rise:+d}，{label}−{offset}→{landing:02d}"
                     ),
                 })
+
+    # ── 规则 4：动量延续（等幅外推，越界折返）；每期恒定 1 个号，只做前向记录
+    if len(nums) >= 2:
+        step = nums[-1] - nums[-2]
+        raw = nums[-1] + step
+        landing = fold_into_range(raw)
+        reason = (
+            f"第{periods[-2]}期{nums[-2]:02d}→第{periods[-1]}期{nums[-1]:02d}"
+            f"（{step:+d}），等幅外推{nums[-1]:02d}{step:+d}={raw:+d}"
+        )
+        if landing != raw:
+            reason += f"，越界折返→{landing:02d}"
+        signals.append({
+            "rule": RULE_MOMENTUM,
+            "number": landing,
+            "reason": reason,
+        })
 
     return signals
 
