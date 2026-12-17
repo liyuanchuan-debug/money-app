@@ -51,8 +51,13 @@ def select_trend_hot_tail(
     tail_heat: Mapping[int, int] | None,
     selector: Any,
     base_selection: Mapping[str, Any],
+    band: tuple[int, int] | None = None,
 ) -> dict[str, Any] | None:
-    """返回 1.5× 档的新票面；凑不满 8 码时返回 None（由调用方回退原票）。"""
+    """返回 1.5× 档的新票面；凑不满 8 码时返回 None（由调用方回退原票）。
+
+    ``band``：可选的号码区间硬限（含端点）。只给前向影子票的「向上反弹限池」
+    变体使用，默认 None = 生产行为，一字不变。
+    """
     counts = {tail: int((tail_heat or {}).get(tail, 0)) for tail in range(10)}
     ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
     hot = {tail for tail, _ in ranked[:HOT_TAIL_COUNT]}
@@ -63,6 +68,10 @@ def select_trend_hot_tail(
     layers = [(hot, up), (hot, None), (wide, None), (set(range(10)), None)]
     active = [n for n in range(1, 50) if 0 <= int(days.get(n, 9999)) <= ACTIVE_MAX_DAYS]
     warm = [n for n in range(1, 50) if int(days.get(n, 0)) >= EXTREME_MIN_DAYS]
+    if band is not None:
+        low, high = band
+        active = [n for n in active if low <= n <= high]
+        warm = [n for n in warm if low <= n <= high]
     active.sort(key=lambda n: (
         selector._trend_penalty(n),
         selector._active_order(n)[0],

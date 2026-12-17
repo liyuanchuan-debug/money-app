@@ -79,6 +79,10 @@ STRATEGY_WAVE = "WAVE_PREREGISTERED"
 STRATEGY_HUNTER = "POLAR_HUNTER_8"
 # 三维温度方案 C：与正式票同期冻结、同期结算的影子票；不参与推荐与真实出票。
 STRATEGY_TEMPERATURE_C = "TEMPERATURE_C_8"
+# 1.5× 向上反弹限池影子票：只在「上一步下跌 ≥15 点」的 1.5× 期出票，其余期不登记。
+# 依据：151 个 1.5× 期里 47 个向上区间期，S3 票 7 中 → 限池 14 中、净 +487 → +2432；
+# 但 McNemar p≈0.07 且属 11 个维度里挑出来的，未过显著线，所以只做影子记录。
+STRATEGY_HUNTER_UP_BAND = "POLAR_HUNTER_8_UP_BAND"
 STRATEGY_LABELS: dict[str, str] = {
     STRATEGY_PRODUCTION: "线上推荐引擎（仓库默认 / 生产已存配置）",
     STRATEGY_UNIFORM: "均匀随机对照（定义随机基线本身）",
@@ -86,6 +90,7 @@ STRATEGY_LABELS: dict[str, str] = {
     STRATEGY_WAVE: "波动法预登记主变体（engine_component|w30|neutral）",
     STRATEGY_HUNTER: "两极猎庄 8 码（aggro / 线上实际票面）",
     STRATEGY_TEMPERATURE_C: "三维温度方案 C 影子票（8 码 / 非正式引擎）",
+    STRATEGY_HUNTER_UP_BAND: "1.5× 向上反弹限池影子票（仅下跌≥15 点期）",
 }
 # 每次冻结默认写入的策略 id（顺序 = 落盘顺序；FIT_ONLY 演示行可用 --no-fit-demo 关闭）
 ALL_STRATEGIES: tuple[str, ...] = (
@@ -111,6 +116,9 @@ STRATEGY_ALIASES: dict[str, str] = {
     "temperature_c": STRATEGY_TEMPERATURE_C,
     "temperature_c_8": STRATEGY_TEMPERATURE_C,
     "tempc": STRATEGY_TEMPERATURE_C,
+    "up_band": STRATEGY_HUNTER_UP_BAND,
+    "hunter_up_band": STRATEGY_HUNTER_UP_BAND,
+    "polar_hunter_8_up_band": STRATEGY_HUNTER_UP_BAND,
 }
 
 # 诚实标记：LIVE = 线上真实路径；FIT_ONLY = 样本内拟合演示（与 max_fit 同码）
@@ -805,13 +813,83 @@ def _temperature_c_ticket(
     return picks
 
 
+def _up_band_ticket(
+    result: Mapping[str, Any],
+    specials: Sequence[int],
+    missing_days: Mapping[int, int],
+    zodiac_map: Mapping[int, str],
+    previous_numbers: Sequence[int],
+    tail_heat: Mapping[int, int],
+    band: tuple[int, int],
+) -> tuple[list[int], list[int]] | None:
+    """1.5× 向上反弹限池影子票：S3 分层取号 + 区间硬限，金额口径与生产 1.5× 一致。
+
+    凑不满 8 码返回 None，由调用方回退本期生产票（与回测口径一致）。
+    """
+    from services import rule_engine as RE
+    from services.half_stake import select_trend_hot_tail
+    from services.mainline import QuantLotterySelector
+    from services.strategies import AGGRO
+
+    latest = int(specials[-1])
+    selector = QuantLotterySelector(
+        dict(missing_days),
+        latest,
+        tail_heat=dict(tail_heat),
+        strategy=AGGRO,
+        trend_cap=result.get("trend_cap"),
+        tail_avoid=result.get("tail_avoid"),
+        avoid_numbers=set(result.get("hot_zodiac_numbers") or []),
+    )
+    selection = select_trend_hot_tail(
+        missing_days,
+        latest,
+        list(previous_numbers),
+        tail_heat,
+        selector,
+        result,
+        band=band,
+    )
+    if selection is None:
+        return None
+
+    codes = {str(p["code"]) for p in result.get("detected_patterns", [])}
+    heavy_limit = RE.HEAVY_MODE_QUOTAS[8] * (2 if "P3" in codes else 1)
+    if not codes:
+        heavy_limit = max(1, heavy_limit // 2)
+    eligible = RE._select_heavy_picks(
+        selection=selection,
+        missing_days=dict(missing_days),
+        latest_number=latest,
+        previous_numbers=list(previous_numbers),
+        zodiac_map=dict(zodiac_map),
+        limit=heavy_limit,
+    )
+    heavy = {int(p["number"]): int(p["add_amount"]) for p in eligible}
+
+    multiplier = float(result.get("multiplier") or 0)
+    picks: list[int] = []
+    amounts: list[int] = []
+    for number in selection["final_codes"]:
+        omit = int(missing_days[int(number)])
+        base = 6 if omit >= 60 else 5 if 5 <= omit <= 15 else 3
+        raw_add = heavy.get(int(number), 0)
+        # 生产口径：先按 multiplier 放大加注，1.5× 档再把加注减半、基础注降一档
+        base = 5 if base >= 6 else 3
+        amount = base + max(0, int(round(raw_add * multiplier * 0.5)))
+        picks.append(int(number))
+        amounts.append(int(amount))
+    return picks, amounts
+
+
 def hunter_strategy(
     available: Sequence[Mapping[str, Any]],
     settings: Mapping[str, Any],
     period: int,
     *,
     temperature_c: bool = False,
-) -> dict[str, Any]:
+    up_band: bool = False,
+) -> dict[str, Any] | None:
     """冻结**用户真实在打的票**：两极猎庄 8 码（aggro，软约束全开）。
 
     与 ``/api/recommend`` 走同一个 ``rule_engine.generate_recommendation``，
@@ -820,7 +898,9 @@ def hunter_strategy(
 
     执行口径：系统建议空仓的期 ``amounts`` 记为 0（票面照常入账、命中率照常统计），
     所以 ``net_pnl`` 反映的是「严格按建议执行」的真实收支，而不是每期都打。
-    ``temperature_c=True`` 时改为方案 C 影子票；策略 id 独立，正式票不受影响。
+    ``temperature_c=True`` 时改为方案 C 影子票；``up_band=True`` 时改为「1.5×
+    向上反弹限池」影子票 —— 只在下跌 ≥15 点的 1.5× 期适用，其余期返回 None
+    （不登记该策略，避免把不适用的期混进命中率）。两者都不影响正式票。
     """
     from services import rule_engine as RE
     from services.mark_six import zodiac_label, zodiac_of
@@ -896,6 +976,27 @@ def hunter_strategy(
         )
         picks = [int(pick["number"]) for pick in shadow]
         amounts = [int(pick["amount"]) for pick in shadow]
+    elif up_band:
+        step = specials[-1] - specials[-2]
+        multiplier = float(result.get("multiplier") or 0)
+        # 只定义在 1.5× 档：其它档（5× / 空仓 / 未达阈值）不是这条规则的适用域
+        if step > -15 or bool(result.get("blocked")) or not (1.4 <= multiplier < 4.5):
+            return None
+        band = (18, 49) if step <= -25 else (25, 49)
+        shadow = _up_band_ticket(
+            result,
+            specials,
+            missing_days,
+            zodiac_map,
+            newest_first[1:11],
+            tail_heat,
+            band,
+        )
+        if shadow is None:
+            picks = [int(pick["number"]) for pick in result["picks"]]
+            amounts = [int(pick["amount"]) for pick in result["picks"]]
+        else:
+            picks, amounts = shadow
     else:
         picks = [int(pick["number"]) for pick in result["picks"]]
         amounts = [int(pick["amount"]) for pick in result["picks"]]
@@ -903,7 +1004,20 @@ def hunter_strategy(
     if advice != "bet":
         # 建议空仓：票面入账但不计投入，net_pnl = 真实执行口径
         amounts = [0 for _ in amounts]
-    strategy_id = STRATEGY_TEMPERATURE_C if temperature_c else STRATEGY_HUNTER
+    strategy_id = (
+        STRATEGY_TEMPERATURE_C if temperature_c
+        else STRATEGY_HUNTER_UP_BAND if up_band
+        else STRATEGY_HUNTER
+    )
+    band_note = []
+    if up_band:
+        band_note = [
+            "1.5× 向上反弹限池影子票：S3 分层选号（热尾3 + 方向 + 5活跃/3极寒）的候选池"
+            f"额外硬限在上一步下跌后的反弹区间内，本期区间 {band[0]:02d}–{band[1]:02d}；"
+            "凑不满 8 码时回退本期生产票。不进入 /api/recommend，不替换正式引擎。",
+            "口径说明：151 个 1.5× 期回测中 47 个向上区间期，生产票 7 中 → 限池 14 中，"
+            "净 +487 → +2432；但 McNemar p≈0.07 且属多维度挑选，未过显著线，故只做影子记录。",
+        ]
     return {
         "strategy": strategy_id,
         "label": STRATEGY_LABELS[strategy_id],
@@ -933,6 +1047,7 @@ def hunter_strategy(
                 "极寒池双冷降级但不删除；重炮只在原合格候选内重排。"
                 "不进入 /api/recommend，不替换正式引擎，加注额与 5×/1.5× 制度不变。"
             ] if temperature_c else []),
+            *band_note,
         ],
     }
 
@@ -943,7 +1058,18 @@ def temperature_c_strategy(
     period: int,
 ) -> dict[str, Any]:
     """三维温度方案 C：独立前向影子票，绝不改写正式猎人票。"""
-    return hunter_strategy(available, settings, period, temperature_c=True)
+    entry = hunter_strategy(available, settings, period, temperature_c=True)
+    assert entry is not None  # 方案 C 没有适用域限制，任何可用前缀都会出票
+    return entry
+
+
+def up_band_strategy(
+    available: Sequence[Mapping[str, Any]],
+    settings: Mapping[str, Any],
+    period: int,
+) -> dict[str, Any] | None:
+    """1.5× 向上反弹限池：只在不适用期之外登记，不适用时返回 None。"""
+    return hunter_strategy(available, settings, period, up_band=True)
 
 
 # --------------------------------------------------------------------------- #
@@ -993,6 +1119,11 @@ def _strategy_entries(
             entries.append(hunter_strategy(available, cfg, period))
         elif sid == STRATEGY_TEMPERATURE_C:
             entries.append(temperature_c_strategy(available, cfg, period))
+        elif sid == STRATEGY_HUNTER_UP_BAND:
+            entry = up_band_strategy(available, cfg, period)
+            # 非向上反弹 1.5× 期不登记：命中率只统计规则真正适用的期
+            if entry is not None:
+                entries.append(entry)
         else:
             raise LedgerError(f"未知策略 id：{sid}")
     return entries
@@ -1050,6 +1181,11 @@ def build_record(
         bool(include_fit_demo),
         strategies,
     )
+    if not entries:
+        raise LedgerError(
+            f"第 {target} 期没有任何可登记的策略条目（指定的策略本期均不适用，如"
+            "「向上反弹限池」只在上一步下跌 ≥15 点的 1.5× 期出票）"
+        )
     # 结构性判重：同一策略下 prediction_digest 首次出现 = 独立预测，重复出现 = 同一注重复登记
     seen = seen_predictions if seen_predictions is not None else {}
     duplicates: list[dict[str, Any]] = []

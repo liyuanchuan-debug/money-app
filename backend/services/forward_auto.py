@@ -66,7 +66,11 @@ async def freeze_next_hunter(*, base_period: int | None = None) -> int | None:
                 for record in ledger.get("records") or []
                 for entry in record.get("strategies") or []
             }
-            planned = [FL.STRATEGY_HUNTER, FL.STRATEGY_TEMPERATURE_C]
+            planned = [
+                FL.STRATEGY_HUNTER,
+                FL.STRATEGY_TEMPERATURE_C,
+                FL.STRATEGY_HUNTER_UP_BAND,
+            ]
             missing = [sid for sid in planned if (target, sid) not in frozen]
             if not missing:
                 logger.info("forward_freeze_already_done period=%s", target)
