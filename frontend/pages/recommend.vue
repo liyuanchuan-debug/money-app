@@ -1,5 +1,5 @@
 ﻿﻿﻿<script setup lang="ts">
-import type { DrawItem } from '~/composables/useApi'
+import type { DrawItem, LedgerRecord } from '~/composables/useApi'
 import {
   CHIP_MODE_OPTIONS,
   MIN_BET_AMOUNT,
@@ -178,6 +178,38 @@ function percentText(value: number | null): string {
 const { data: precisionData } = await useAsyncData('recommend-precision', () =>
   api.precision().catch(() => null),
 )
+
+/**
+ * 三维温度方案 C 影子票：与正式票同期冻结在前瞻账本（/ledger），
+ * 这里只读最新一期，做「票面 + 相对正式票的换号」简略展示，不参与本页出票。
+ */
+const { data: ledgerRecords } = await useAsyncData('recommend-ledger-shadow', () =>
+  api.pickLedgerRecords().catch(() => null),
+)
+
+const shadowTicket = computed(() => {
+  const records = ledgerRecords.value?.records ?? []
+  const findEntry = (strategy: string, entries: LedgerRecord['strategies']) =>
+    entries.find(entry => entry.strategy === strategy)
+  const latest = [...records]
+    .filter(record => findEntry('TEMPERATURE_C_8', record.strategies ?? []))
+    .sort((a, b) => b.period - a.period)[0]
+  if (!latest) return null
+  const shadow = findEntry('TEMPERATURE_C_8', latest.strategies ?? [])
+  if (!shadow) return null
+  const base = findEntry('POLAR_HUNTER_8', latest.strategies ?? [])
+  const basePicks = base?.picks ?? []
+  const baseSet = new Set(basePicks)
+  const shadowSet = new Set(shadow.picks)
+  return {
+    period: latest.period,
+    picks: shadow.picks,
+    inShadow: shadow.picks.filter(number => !baseSet.has(number)),
+    outBase: basePicks.filter(number => !shadowSet.has(number)),
+    spend: (shadow.amounts ?? []).reduce((sum, value) => sum + value, 0),
+    hasBase: Boolean(base),
+  }
+})
 
 const precisionReasonText = computed(() =>
   (precisionData.value?.signals ?? [])
@@ -2512,6 +2544,41 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     to="/stats/pnl"
                     class="ml-auto font-bold text-sky-300 transition-colors hover:text-sky-200"
                   >明细 ›</NuxtLink>
+                </div>
+
+                <!-- === 三维温度方案 C 影子票（实验）：简略展示，不参与出票 === -->
+                <div
+                  v-if="shadowTicket"
+                  class="relative mt-2 rounded-lg border border-rose-400/25 bg-rose-400/[0.04] px-3 py-2 text-[12px]"
+                >
+                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span class="font-black tracking-widest text-rose-200">方案 C 影子票（实验）</span>
+                    <span class="text-slate-500">
+                      第 {{ shadowTicket.period }} 期 · {{ shadowTicket.picks.length }} 码 · 投入 {{ shadowTicket.spend }} 元 · 不参与出票
+                    </span>
+                    <NuxtLink
+                      to="/ledger"
+                      class="ml-auto font-bold text-rose-300 transition-colors hover:text-rose-200"
+                    >账本 ›</NuxtLink>
+                  </div>
+                  <div class="mt-1 flex flex-wrap items-center gap-1">
+                    <span
+                      v-for="number in shadowTicket.picks"
+                      :key="number"
+                      class="num inline-flex h-6 min-w-6 items-center justify-center rounded px-1 text-[12px] font-black"
+                      :class="shadowTicket.inShadow.includes(number)
+                        ? 'bg-rose-500/20 text-rose-200 ring-1 ring-rose-400/60'
+                        : 'bg-white/[0.06] text-slate-200'"
+                    >{{ pad(number) }}</span>
+                  </div>
+                  <p class="mt-1 text-slate-400">
+                    <template v-if="shadowTicket.inShadow.length || shadowTicket.outBase.length">
+                      相对正式票：<b class="text-amber-200">换出 {{ shadowTicket.outBase.map(pad).join('、') || '—' }}</b>
+                      → <b class="text-rose-200">换入 {{ shadowTicket.inShadow.map(pad).join('、') || '—' }}</b>
+                    </template>
+                    <span v-else-if="shadowTicket.hasBase" class="text-slate-500">与正式票完全一致。</span>
+                    <span v-else class="text-slate-500">正式票未冻结，暂无对照。</span>
+                  </p>
                 </div>
 
                 <!-- === 精准算号（实验）：固定规则候选，只展示不计注 === -->
