@@ -471,14 +471,18 @@ const reboundSignal = computed(() => {
   if (!Number.isFinite(latest) || !Number.isFinite(previous)) return null
   const step = latest - previous
   const base = { latest, previous, step }
-  const abs = Math.abs(step)
   if (step <= -25) {
     return {
       ...base,
       tone: 'up' as const,
       label: '偏向上 18–49',
       range: '18–49（避开 01–17）',
-      text: `一步急降 ${abs} 点（|Δ|≥25）：这类之后下一期走高 87.9%、继续走低仅 12.1%（33 期样本）。`,
+      mainProb: '87.9',
+      mainText: '走高',
+      oppProb: '12.1',
+      oppText: '走低',
+      sample: 33,
+      desc: `一步急降 ${Math.abs(step)} 点`,
     }
   }
   if (step <= -15) {
@@ -487,7 +491,12 @@ const reboundSignal = computed(() => {
       tone: 'up' as const,
       label: '略偏向上',
       range: '偏大号',
-      text: `下跌 ${abs} 点：这类之后下一期走高 65.8%（38 期样本），倾向偏大号。`,
+      mainProb: '65.8',
+      mainText: '走高',
+      oppProb: '34.2',
+      oppText: '走低',
+      sample: 38,
+      desc: `下跌 ${Math.abs(step)} 点`,
     }
   }
   if (step < 15) {
@@ -496,7 +505,12 @@ const reboundSignal = computed(() => {
       tone: 'flat' as const,
       label: '无方向',
       range: '不设限',
-      text: `变化 ${step > 0 ? '+' : ''}${step} 点，属普通波动（|Δ|<15）：走高走低各约 50%，没有方向信息。`,
+      mainProb: '',
+      mainText: '',
+      oppProb: '',
+      oppText: '',
+      sample: 0,
+      desc: `变化 ${step > 0 ? '+' : ''}${step} 点（普通波动，|Δ|<15）`,
     }
   }
   if (step < 25) {
@@ -505,7 +519,12 @@ const reboundSignal = computed(() => {
       tone: 'down' as const,
       label: '略偏向下',
       range: '偏小号',
-      text: `上涨 ${step} 点：这类之后下一期走高仅 26.8%（41 期样本），倾向偏小号。`,
+      mainProb: '73.2',
+      mainText: '走低',
+      oppProb: '26.8',
+      oppText: '走高',
+      sample: 41,
+      desc: `上涨 ${step} 点`,
     }
   }
   return {
@@ -513,7 +532,12 @@ const reboundSignal = computed(() => {
     tone: 'down' as const,
     label: '偏向下 01–17',
     range: '01–17（避开 18–49）',
-    text: `一步急涨 ${step} 点（|Δ|≥25）：这类之后下一期走低 82.9%、继续走高仅 17.1%（35 期样本）。`,
+    mainProb: '82.9',
+    mainText: '走低',
+    oppProb: '17.1',
+    oppText: '走高',
+    sample: 35,
+    desc: `一步急涨 ${step} 点`,
   }
 })
 
@@ -2972,28 +2996,70 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 <!-- === 反弹判断（步长分档）：只作方向参考，不进票面 === -->
                 <div
                   v-if="reboundSignal"
-                  class="relative mt-2 rounded-lg border border-sky-400/25 bg-sky-400/[0.04] px-3 py-2 text-[12px]"
+                  class="relative mt-2 overflow-hidden rounded-xl border-2 px-3 py-3"
+                  :class="reboundSignal.tone === 'up'
+                    ? 'border-emerald-400/70 bg-gradient-to-r from-emerald-500/25 via-emerald-500/10 to-transparent'
+                    : reboundSignal.tone === 'down'
+                      ? 'border-rose-400/70 bg-gradient-to-r from-rose-500/25 via-rose-500/10 to-transparent'
+                      : 'border-slate-400/40 bg-gradient-to-r from-slate-500/20 via-slate-500/8 to-transparent'"
                 >
-                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span class="font-black tracking-widest text-sky-200">反弹判断</span>
+                  <span
+                    class="absolute inset-y-0 left-0 w-1.5"
+                    :class="reboundSignal.tone === 'up' ? 'bg-emerald-400'
+                      : reboundSignal.tone === 'down' ? 'bg-rose-400' : 'bg-slate-400'"
+                  />
+
+                  <div class="relative flex flex-wrap items-center gap-2">
+                    <span class="text-[15px] font-black tracking-widest text-white">反弹判断</span>
                     <span
-                      class="rounded px-1.5 py-0.5 text-[11px] font-black"
+                      class="rounded px-2 py-0.5 text-[13px] font-black"
                       :class="reboundSignal.tone === 'up'
                         ? 'bg-emerald-400 text-emerald-950'
                         : reboundSignal.tone === 'down'
                           ? 'bg-rose-400 text-rose-950'
-                          : 'bg-slate-400 text-slate-950'"
+                          : 'bg-slate-300 text-slate-900'"
                     >
                       {{ reboundSignal.label }}
                     </span>
-                    <span class="num text-slate-400">
+                    <span class="num ml-auto text-[13px] font-bold text-slate-200">
                       {{ pad(reboundSignal.latest) }} ← {{ pad(reboundSignal.previous) }}
                       （{{ reboundSignal.step > 0 ? '+' : '' }}{{ reboundSignal.step }}）
                     </span>
                   </div>
-                  <p class="mt-1 text-slate-500">{{ reboundSignal.text }}</p>
-                  <p class="mt-0.5 text-slate-400">
-                    方向参考：{{ reboundSignal.range }}。只作人工参考，不影响票面——实测方向层对命中零贡献。
+
+                  <div v-if="reboundSignal.mainProb" class="relative mt-2 flex flex-wrap items-end gap-x-3 gap-y-1">
+                    <span
+                      class="num text-[30px] font-black leading-none"
+                      :class="reboundSignal.tone === 'up' ? 'text-emerald-300' : 'text-rose-300'"
+                    >
+                      {{ reboundSignal.mainProb }}%
+                    </span>
+                    <span
+                      class="pb-1 text-[15px] font-black"
+                      :class="reboundSignal.tone === 'up' ? 'text-emerald-200' : 'text-rose-200'"
+                    >
+                      {{ reboundSignal.mainText }}
+                    </span>
+                    <span class="pb-1.5 text-[12px] font-bold text-slate-400">
+                      反向 {{ reboundSignal.oppText }} {{ reboundSignal.oppProb }}%
+                      · 样本 {{ reboundSignal.sample }} 期
+                    </span>
+                  </div>
+
+                  <p class="relative mt-1.5 text-[13px] font-bold text-slate-200">
+                    {{ reboundSignal.desc }}
+                    <span class="mx-1 text-slate-500">→</span>
+                    方向参考
+                    <span
+                      class="mx-0.5 rounded bg-white/10 px-1.5 py-0.5 text-[13px] font-black text-white"
+                    >
+                      {{ reboundSignal.range }}
+                    </span>
+                  </p>
+                  <p class="relative mt-1 text-[11px] text-slate-500">
+                    <template v-if="reboundSignal.mainProb">这类步长之后下一期的实际走向，不是概率承诺。</template>
+                    <template v-else>走高走低各约 50%，没有方向信息。</template>
+                    只作人工参考，不影响票面。
                   </p>
                 </div>
 
