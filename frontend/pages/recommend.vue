@@ -1,4 +1,4 @@
-﻿﻿﻿<script setup lang="ts">
+﻿﻿﻿﻿﻿<script setup lang="ts">
 import type { DrawItem, LedgerRecord } from '~/composables/useApi'
 import {
   CHIP_MODE_OPTIONS,
@@ -443,8 +443,7 @@ const pullbackZodiacInfo = computed(() => {
   return { groups }
 })
 
-/** 生肖雷达四态配色：共振=红（避）/ 回抽=绿（看）/ 短线突发=琥珀 / 其余=灰 */
-const ZODIAC_STATE_STYLE: Record<string, string> = {
+/** 生肖雷达四态配色：共振=红（避）/ 回抽=绿（看）/ 短线突发=琥珀 / 其余=灰 */const ZODIAC_STATE_STYLE: Record<string, string> = {
   resonance: 'border-rose-400/60 bg-rose-500/15 text-rose-100',
   pullback: 'border-emerald-400/60 bg-emerald-500/15 text-emerald-100',
   surge: 'border-amber-400/60 bg-amber-500/15 text-amber-100',
@@ -457,6 +456,66 @@ const ZODIAC_STATE_LABEL: Record<string, string> = {
   surge: '异动',
   neutral: '冷宫',
 }
+
+/**
+ * 反弹判断（按上一步幅度分档）：只作方向参考，不进票面、不改金额。
+ *
+ * 221 期回测：上一步急降 ≤−25 时下一期走高 87.9%；急涨 ≥+25 时下一期走低 82.9%。
+ * 但把反转向逻辑塞进 1.5× 票面实测无改善（29/151 不变，净利反而少），所以这里只做人工提示。
+ */
+const reboundSignal = computed(() => {
+  const rows = normalizeDraws(rawDraws.value)
+  if (rows.length < 2) return null
+  const latest = Number(rows[0].special_number)
+  const previous = Number(rows[1].special_number)
+  if (!Number.isFinite(latest) || !Number.isFinite(previous)) return null
+  const step = latest - previous
+  const base = { latest, previous, step }
+  const abs = Math.abs(step)
+  if (step <= -25) {
+    return {
+      ...base,
+      tone: 'up' as const,
+      label: '偏向上 18–49',
+      range: '18–49（避开 01–17）',
+      text: `一步急降 ${abs} 点（|Δ|≥25）：这类之后下一期走高 87.9%、继续走低仅 12.1%（33 期样本）。`,
+    }
+  }
+  if (step <= -15) {
+    return {
+      ...base,
+      tone: 'up' as const,
+      label: '略偏向上',
+      range: '偏大号',
+      text: `下跌 ${abs} 点：这类之后下一期走高 65.8%（38 期样本），倾向偏大号。`,
+    }
+  }
+  if (step < 15) {
+    return {
+      ...base,
+      tone: 'flat' as const,
+      label: '无方向',
+      range: '不设限',
+      text: `变化 ${step > 0 ? '+' : ''}${step} 点，属普通波动（|Δ|<15）：走高走低各约 50%，没有方向信息。`,
+    }
+  }
+  if (step < 25) {
+    return {
+      ...base,
+      tone: 'down' as const,
+      label: '略偏向下',
+      range: '偏小号',
+      text: `上涨 ${step} 点：这类之后下一期走高仅 26.8%（41 期样本），倾向偏小号。`,
+    }
+  }
+  return {
+    ...base,
+    tone: 'down' as const,
+    label: '偏向下 01–17',
+    range: '01–17（避开 18–49）',
+    text: `一步急涨 ${step} 点（|Δ|≥25）：这类之后下一期走低 82.9%、继续走高仅 17.1%（35 期样本）。`,
+  }
+})
 
 /**
  * 12 生肖温度矩阵：横看中线（近30期）、纵看短线（近10期），按排名着色。
@@ -2907,6 +2966,34 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   <p class="mt-1 text-[12px] leading-relaxed text-amber-300/80">
                     注意：回马枪是「整组」信号（组内 6–8 个号），组内挑单个号没有可靠规则
                     （回测最好的一档 4.29%，9/210）。要单挑就优先组内遗漏最大者，仍属噪声级，别加注。
+                  </p>
+                </div>
+
+                <!-- === 反弹判断（步长分档）：只作方向参考，不进票面 === -->
+                <div
+                  v-if="reboundSignal"
+                  class="relative mt-2 rounded-lg border border-sky-400/25 bg-sky-400/[0.04] px-3 py-2 text-[12px]"
+                >
+                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span class="font-black tracking-widest text-sky-200">反弹判断</span>
+                    <span
+                      class="rounded px-1.5 py-0.5 text-[11px] font-black"
+                      :class="reboundSignal.tone === 'up'
+                        ? 'bg-emerald-400 text-emerald-950'
+                        : reboundSignal.tone === 'down'
+                          ? 'bg-rose-400 text-rose-950'
+                          : 'bg-slate-400 text-slate-950'"
+                    >
+                      {{ reboundSignal.label }}
+                    </span>
+                    <span class="num text-slate-400">
+                      {{ pad(reboundSignal.latest) }} ← {{ pad(reboundSignal.previous) }}
+                      （{{ reboundSignal.step > 0 ? '+' : '' }}{{ reboundSignal.step }}）
+                    </span>
+                  </div>
+                  <p class="mt-1 text-slate-500">{{ reboundSignal.text }}</p>
+                  <p class="mt-0.5 text-slate-400">
+                    方向参考：{{ reboundSignal.range }}。只作人工参考，不影响票面——实测方向层对命中零贡献。
                   </p>
                 </div>
 
