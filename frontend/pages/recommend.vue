@@ -402,7 +402,7 @@ const pullbackZodiacInfo = computed(() => {
   const count30 = tally(rows.slice(0, 30))
   const count10 = tally(rows.slice(0, 10))
   const rank = (map: Map<string, number>) =>
-    [...labels].sort((a, b) => (map.get(b) ?? 0) - (map.get(a) ?? 0) || a.localeCompare(b))
+    [...labels].sort((a, b) => (map.get(b) ?? 0) - (map.get(a) ?? 0) || (a < b ? -1 : a > b ? 1 : 0))
   const top30 = rank(count30).slice(0, 3)
   const top10 = new Set(rank(count10).slice(0, 3))
   const pullback = top30.filter(label => !top10.has(label))
@@ -458,7 +458,7 @@ const zodiacMatrix = computed(() => {
   const count30 = tally(rows.slice(0, 30))
   const count10 = tally(rows.slice(0, 10))
   const order = (map: Map<string, number>) =>
-    [...labels].sort((a, b) => (map.get(b) ?? 0) - (map.get(a) ?? 0) || a.localeCompare(b))
+    [...labels].sort((a, b) => (map.get(b) ?? 0) - (map.get(a) ?? 0) || (a < b ? -1 : a > b ? 1 : 0))
   const order30 = order(count30)
   const order10 = order(count10)
   const hot30 = new Set(order30.slice(0, 3))
