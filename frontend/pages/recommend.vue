@@ -551,6 +551,57 @@ const reboundSignal = computed(() => {
   }
 })
 
+/** 49 个号的当前遗漏天数（以本池最新一期开奖日为基准；0 = 最新一期就是它） */
+const currentOmissions = computed(() => {
+  const rows = normalizeDraws(rawDraws.value)
+  const map = new Map<number, number | null>()
+  if (!rows.length) return map
+  const latestMs = parseDrawDayUtc(rows[0].draw_date ?? '')
+  if (latestMs == null) return map
+  for (let n = 1; n <= 49; n += 1) map.set(n, null)
+  // 由旧到新遍历，最后一次写入即「最近一次出现」
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const num = Number(rows[i].special_number)
+    const ms = parseDrawDayUtc(rows[i].draw_date ?? '')
+    if (!Number.isFinite(num) || ms == null) continue
+    map.set(num, Math.max(0, Math.round((latestMs - ms) / 86_400_000)))
+  }
+  return map
+})
+
+/**
+ * 反弹区间 ∩ 回马枪生肖 的交集号：只作人工单挑选号参考。
+ *
+ * 条件：落在 reboundSignal 给的号码区间内、生肖属于回马枪组、且遗漏不在 21–69 死区。
+ * 纯展示，不参与选号、不改票面；概率口径见页面说明（区间对 82.9% × 1/区间宽度）。
+ */
+const reboundCandidates = computed(() => {
+  const rebound = reboundSignal.value
+  const info = pullbackZodiacInfo.value
+  if (!rebound || rebound.bandLow == null || rebound.bandHigh == null || !info) return []
+  const low = rebound.bandLow
+  const high = rebound.bandHigh
+  const omissions = currentOmissions.value
+  const inTicket = new Set((result.value?.picks ?? []).map(pick => Number(pick.number)))
+  const out: Array<{
+    number: number
+    zodiac: string
+    tail: number
+    days: number | null
+    inTicket: boolean
+  }> = []
+  for (const group of info.groups) {
+    for (const item of group.numbers) {
+      const n = Number(item.number)
+      if (!Number.isFinite(n) || n < low || n > high) continue
+      const days = omissions.get(n) ?? null
+      if (days != null && days >= 21 && days <= 69) continue
+      out.push({ number: n, zodiac: group.label, tail: n % 10, days, inTicket: item.inTicket })
+    }
+  }
+  return out.sort((a, b) => (a.days ?? 999) - (b.days ?? 999))
+})
+
 /**
  * 12 生肖温度矩阵：横看中线（近30期）、纵看短线（近10期），按排名着色。
  * 口径与回抽判定完全一致（都是频次前 3，并列按名称序），纯展示、不参与选号。
@@ -3084,6 +3135,44 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                       {{ reboundSignal.range }}
                     </span>
                   </p>
+
+                  <div
+                    v-if="reboundCandidates.length"
+                    class="relative mt-2 rounded-lg border border-white/15 bg-black/25 px-2.5 py-2"
+                  >
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="text-[12px] font-black tracking-wider text-white">
+                        交集号 · 回马枪 ∧ 反弹区间
+                      </span>
+                      <span class="text-[11px] text-slate-400">
+                        共 {{ reboundCandidates.length }} 个，按遗漏从小到大
+                      </span>
+                    </div>
+                    <div class="mt-1.5 flex flex-wrap gap-1.5">
+                      <span
+                        v-for="item in reboundCandidates"
+                        :key="item.number"
+                        class="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[12px] font-bold"
+                        :class="item.inTicket
+                          ? 'border-emerald-400/60 bg-emerald-400/20 text-emerald-100'
+                          : 'border-white/20 bg-white/5 text-slate-200'"
+                        :title="`${item.zodiac} · ${item.tail}尾 · 遗漏 ${item.days ?? '—'} 天${item.inTicket ? ' · 已在票内' : ' · 不在票内'}`"
+                      >
+                        <b class="num text-[14px]">{{ pad(item.number) }}</b>
+                        <span class="text-[11px] opacity-80">{{ item.zodiac }}{{ item.tail }}尾</span>
+                        <span class="num text-[11px] opacity-70">{{ item.days ?? '—' }}天</span>
+                        <span v-if="item.inTicket" class="text-[10px] font-black">票内</span>
+                      </span>
+                    </div>
+                    <p class="mt-1.5 text-[11px] leading-relaxed text-slate-500">
+                      单挑概率 ≈ 区间判断 82.9% × 1/{{ reboundSignal.bandHigh - reboundSignal.bandLow + 1 }}
+                      （区间内共 {{ reboundSignal.bandHigh - reboundSignal.bandLow + 1 }} 个号）；全打
+                      {{ reboundCandidates.length }} 个则 ≈ 82.9% ×
+                      {{ reboundCandidates.length }}/{{ reboundSignal.bandHigh - reboundSignal.bandLow + 1 }}。
+                      仍是小概率事件，别加注。
+                    </p>
+                  </div>
+
                   <p class="relative mt-1 text-[11px] text-slate-500">
                     <template v-if="reboundSignal.mainProb">这类步长之后下一期的实际走向，不是概率承诺。</template>
                     <template v-else>走高走低各约 50%，没有方向信息。</template>
