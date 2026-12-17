@@ -375,6 +375,51 @@ const heatZodiacLabelByNumber = computed(() => {
 })
 
 const sampleSize = computed(() => normalizeDraws(rawDraws.value).length)
+
+/**
+ * 回抽生肖（中线热 + 短线冷）：近 30 期频次前 3 的生肖里，剔除近 10 期仍在前 3 的，
+ * 剩下的就是「刚退潮但中线仍热」的核心。
+ *
+ * 纯展示，不参与选号、不改票面、不改金额：
+ * 221 期回测里这类号单注命中 5.04%（随机 2.04%，z≈3.5），但把它换进票面反而变差
+ * （结构被破坏），所以只作人工单挑的加分参考。
+ */
+const pullbackZodiacInfo = computed(() => {
+  const rows = normalizeDraws(rawDraws.value)
+  if (rows.length < 30) return null
+  const labelOf = heatZodiacLabelByNumber.value
+  if (!labelOf.size) return null
+  const labels = [...new Set(labelOf.values())]
+  const tally = (slice: typeof rows) => {
+    const map = new Map<string, number>()
+    for (const row of slice) {
+      const label = labelOf.get(Number(row.special_number))
+      if (!label) continue
+      map.set(label, (map.get(label) ?? 0) + 1)
+    }
+    return map
+  }
+  const count30 = tally(rows.slice(0, 30))
+  const count10 = tally(rows.slice(0, 10))
+  const rank = (map: Map<string, number>) =>
+    [...labels].sort((a, b) => (map.get(b) ?? 0) - (map.get(a) ?? 0) || a.localeCompare(b))
+  const top30 = rank(count30).slice(0, 3)
+  const top10 = new Set(rank(count10).slice(0, 3))
+  const pullback = top30.filter(label => !top10.has(label))
+  if (!pullback.length) return null
+  const inTicket = new Set((result.value?.picks ?? []).map(pick => Number(pick.number)))
+  const groups = pullback.map((label) => ({
+    label,
+    count30: count30.get(label) ?? 0,
+    count10: count10.get(label) ?? 0,
+    numbers: [...labelOf.entries()]
+      .filter(([, value]) => value === label)
+      .map(([number]) => number)
+      .sort((a, b) => a - b)
+      .map(number => ({ number, inTicket: inTicket.has(number) })),
+  }))
+  return { groups }
+})
 const scope = computed(() => scopeLabel(sampleSize.value))
 const truncated = computed(() => sampleSize.value >= SAMPLE_LIMIT)
 
@@ -2685,6 +2730,46 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   <p class="mt-1 text-[12px] leading-relaxed text-slate-500">
                     回测 219 期 338 个空档号命中 2.66%（随机 2.04%，差异在噪声内）。
                     只做标记提示，是否单挑由你决定。
+                  </p>
+                </div>
+
+                <!-- === 回抽生肖（中线热 + 短线冷）：只作人工单挑参考，不参与选号 === -->
+                <div
+                  v-if="pullbackZodiacInfo"
+                  class="relative mt-2 rounded-lg border border-emerald-400/25 bg-emerald-400/[0.04] px-3 py-2 text-[12px]"
+                >
+                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span class="font-black tracking-widest text-emerald-200">回抽生肖</span>
+                    <span class="text-slate-500">中线热、短线冷 · 不参与选号</span>
+                  </div>
+                  <div class="mt-1 flex flex-col gap-1">
+                    <div
+                      v-for="group in pullbackZodiacInfo.groups"
+                      :key="group.label"
+                      class="flex flex-wrap items-center gap-x-2 gap-y-1"
+                    >
+                      <span
+                        class="rounded border border-emerald-400/40 bg-emerald-500/10 px-1.5 py-0.5 font-black text-emerald-100"
+                      >
+                        {{ group.label }}
+                      </span>
+                      <span class="text-slate-500">近30期 {{ group.count30 }} 次 / 近10期 {{ group.count10 }} 次</span>
+                      <span class="flex flex-wrap items-center gap-1">
+                        <b
+                          v-for="item in group.numbers"
+                          :key="item.number"
+                          class="num rounded px-1 py-0.5 text-[13px] font-black"
+                          :class="item.inTicket
+                            ? 'bg-emerald-400 text-emerald-950'
+                            : 'border border-slate-600/60 text-slate-300'"
+                          :title="item.inTicket ? '已在票内' : '不在票内'"
+                        >{{ pad(item.number) }}</b>
+                      </span>
+                    </div>
+                  </div>
+                  <p class="mt-1 text-[12px] leading-relaxed text-slate-500">
+                    回测 221 期：这类号单注命中 5.04%（随机 2.04%），但换进票面反而变差。
+                    只作人工单挑加分参考，不改票面、不改金额。
                   </p>
                 </div>
 
