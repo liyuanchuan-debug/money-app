@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { LedgerRecord } from '~/composables/useApi'
+import type { LedgerRecord, LedgerRecordStrategy } from '~/composables/useApi'
 
 definePageMeta({ role: 'VIP' })
 
@@ -45,8 +45,69 @@ const strategies = computed(() => {
 })
 
 const records = computed<LedgerRecord[]>(() => detail.value?.records ?? [])
-/** 逐期表按最新在前，方便看最近几期 */
-const rows = computed(() => [...records.value].sort((a, b) => b.period - a.period))
+
+/** 正式票与方案 C 影子票的策略 id（与后端 forward_ledger 常量一致） */
+const STRATEGY_BASE = 'POLAR_HUNTER_8'
+const STRATEGY_SHADOW = 'TEMPERATURE_C_8'
+
+type LedgerRow = {
+  period: number
+  scored: boolean
+  actual: number | null
+  frozen_at: string | null
+  strategies: LedgerRecordStrategy[]
+}
+
+/**
+ * 同一期可能被拆成多条账本记录（正式票与影子票是分别 append 的），
+ * 展示层按期合并成一张卡，否则两票迹差异只能人工逐号比对。
+ */
+const rows = computed<LedgerRow[]>(() => {
+  const map = new Map<number, LedgerRow>()
+  for (const record of records.value) {
+    const row = map.get(record.period) ?? {
+      period: record.period,
+      scored: false,
+      actual: null,
+      frozen_at: null,
+      strategies: [],
+    }
+    row.strategies.push(...record.strategies)
+    row.scored = row.scored || record.scored
+    if (row.actual == null) row.actual = record.actual ?? null
+    if (!row.frozen_at) row.frozen_at = record.frozen_at ?? null
+    map.set(record.period, row)
+  }
+  return [...map.values()].sort((a, b) => b.period - a.period)
+})
+
+/** 方案 C 相对正式票的换入 / 换出（任一侧缺失时返回 null） */
+function rowDiff(row: LedgerRow): { inShadow: number[]; outBase: number[] } | null {
+  const base = row.strategies.find(entry => entry.strategy === STRATEGY_BASE)
+  const shadow = row.strategies.find(entry => entry.strategy === STRATEGY_SHADOW)
+  if (!base || !shadow) return null
+  const baseSet = new Set(base.picks)
+  const shadowSet = new Set(shadow.picks)
+  const inShadow = shadow.picks.filter(number => !baseSet.has(number))
+  const outBase = base.picks.filter(number => !shadowSet.has(number))
+  if (!inShadow.length && !outBase.length) return null
+  return { inShadow, outBase }
+}
+
+/** 号码格样式：命中 > 影子换入（玫瑰）> 正式被换出（琥珀划线）> 普通 */
+function chipClass(entry: LedgerRecordStrategy, number: number, row: LedgerRow): string {
+  if (row.scored && entry.hit && Number(row.actual) === number) {
+    return 'bg-emerald-500 text-emerald-950'
+  }
+  const diff = rowDiff(row)
+  if (entry.strategy === STRATEGY_SHADOW && diff?.inShadow.includes(number)) {
+    return 'bg-rose-500/20 text-rose-200 ring-1 ring-rose-400/60'
+  }
+  if (entry.strategy === STRATEGY_BASE && diff?.outBase.includes(number)) {
+    return 'bg-amber-500/15 text-amber-200 ring-1 ring-amber-400/50 line-through'
+  }
+  return 'bg-white/[0.06] text-slate-200'
+}
 
 function pct(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return '—'
@@ -171,8 +232,8 @@ const pendingCount = computed(() => status.value?.pending_periods?.length ?? 0)
         </p>
         <div v-else class="space-y-1.5">
           <div
-            v-for="(row, rowIndex) in rows"
-            :key="`${row.period}-${rowIndex}`"
+            v-for="row in rows"
+            :key="row.period"
             class="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2"
           >
             <div class="flex flex-wrap items-baseline gap-2">
@@ -196,14 +257,15 @@ const pendingCount = computed(() => status.value?.pending_periods?.length ?? 0)
               :key="entry.strategy"
               class="mt-1.5 flex flex-wrap items-center gap-1.5"
             >
-              <span class="text-[10px] font-bold text-slate-300">{{ entry.label }}</span>
               <span
-                v-for="(number, index) in entry.picks"
+                class="text-[10px] font-bold"
+                :class="entry.strategy === STRATEGY_SHADOW ? 'text-rose-300' : 'text-slate-300'"
+              >{{ entry.label }}</span>
+              <span
+                v-for="number in entry.picks"
                 :key="number"
                 class="num inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1 text-[11px] font-black"
-                :class="row.scored && entry.hit && Number(row.actual) === number
-                  ? 'bg-emerald-500 text-emerald-950'
-                  : 'bg-white/[0.06] text-slate-200'"
+                :class="chipClass(entry, number, row)"
               >{{ pad(number) }}</span>
               <span
                 v-if="entry.bet_advice_label"
@@ -217,6 +279,12 @@ const pendingCount = computed(() => status.value?.pending_periods?.length ?? 0)
                 class="text-[10px] font-bold"
                 :class="entry.hit ? 'text-emerald-300' : 'text-slate-500'"
               >{{ entry.hit ? '命中' : '未中' }}<template v-if="entry.spend != null"> · 投入 {{ entry.spend }} / 回收 {{ money(entry.return) }}</template></span>
+              <span
+                v-if="entry.strategy === STRATEGY_SHADOW && rowDiff(row)"
+                class="text-[10px] font-bold text-rose-300/90"
+              >
+                相对正式票：换出 {{ rowDiff(row)!.outBase.map(pad).join('、') || '—' }} → 换入 {{ rowDiff(row)!.inShadow.map(pad).join('、') }}
+              </span>
             </div>
           </div>
         </div>
