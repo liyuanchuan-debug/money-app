@@ -619,7 +619,7 @@ def test_committed_three_record_chain_still_verifies() -> None:
 
 
 def test_committed_live_ledger_tracks_the_hunter_ticket() -> None:
-    """线上账本只收 POLAR_HUNTER_8：首期 347、建议空仓时金额记 0、链自洽。"""
+    """正式票仍使用 POLAR_HUNTER_8：首期 347、建议空仓时金额记 0、链自洽。"""
     ledger = FL.load_ledger(COMMITTED_LEDGER_PATH)
     records = ledger["records"]
     assert records, "线上账本至少应有一期冻结记录"
@@ -642,6 +642,37 @@ def test_committed_live_ledger_tracks_the_hunter_ticket() -> None:
         assert record["prev_hash"] == previous
         assert FL.compute_record_hash(record, previous) == record["record_hash"]
         previous = record["record_hash"]
+
+
+def test_temperature_c_shadow_is_deterministic_and_separate() -> None:
+    """方案 C 只追加独立影子票：确定性生成，正式猎人票保持逐字不变。"""
+    draws = synthetic_draws(90)
+    base_before = FL.hunter_strategy(draws, TEST_SETTINGS, 91)
+    shadow = FL.temperature_c_strategy(draws, TEST_SETTINGS, 91)
+    base_after = FL.hunter_strategy(draws, TEST_SETTINGS, 91)
+
+    assert base_before == base_after
+    assert base_before["strategy"] == FL.STRATEGY_HUNTER
+    assert shadow["strategy"] == FL.STRATEGY_TEMPERATURE_C
+    assert shadow == FL.temperature_c_strategy(draws, TEST_SETTINGS, 91)
+    assert len(shadow["picks"]) == len(set(shadow["picks"])) == 8
+    assert len(shadow["amounts"]) == 8
+    assert shadow["staked_total"] == sum(shadow["amounts"])
+
+    ledger = freeze(
+        draws,
+        [91],
+        pick_count=8,
+        include_fit_demo=False,
+        strategies=[FL.STRATEGY_HUNTER, FL.STRATEGY_TEMPERATURE_C],
+    )
+    entries = ledger["records"][0]["strategies"]
+    assert [entry["strategy"] for entry in entries] == [
+        FL.STRATEGY_HUNTER,
+        FL.STRATEGY_TEMPERATURE_C,
+    ]
+    assert entries[0]["picks"] == base_before["picks"]
+    assert entries[1]["picks"] == shadow["picks"]
 
 
 # --------------------------------------------------------------------------- #

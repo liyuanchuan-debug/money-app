@@ -171,8 +171,8 @@ const pendingCount = computed(() => status.value?.pending_periods?.length ?? 0)
         </p>
         <div v-else class="space-y-1.5">
           <div
-            v-for="row in rows"
-            :key="row.period"
+            v-for="(row, rowIndex) in rows"
+            :key="`${row.period}-${rowIndex}`"
             class="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2"
           >
             <div class="flex flex-wrap items-baseline gap-2">

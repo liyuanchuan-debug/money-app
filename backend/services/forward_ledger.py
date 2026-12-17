@@ -36,6 +36,7 @@ import hashlib
 import json
 import math
 import random
+from collections import Counter
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, MutableMapping, Sequence
@@ -76,12 +77,15 @@ STRATEGY_WAVE = "WAVE_PREREGISTERED"
 # 线上实际票面：两极猎庄 8 码（aggro）+ 连升趋势 / 同尾 / 避热肖软约束。
 # 它冻结的就是用户真实在打的票，因此它的前瞻命中率才是「这套系统行不行」的直接证据。
 STRATEGY_HUNTER = "POLAR_HUNTER_8"
+# 三维温度方案 C：与正式票同期冻结、同期结算的影子票；不参与推荐与真实出票。
+STRATEGY_TEMPERATURE_C = "TEMPERATURE_C_8"
 STRATEGY_LABELS: dict[str, str] = {
     STRATEGY_PRODUCTION: "线上推荐引擎（仓库默认 / 生产已存配置）",
     STRATEGY_UNIFORM: "均匀随机对照（定义随机基线本身）",
     STRATEGY_FIT_DEMO: "仅拟合演示（不是预测）",
     STRATEGY_WAVE: "波动法预登记主变体（engine_component|w30|neutral）",
     STRATEGY_HUNTER: "两极猎庄 8 码（aggro / 线上实际票面）",
+    STRATEGY_TEMPERATURE_C: "三维温度方案 C 影子票（8 码 / 非正式引擎）",
 }
 # 每次冻结默认写入的策略 id（顺序 = 落盘顺序；FIT_ONLY 演示行可用 --no-fit-demo 关闭）
 ALL_STRATEGIES: tuple[str, ...] = (
@@ -104,6 +108,9 @@ STRATEGY_ALIASES: dict[str, str] = {
     "hunter": STRATEGY_HUNTER,
     "hunter8": STRATEGY_HUNTER,
     "polar_hunter_8": STRATEGY_HUNTER,
+    "temperature_c": STRATEGY_TEMPERATURE_C,
+    "temperature_c_8": STRATEGY_TEMPERATURE_C,
+    "tempc": STRATEGY_TEMPERATURE_C,
 }
 
 # 诚实标记：LIVE = 线上真实路径；FIT_ONLY = 样本内拟合演示（与 max_fit 同码）
@@ -684,10 +691,126 @@ def wave_preregistered_strategy(
 # --------------------------------------------------------------------------- #
 # 线上实际票面（两极猎庄 8 码）
 # --------------------------------------------------------------------------- #
+def _temperature_c_ticket(
+    result: Mapping[str, Any],
+    available: Sequence[Mapping[str, Any]],
+    missing_days: Mapping[int, int],
+    zodiac_map: Mapping[int, str],
+    previous_numbers: Sequence[int],
+) -> list[dict[str, Any]]:
+    """方案 C 影子票：软选号 + 重炮温度排序，正式 ``result`` 不被修改。
+
+    活跃池只在原遗漏优先级内部按区间+尾数温度排序；极寒池把「区间、尾数均 <0.75」
+    的双冷号降级但不删除；重炮只在原合格候选内重排，加注额与倍数制度不变。
+    """
+    from services import rule_engine as RE
+    from services.mainline import QuantLotterySelector
+    from services.strategies import AGGRO
+
+    ranges = ((1, 12), (13, 24), (25, 36), (37, 49))
+    recent = list(available)[-30:]
+    range_counts = Counter()
+    tail_counts = Counter()
+    for row in recent:
+        number = int(row["special_number"])
+        tail_counts[number % 10] += 1
+        for index, (lo, hi) in enumerate(ranges):
+            if lo <= number <= hi:
+                range_counts[index] += 1
+                break
+    tail_sizes = {tail: sum(1 for n in range(1, 50) if n % 10 == tail) for tail in range(10)}
+    range_heat: dict[int, float] = {}
+    tail_norm: dict[int, float] = {}
+    for number in range(1, 50):
+        index = next(i for i, (lo, hi) in enumerate(ranges) if lo <= number <= hi)
+        lo, hi = ranges[index]
+        expected_range = len(recent) * (hi - lo + 1) / 49
+        expected_tail = len(recent) * tail_sizes[number % 10] / 49
+        range_heat[number] = range_counts[index] / expected_range if expected_range else 1.0
+        tail_norm[number] = tail_counts[number % 10] / expected_tail if expected_tail else 1.0
+
+    def score(number: int) -> float:
+        return range_heat[number] + tail_norm[number]
+
+    def double_cold(number: int) -> bool:
+        return range_heat[number] < 0.75 and tail_norm[number] < 0.75
+
+    selector = QuantLotterySelector(
+        missing_days,
+        int(result["latest"]) if result.get("latest") is not None else int(available[-1]["special_number"]),
+        tail_heat=None,
+        strategy=AGGRO,
+        trend_cap=result.get("trend_cap"),
+        tail_avoid=result.get("tail_avoid"),
+        avoid_numbers=set(result.get("hot_zodiac_numbers") or []),
+    )
+    active = [n for n in range(1, 50) if 0 <= missing_days[n] <= 20]
+    warm = [n for n in range(1, 50) if missing_days[n] >= 70]
+    active.sort(key=lambda n: (
+        selector._trend_penalty(n), selector._active_order(n)[0], -score(n), n))
+    warm.sort(key=lambda n: (selector._trend_penalty(n), double_cold(n), n))
+
+    active_pool = active[:5]
+    warm_pool = warm[:3]
+    used = set(active_pool + warm_pool)
+    for number in active[5:] + warm[3:]:
+        if len(active_pool) + len(warm_pool) >= 8:
+            break
+        if number not in used:
+            active_pool.append(number)
+            used.add(number)
+    selection = {
+        "final_codes": sorted(active_pool + warm_pool),
+        "active_pool": sorted(active_pool),
+        "warm_pool": sorted(warm_pool),
+        "extreme_pool": [],
+    }
+    if len(selection["final_codes"]) != 8 or any(
+        21 <= missing_days[n] <= 69 for n in selection["final_codes"]
+    ):
+        raise LedgerError("方案 C 影子票未满足 8 码或 21–69 天禁区约束")
+
+    codes = {str(p["code"]) for p in result.get("detected_patterns", [])}
+    heavy_limit = RE.HEAVY_MODE_QUOTAS[8] * (2 if "P3" in codes else 1)
+    if not codes:
+        heavy_limit = max(1, heavy_limit // 2)
+    eligible = RE._select_heavy_picks(
+        selection=selection,
+        missing_days=dict(missing_days),
+        latest_number=int(available[-1]["special_number"]),
+        previous_numbers=list(previous_numbers),
+        zodiac_map=dict(zodiac_map),
+        limit=8,
+    )
+    ranked = list(enumerate(eligible))
+    ranked.sort(key=lambda item: (
+        double_cold(int(item[1]["number"])), -score(int(item[1]["number"])), item[0]))
+    heavy = {int(p["number"]): int(p["add_amount"]) for _, p in ranked[:heavy_limit]}
+
+    multiplier = float(result.get("multiplier") or 0)
+    blocked = bool(result.get("blocked"))
+    picks = []
+    for number in selection["final_codes"]:
+        omit = int(missing_days[number])
+        base = 6 if omit >= 60 else 5 if 5 <= omit <= 15 else 3
+        raw_add = heavy.get(number, 0)
+        if blocked or multiplier == 0:
+            base = add = 0
+        else:
+            add = int(raw_add * multiplier) if multiplier > 1 else raw_add
+            if 1.4 <= multiplier < 4.5:
+                base = 5 if base >= 6 else 3
+                add = max(0, int(round(add * 0.5)))
+        picks.append({"number": number, "amount": base + add})
+    return picks
+
+
 def hunter_strategy(
     available: Sequence[Mapping[str, Any]],
     settings: Mapping[str, Any],
     period: int,
+    *,
+    temperature_c: bool = False,
 ) -> dict[str, Any]:
     """冻结**用户真实在打的票**：两极猎庄 8 码（aggro，软约束全开）。
 
@@ -697,6 +820,7 @@ def hunter_strategy(
 
     执行口径：系统建议空仓的期 ``amounts`` 记为 0（票面照常入账、命中率照常统计），
     所以 ``net_pnl`` 反映的是「严格按建议执行」的真实收支，而不是每期都打。
+    ``temperature_c=True`` 时改为方案 C 影子票；策略 id 独立，正式票不受影响。
     """
     from services import rule_engine as RE
     from services.mark_six import zodiac_label, zodiac_of
@@ -762,15 +886,27 @@ def hunter_strategy(
         prev_number_opening_omit=prev_number_opening_omit,
         prev_opening_omits=prev_opening_omits,
     )
-    picks = [int(pick["number"]) for pick in result["picks"]]
-    amounts = [int(pick["amount"]) for pick in result["picks"]]
+    if temperature_c:
+        shadow = _temperature_c_ticket(
+            result,
+            rows,
+            missing_days,
+            zodiac_map,
+            newest_first[1:11],
+        )
+        picks = [int(pick["number"]) for pick in shadow]
+        amounts = [int(pick["amount"]) for pick in shadow]
+    else:
+        picks = [int(pick["number"]) for pick in result["picks"]]
+        amounts = [int(pick["amount"]) for pick in result["picks"]]
     advice = str(result.get("bet_advice") or "skip")
     if advice != "bet":
         # 建议空仓：票面入账但不计投入，net_pnl = 真实执行口径
         amounts = [0 for _ in amounts]
+    strategy_id = STRATEGY_TEMPERATURE_C if temperature_c else STRATEGY_HUNTER
     return {
-        "strategy": STRATEGY_HUNTER,
-        "label": STRATEGY_LABELS[STRATEGY_HUNTER],
+        "strategy": strategy_id,
+        "label": STRATEGY_LABELS[strategy_id],
         "fit_role": FIT_ROLE_LIVE,
         "available_length": n,
         "pick_count": len(picks),
@@ -792,8 +928,22 @@ def hunter_strategy(
             "建议空仓的期 amounts 记为 0：命中率照常统计，投入不计入，净盈亏即真实执行口径。",
             "引擎只输出 top-k，不提供 1..49 完整排序 / 概率向量，"
             "故 mean_rank / log_loss / brier 为 null（不适用）。",
+            *( [
+                "方案 C 前向影子票：活跃池仅在原遗漏优先级内部按区间+尾数温度排序；"
+                "极寒池双冷降级但不删除；重炮只在原合格候选内重排。"
+                "不进入 /api/recommend，不替换正式引擎，加注额与 5×/1.5× 制度不变。"
+            ] if temperature_c else []),
         ],
     }
+
+
+def temperature_c_strategy(
+    available: Sequence[Mapping[str, Any]],
+    settings: Mapping[str, Any],
+    period: int,
+) -> dict[str, Any]:
+    """三维温度方案 C：独立前向影子票，绝不改写正式猎人票。"""
+    return hunter_strategy(available, settings, period, temperature_c=True)
 
 
 # --------------------------------------------------------------------------- #
@@ -841,6 +991,8 @@ def _strategy_entries(
             entries.append(wave_preregistered_strategy(available, cfg, count))
         elif sid == STRATEGY_HUNTER:
             entries.append(hunter_strategy(available, cfg, period))
+        elif sid == STRATEGY_TEMPERATURE_C:
+            entries.append(temperature_c_strategy(available, cfg, period))
         else:
             raise LedgerError(f"未知策略 id：{sid}")
     return entries

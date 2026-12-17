@@ -21,8 +21,9 @@ _freeze_lock = asyncio.Lock()
 
 
 async def freeze_next_hunter(*, base_period: int | None = None) -> int | None:
-    """把最新已开奖期的**下一期** 8 码票面冻结进账本（幂等）。
+    """把最新已开奖期的**下一期** 8 码正式票与方案 C 影子票冻结进账本（幂等）。
 
+    两者同期冻结、由账本同一套逻辑结算；影子票不参与推荐或真实出票。
     返回本次冻结的期号；已冻结 / 数据不足 / 任何异常都返回 ``None`` 并只记日志，
     绝不影响开奖录入本身。
 
@@ -65,7 +66,9 @@ async def freeze_next_hunter(*, base_period: int | None = None) -> int | None:
                 for record in ledger.get("records") or []
                 for entry in record.get("strategies") or []
             }
-            if (target, FL.STRATEGY_HUNTER) in frozen:
+            planned = [FL.STRATEGY_HUNTER, FL.STRATEGY_TEMPERATURE_C]
+            missing = [sid for sid in planned if (target, sid) not in frozen]
+            if not missing:
                 logger.info("forward_freeze_already_done period=%s", target)
                 return None
 
@@ -76,7 +79,7 @@ async def freeze_next_hunter(*, base_period: int | None = None) -> int | None:
                 settings=await store.get_settings(None),
                 pick_count=8,
                 include_fit_demo=False,
-                strategies=[FL.STRATEGY_HUNTER],
+                strategies=missing,
             )
             FL.dump_ledger(updated)
             logger.info("forward_freeze_ok period=%s", target)
