@@ -1835,6 +1835,56 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
         <AppNav />
       </MotionReveal>
 
+      <!-- === 手动参考：段内连开 → 本期跳过（置顶通栏，只提示，不改票面与执行建议） === -->
+      <div
+        v-if="bandSkipInfo"
+        class="overflow-hidden rounded-2xl border-2 border-rose-300/60 bg-gradient-to-br from-rose-600 via-rose-500 to-rose-700 p-4 shadow-[0_18px_50px_-16px_rgba(244,63,94,0.85)] sm:p-5"
+      >
+        <div class="flex items-start gap-3 sm:gap-4">
+          <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/40">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="h-6 w-6 text-white"
+            >
+              <circle cx="12" cy="12" r="8.5" />
+              <path d="M8 12h8" />
+            </svg>
+          </span>
+          <div class="min-w-0 flex-1 space-y-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="rounded-md bg-white px-2 py-0.5 text-[12px] font-black tracking-wider text-rose-700">
+                手动参考 · 本期跳过
+              </span>
+              <span class="rounded-md bg-black/25 px-2 py-0.5 text-[12px] font-black text-white">
+                已连续 {{ bandSkipInfo.streak }} 期开在 21–69 段
+              </span>
+            </div>
+            <p class="text-lg font-black leading-tight text-white sm:text-xl">
+              建议本期空仓：上期开
+              <span class="num underline decoration-white/50 decoration-2 underline-offset-4">{{ pad(bandSkipInfo.number) }}</span>
+              落在 21–69 段
+            </p>
+            <p class="text-[13px] leading-relaxed text-white/95">
+              <b>触发条件</b>：第 {{ periodText(bandSkipInfo.period) }} 期开
+              <b class="num">{{ pad(bandSkipInfo.number) }}</b>，开出时遗漏
+              <b class="num">{{ bandSkipInfo.days }}</b> 天（≥21 且 ≤69）→ 命中本规则，本期跳一期。
+            </p>
+            <p class="text-[13px] leading-relaxed text-white/85">
+              <b>恢复条件</b>：等某一期开奖号离开该段（开出时遗漏 &lt;21 或 &gt;69），下一条提示自动消失，再按执行建议正常下注。
+            </p>
+            <p class="text-[12px] leading-relaxed text-white/70">
+              回测 221 期：段内期间出手 95 期仅中 8（8.4%）、净 −1106；段外 126 期中 30（23.8%）。
+              46 个 5× 期全部在段外 —— 跳过不会错过 5×。下方执行建议照常显示，是否上车由你决定。
+            </p>
+          </div>
+        </div>
+      </div>
+
       <!-- 本期基线 + 显式重新生成 -->
       <MotionReveal :index="1">
         <GlassPanel variant="strong" padding="lg" rounded="3xl" glow tone="aqua">
@@ -1940,54 +1990,9 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               </div>
             </div>
 
-            <!-- === 手动参考：段内连开 → 本期跳过（只提示，不改票面与执行建议） === -->
-            <div
-              v-if="bandSkipInfo"
-              class="overflow-hidden rounded-2xl border-2 border-rose-400/50 bg-gradient-to-br from-rose-500/[0.16] via-rose-500/[0.05] to-transparent p-4"
-            >
-              <div class="flex items-start gap-3">
-                <span
-                  class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-400/15 ring-1 ring-rose-400/40"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.8"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    class="h-5 w-5 text-rose-200"
-                  >
-                    <circle cx="12" cy="12" r="8.5" />
-                    <path d="M7.5 12h9" />
-                  </svg>
-                </span>
-                <div class="min-w-0 flex-1 space-y-1.5">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span class="rounded-md bg-rose-500/90 px-2 py-0.5 text-[12px] font-black tracking-wider text-white">
-                      手动参考 · 本期跳过
-                    </span>
-                    <span class="text-[12px] font-black text-rose-100">
-                      已连续 <span class="num">{{ bandSkipInfo.streak }}</span> 期开在 21–69 段
-                    </span>
-                  </div>
-                  <p class="text-[12px] leading-relaxed text-rose-100/90">
-                    触发：上期（第 {{ periodText(bandSkipInfo.period) }} 期）开
-                    <b class="num text-rose-50">{{ pad(bandSkipInfo.number) }}</b>，
-                    开出时遗漏 <b class="num text-rose-50">{{ bandSkipInfo.days }}</b> 天，落在 <b class="text-rose-50">21–69 段</b>。
-                  </p>
-                  <p class="text-[12px] leading-relaxed text-rose-200/75">
-                    规则：只要「上期开奖号仍在 21–69 段」，本期就空仓；等下一期开奖号离开该段（遗漏 &lt;21 或 &gt;69）再恢复下注。
-                  </p>
-                  <p class="text-[11px] leading-relaxed text-rose-200/55">
-                    回测 221 期：段内连开期间出手 95 期仅中 8 期（8.4%），净 −1106；段外 126 期中 30 期（23.8%）。
-                    46 个 5× 期全部出现在段外，跳过不会错过 5×。执行建议仍照常显示，是否跳过由你决定。
-                  </p>
-                </div>
-              </div>
-            </div>
+            <!-- 手动参考未触发时的低调备忘（触发时的通栏在页面顶部） -->
             <p
-              v-else-if="sampleSize >= 2"
+              v-if="!bandSkipInfo && sampleSize >= 2"
               class="px-1 text-[11px] leading-relaxed text-slate-600"
             >
               手动参考：上期开奖号不在 21–69 段，跳过规则未触发，按执行建议正常下注。
