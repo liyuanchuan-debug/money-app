@@ -477,6 +477,8 @@ const reboundSignal = computed(() => {
       tone: 'up' as const,
       label: '偏向上 18–49',
       range: '18–49（避开 01–17）',
+      bandLow: 18,
+      bandHigh: 49,
       mainProb: '87.9',
       mainText: '走高',
       oppProb: '12.1',
@@ -491,6 +493,8 @@ const reboundSignal = computed(() => {
       tone: 'up' as const,
       label: '略偏向上',
       range: '偏大号',
+      bandLow: 25,
+      bandHigh: 49,
       mainProb: '65.8',
       mainText: '走高',
       oppProb: '34.2',
@@ -505,6 +509,8 @@ const reboundSignal = computed(() => {
       tone: 'flat' as const,
       label: '无方向',
       range: '不设限',
+      bandLow: null,
+      bandHigh: null,
       mainProb: '',
       mainText: '',
       oppProb: '',
@@ -519,6 +525,8 @@ const reboundSignal = computed(() => {
       tone: 'down' as const,
       label: '略偏向下',
       range: '偏小号',
+      bandLow: 1,
+      bandHigh: 24,
       mainProb: '73.2',
       mainText: '走低',
       oppProb: '26.8',
@@ -532,6 +540,8 @@ const reboundSignal = computed(() => {
     tone: 'down' as const,
     label: '偏向下 01–17',
     range: '01–17（避开 18–49）',
+    bandLow: 1,
+    bandHigh: 17,
     mainProb: '82.9',
     mainText: '走低',
     oppProb: '17.1',
@@ -1585,7 +1595,20 @@ const waveTrendChart = computed(() => {
       tone: 'slate',
     })
   } else if (band) {
-    pushDiffBands(bands, endValue, Number(band.low), Number(band.high), '本期预测带', 'aqua')
+    // 本期色带改用「反弹判断」给出的号码区间（与上方提示同源）；
+    // 判不出方向（普通波动）时退回原差值带（四分位 |Δ| 上下界）。
+    const rebound = reboundSignal.value
+    const reboundBand = rebound && rebound.bandLow != null && rebound.bandHigh != null ? rebound : null
+    if (reboundBand) {
+      bands.push({
+        from: reboundBand.bandLow!,
+        to: reboundBand.bandHigh!,
+        label: `反弹判断 ${pad(reboundBand.bandLow!)}–${pad(reboundBand.bandHigh!)}`,
+        tone: reboundBand.tone === 'up' ? 'emerald' : 'amber',
+      })
+    } else {
+      pushDiffBands(bands, endValue, Number(band.low), Number(band.high), '本期预测带', 'aqua')
+    }
     const selectedSet = new Set(latticeSelected.value)
     const pickSet = latticePickSet.value
     const pickInBand = new Map<number, boolean>()
@@ -1594,12 +1617,17 @@ const waveTrendChart = computed(() => {
       if (!Number.isFinite(n)) continue
       pickInBand.set(Math.trunc(n), pick.in_lattice_band === true)
     }
+    /** 与画出来的色带同口径：有反弹区间时按区间判，否则按后端差值带 */
+    const inPaintBand = (num: number): boolean => {
+      if (reboundBand) return num >= reboundBand.bandLow! && num <= reboundBand.bandHigh!
+      return pickInBand.get(num) === true
+    }
     candidateColumn = Array.from({ length: 49 }, (_, index) => {
       const num = index + 1
       const selected = selectedSet.has(num)
       const isPick = pickSet.has(num)
       let tone: ColumnCandidate['tone'] = 'slate'
-      if (selected && isPick) tone = pickInBand.get(num) ? 'emerald' : 'bloom'
+      if (selected && isPick) tone = inPaintBand(num) ? 'emerald' : 'bloom'
       else if (selected) tone = 'nebula'
       return {
         value: num,
@@ -3547,6 +3575,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   「本期」= 最新开奖日之后的预测；「更早 / 更新」可一期一期往前或往后翻，按当天重画预测带与右侧号码连线，实开号会高亮。
                   点进图后：↑↓ 移动竖列号码，←→ 切换更早 / 更新，回车切换选中（仅本期）。
                   下方「N 期」是一屏显示多少期。命中率 = 实开差值落在当时预测带内的本池样本对照，不是概率。
+                  本期色带 = 上方「反弹判断」给出的号码区间（判不出方向时退回原差值带）；右上命中率仍按原差值带口径统计，不随色带改。
                 </p>
                 <p
                   v-if="latticeHitStats.dataStatus === 'OK'"
