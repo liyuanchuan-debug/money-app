@@ -401,10 +401,32 @@ const pullbackZodiacInfo = computed(() => {
   }
   const count30 = tally(rows.slice(0, 30))
   const count10 = tally(rows.slice(0, 10))
-  const rank = (map: Map<string, number>) =>
-    [...labels].sort((a, b) => (map.get(b) ?? 0) - (map.get(a) ?? 0) || (a < b ? -1 : a > b ? 1 : 0))
-  const top30 = rank(count30).slice(0, 3)
-  const top10 = new Set(rank(count10).slice(0, 3))
+  /**
+   * 并列时的 tie-break：先按次数降序，再按「最近一次出现更近」优先，最后才按字符序。
+   * 这样消掉了「前 3 名」在并列时被字符序任意截断的问题（252 期回测 1.15× → 1.22×）。
+   */
+  const lastIndexOf = (slice: typeof rows) => {
+    const map = new Map<string, number>()
+    slice.forEach((row, idx) => {
+      const label = labelOf.get(Number(row.special_number))
+      if (label) map.set(label, idx)
+    })
+    return map
+  }
+  const rank = (slice: typeof rows) => {
+    const counts = tally(slice)
+    const last = lastIndexOf(slice)
+    return [...labels].sort((a, b) => {
+      const diff = (counts.get(b) ?? 0) - (counts.get(a) ?? 0)
+      if (diff) return diff
+      const la = last.get(a) ?? 999
+      const lb = last.get(b) ?? 999
+      if (la !== lb) return la - lb
+      return a < b ? -1 : a > b ? 1 : 0
+    })
+  }
+  const top30 = rank(rows.slice(0, 30)).slice(0, 3)
+  const top10 = new Set(rank(rows.slice(0, 10)).slice(0, 3))
   const pullback = top30.filter(label => !top10.has(label))
   if (!pullback.length) return null
   const inTicket = new Set((result.value?.picks ?? []).map(pick => Number(pick.number)))
@@ -430,10 +452,10 @@ const ZODIAC_STATE_STYLE: Record<string, string> = {
 }
 
 const ZODIAC_STATE_LABEL: Record<string, string> = {
-  resonance: '共振',
-  pullback: '回抽',
-  surge: '突发',
-  neutral: '中性',
+  resonance: '追高区',
+  pullback: '回马枪',
+  surge: '异动',
+  neutral: '冷宫',
 }
 
 /**
@@ -457,10 +479,28 @@ const zodiacMatrix = computed(() => {
   }
   const count30 = tally(rows.slice(0, 30))
   const count10 = tally(rows.slice(0, 10))
-  const order = (map: Map<string, number>) =>
-    [...labels].sort((a, b) => (map.get(b) ?? 0) - (map.get(a) ?? 0) || (a < b ? -1 : a > b ? 1 : 0))
-  const order30 = order(count30)
-  const order10 = order(count10)
+  const lastIndexOf = (slice: typeof rows) => {
+    const map = new Map<string, number>()
+    slice.forEach((row, idx) => {
+      const label = labelOf.get(Number(row.special_number))
+      if (label) map.set(label, idx)
+    })
+    return map
+  }
+  const order = (slice: typeof rows) => {
+    const counts = tally(slice)
+    const last = lastIndexOf(slice)
+    return [...labels].sort((a, b) => {
+      const diff = (counts.get(b) ?? 0) - (counts.get(a) ?? 0)
+      if (diff) return diff
+      const la = last.get(a) ?? 999
+      const lb = last.get(b) ?? 999
+      if (la !== lb) return la - lb
+      return a < b ? -1 : a > b ? 1 : 0
+    })
+  }
+  const order30 = order(rows.slice(0, 30))
+  const order10 = order(rows.slice(0, 10))
   const hot30 = new Set(order30.slice(0, 3))
   const hot10 = new Set(order10.slice(0, 3))
   return order30.map((label, index) => {
@@ -2811,6 +2851,8 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                       {{ ZODIAC_STATE_LABEL[key] }}
                       <template v-if="key === 'resonance'">· 避</template>
                       <template v-else-if="key === 'pullback'">· 看</template>
+                      <template v-else-if="key === 'surge'">· 观</template>
+                      <template v-else>· 平</template>
                     </span>
                   </div>
 
@@ -2858,11 +2900,12 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   </div>
 
                   <p class="mt-1 text-[12px] leading-relaxed text-slate-500">
-                    红色「共振」= 中线热且短线仍热（回测单注 1.26%，最该避）；绿色「回抽」= 中线热、短线已退（5.04%）；
-                    琥珀「突发」= 短线刚热起来，尚无中线支撑。以上只作人工单挑参考，不改票面、不改金额。
+                    红色「追高区」= 刚开过、别追（全样本 0.67×）；绿色「回马枪」= 中线热、短线已退（1.22×）；
+                    琥珀「异动」= 短线刚起、中线未成；灰色「冷宫」= 两边都冷（1.26×，略好但不显著）。
+                    以上只作人工单挑参考，不改票面、不改金额。
                   </p>
                   <p class="mt-1 text-[12px] leading-relaxed text-amber-300/80">
-                    注意：回抽是「整组」信号（组内 6–8 个号，整组命中 16.2%），组内挑单个号没有可靠规则
+                    注意：回马枪是「整组」信号（组内 6–8 个号），组内挑单个号没有可靠规则
                     （回测最好的一档 4.29%，9/210）。要单挑就优先组内遗漏最大者，仍属噪声级，别加注。
                   </p>
                 </div>
