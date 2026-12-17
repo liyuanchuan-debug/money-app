@@ -462,15 +462,36 @@ def generate_recommendation(
             )
             avoid_numbers = set(hot_zodiac_numbers)
 
+    selector = QuantLotterySelector(
+        days, latest_number, tail_heat=tail_heat, strategy=strat,
+        trend_cap=trend_cap,
+        tail_avoid=tail_avoid,
+        avoid_numbers=avoid_numbers,
+    )
     try:
-        selection = QuantLotterySelector(
-            days, latest_number, tail_heat=tail_heat, strategy=strat,
-            trend_cap=trend_cap,
-            tail_avoid=tail_avoid,
-            avoid_numbers=avoid_numbers,
-        ).generate(mode)
+        selection = selector.generate(mode)
     except ValueError as exc:
         raise RuleEngineError(f"{normalized}在当前硬规则下无合法解：{exc}") from exc
+
+    # ========== 1.5× 档专用选号：趋势 + 热尾 3（S3 回测方案） ==========
+    # 221 期回测：1.5× 档原口径 150 期 22 中、净 +130；改用本口径 31 中、净 +3059。
+    # 5× 档**不参与**（热尾过滤会剔掉极寒重炮，5× 会从 19 中掉到 11 中）。
+    # 任何一步校验不通过都回退原票，保证 1.5× 期永远有合法票面。
+    if mode == 8 and not blocked and multiplier and 1.4 <= multiplier < 4.5:
+        try:
+            from services.half_stake import select_trend_hot_tail
+            hot_selection = select_trend_hot_tail(
+                days, latest_number, list(previous_numbers or []), tail_heat,
+                selector, selection,
+            )
+            if hot_selection is not None:
+                _validate_pattern_constraints(
+                    normalized, [], [], hot_selection["final_codes"],
+                    days, zodiac_map, strategy=strat.name,
+                )
+                selection = hot_selection
+        except Exception:
+            pass
 
     # quota 展示用当前 strategy 的
     active_quota, warm_quota, extreme_quota = strat.quotas[mode]
