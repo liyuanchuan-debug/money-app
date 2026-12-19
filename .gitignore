@@ -53,3 +53,8 @@ backend/data/*
 
 # 文档目录下的截图/示意图（本地 mock，未纳入仓库）
 docs/pnl-dashboard-mock.png
+
+# 后端运行日志与编辑器本地目录
+backend/logs/
+.trae/
+
