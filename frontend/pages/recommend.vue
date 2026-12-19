@@ -738,6 +738,8 @@ const currentOmissions = computed(() => {
  * 死区连开≥2 期后原票反而更好），所以纯展示，不参与选号、不改金额。
  */
 const MARKET_STYLE_WINDOW = 10
+/** 长期基准（本池 283 期实测）：活跃 37.5% / 死区 42.8% / 极寒 19.8% */
+const MARKET_STYLE_BASE: Record<string, number> = { active: 0.375, dead: 0.428, cold: 0.198 }
 const marketStyle = computed(() => {
   const rows = normalizeDraws(rawDraws.value) // 最新在前
   const window = rows.slice(0, MARKET_STYLE_WINDOW)
@@ -746,10 +748,15 @@ const marketStyle = computed(() => {
     top: '',
     topLabel: '数据不足',
     tie: false,
+    topShare: 0,
+    topDelta: 0,
+    streakBand: '',
+    streakLabel: '',
+    streak: 0,
     counts: [
-      { key: 'active', label: '活跃 0–20', count: 0, share: 0 },
-      { key: 'dead', label: '死区 21–69', count: 0, share: 0 },
-      { key: 'cold', label: '极寒 ≥70', count: 0, share: 0 },
+      { key: 'active', label: '活跃 0–20', short: '活跃', count: 0, share: 0, base: 0.375, delta: 0 },
+      { key: 'dead', label: '死区 21–69', short: '死区', count: 0, share: 0, base: 0.428, delta: 0 },
+      { key: 'cold', label: '极寒 ≥70', short: '极寒', count: 0, share: 0, base: 0.198, delta: 0 },
     ],
     recent: [] as Array<{ period: number, number: number, gap: number | null, band: string, bandLabel: string }>,
   }
@@ -799,26 +806,44 @@ const marketStyle = computed(() => {
   }
   if (!total) return empty
 
-  const order: Array<{ key: string, label: string }> = [
-    { key: 'active', label: '活跃 0–20' },
-    { key: 'dead', label: '死区 21–69' },
-    { key: 'cold', label: '极寒 ≥70' },
+  const order: Array<{ key: string, label: string, short: string }> = [
+    { key: 'active', label: '活跃 0–20', short: '活跃' },
+    { key: 'dead', label: '死区 21–69', short: '死区' },
+    { key: 'cold', label: '极寒 ≥70', short: '极寒' },
   ]
-  const counts = order.map(item => ({
-    key: item.key,
-    label: item.label,
-    count: buckets[item.key],
-    share: buckets[item.key] / total,
-  }))
+  const counts = order.map(item => {
+    const share = buckets[item.key] / total
+    const base = MARKET_STYLE_BASE[item.key] ?? 0
+    return {
+      key: item.key,
+      label: item.label,
+      short: item.short,
+      count: buckets[item.key],
+      share,
+      base,
+      delta: share - base,
+    }
+  })
   const maxCount = Math.max(...counts.map(item => item.count))
   const leaders = counts.filter(item => item.count === maxCount)
+  const top = leaders.length === 1 ? leaders[0]! : null
+  // 最新连续同段（用于「连开N期」提示）
+  let streak = 0
+  const firstBand = recent[0]?.band ?? ''
+  for (const row of recent) {
+    if (row.band !== firstBand || !row.band || row.band === 'unknown') break
+    streak += 1
+  }
   return {
     total,
-    top: leaders.length === 1 ? leaders[0]!.key : '',
-    topLabel: leaders.length === 1
-      ? leaders[0]!.label
-      : leaders.map(item => item.label.split(' ')[0]).join(' / '),
+    top: top?.key ?? '',
+    topLabel: top ? top.label : leaders.map(item => item.label.split(' ')[0]).join(' / '),
     tie: leaders.length > 1,
+    topShare: top?.share ?? maxCount / total,
+    topDelta: top?.delta ?? 0,
+    streakBand: firstBand,
+    streakLabel: recent[0]?.bandLabel ?? '',
+    streak,
     counts,
     recent,
   }
@@ -2773,40 +2798,57 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               </p>
             </div>
 
-            <!-- === 市场风格（只看不做）：近 10 期三段分布，实测无预测力 === -->
+            <!-- === 市场风格（只看不做）：近 10 期热度，实测无预测力 === -->
             <div
-              class="relative overflow-hidden rounded-xl border border-white/12 bg-gradient-to-br from-white/[0.07] via-white/[0.03] to-transparent px-3.5 py-3"
+              class="relative overflow-hidden rounded-xl border-2 border-white/15 bg-gradient-to-br from-white/[0.10] via-white/[0.03] to-transparent px-3.5 py-3"
             >
               <div class="flex flex-wrap items-center gap-2">
                 <span class="text-[14px] font-black tracking-widest text-white">市场风格 · 只看不做</span>
                 <span class="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-[11px] font-black text-slate-300">
                   近 {{ marketStyle.total }} 期
                 </span>
-                <span class="text-[11px] text-slate-500">
-                  当前多为 <b class="text-slate-200">{{ marketStyle.topLabel }}</b>
-                  <span v-if="marketStyle.tie"> （并列）</span>
+                <span
+                  v-if="marketStyle.streak >= 2 && marketStyle.streakBand !== 'unknown'"
+                  class="rounded border px-1.5 py-0.5 text-[11px] font-black"
+                  :class="marketStyle.streakBand === 'dead'
+                    ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
+                    : marketStyle.streakBand === 'cold'
+                      ? 'border-sky-400/40 bg-sky-400/15 text-sky-200'
+                      : 'border-emerald-400/40 bg-emerald-400/15 text-emerald-200'"
+                >
+                  最新连开 {{ marketStyle.streak }} 期{{ marketStyle.streakLabel }}
                 </span>
               </div>
 
-              <div class="mt-2 grid grid-cols-3 gap-1.5">
+              <!-- 热度条：三段占比，竖线为长期基准 -->
+              <div class="mt-2.5 flex h-9 w-full overflow-hidden rounded-lg ring-1 ring-white/10">
+                <div
+                  v-for="item in marketStyle.counts"
+                  :key="`seg-${item.key}`"
+                  class="relative flex items-center justify-center transition-all"
+                  :class="item.key === 'dead'
+                    ? 'bg-amber-400/80 text-slate-900'
+                    : item.key === 'cold' ? 'bg-sky-400/80 text-slate-900' : 'bg-emerald-400/80 text-slate-900'"
+                  :style="{ width: `${Math.max(item.share * 100, 0)}%` }"
+                >
+                  <span v-if="item.share >= 0.14" class="num text-[13px] font-black">
+                    {{ item.count }}
+                  </span>
+                </div>
+              </div>
+              <p class="mt-1 text-[10px] text-slate-500">
+                三段拼接 = 近 10 期开奖号按「被开出时的遗漏」落在哪一段，块内数字是次数。
+              </p>
+
+              <!-- 三段明细：条长 = 占比，右侧 = 相对基准的冷热 -->
+              <div class="mt-2 space-y-1">
                 <div
                   v-for="item in marketStyle.counts"
                   :key="item.key"
-                  class="rounded-lg border px-2 py-1.5"
-                  :class="item.key === marketStyle.top
-                    ? 'border-white/25 bg-white/10'
-                    : 'border-white/10 bg-white/[0.03]'"
+                  class="flex items-center gap-2"
                 >
-                  <div class="flex items-baseline justify-between">
-                    <span class="text-[11px] font-bold text-slate-400">{{ item.label }}</span>
-                    <span
-                      class="num text-[15px] font-black"
-                      :class="item.key === 'dead'
-                        ? 'text-amber-200'
-                        : item.key === 'cold' ? 'text-sky-200' : 'text-emerald-200'"
-                    >{{ item.count }}</span>
-                  </div>
-                  <div class="mt-1 h-1 overflow-hidden rounded bg-white/10">
+                  <span class="w-16 shrink-0 text-[11px] font-bold text-slate-400">{{ item.label }}</span>
+                  <div class="relative h-2.5 flex-1 overflow-hidden rounded bg-white/10">
                     <div
                       class="h-full rounded"
                       :class="item.key === 'dead'
@@ -2814,31 +2856,60 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                         : item.key === 'cold' ? 'bg-sky-400' : 'bg-emerald-400'"
                       :style="{ width: `${Math.round(item.share * 100)}%` }"
                     />
+                    <span
+                      class="absolute top-0 h-full w-px bg-white/60"
+                      :style="{ left: `${Math.round(item.base * 100)}%` }"
+                    />
                   </div>
-                  <div class="mt-0.5 text-[10px] text-slate-500">{{ Math.round(item.share * 100) }}%</div>
+                  <span class="num w-8 shrink-0 text-right text-[12px] font-black text-slate-200">{{ item.count }}</span>
+                  <span
+                    class="w-14 shrink-0 text-right text-[11px] font-black"
+                    :class="item.delta > 0.02
+                      ? 'text-rose-300'
+                      : item.delta < -0.02 ? 'text-sky-300' : 'text-slate-500'"
+                  >
+                    {{ item.delta > 0 ? '+' : '' }}{{ Math.round(item.delta * 100) }}pp
+                  </span>
                 </div>
               </div>
 
-              <div class="mt-2 flex flex-wrap gap-1">
-                <span
+              <!-- 时间轴：最新在左，块高随遗漏热度变化 -->
+              <div class="mt-2 flex items-end gap-1">
+                <div
                   v-for="row in marketStyle.recent"
                   :key="row.period"
-                  class="rounded px-1.5 py-0.5 text-[10px] font-bold"
-                  :class="row.band === 'dead'
-                    ? 'bg-amber-400/15 text-amber-200'
-                    : row.band === 'cold'
-                      ? 'bg-sky-400/15 text-sky-200'
-                      : row.band === 'active'
-                        ? 'bg-emerald-400/15 text-emerald-200'
-                        : 'bg-white/5 text-slate-500'"
-                  :title="row.gap == null ? '首次出现' : `遗漏 ${row.gap} 天`"
+                  class="flex flex-1 flex-col items-center gap-0.5"
                 >
-                  {{ pad(row.number) }}<span class="ml-0.5 opacity-70">{{ row.gap == null ? '—' : row.gap }}</span>
-                </span>
+                  <div
+                    class="flex w-full flex-col items-center justify-center rounded-md border py-1"
+                    :class="row.band === 'dead'
+                      ? 'border-amber-400/35 bg-amber-400/15'
+                      : row.band === 'cold'
+                        ? 'border-sky-400/35 bg-sky-400/15'
+                        : row.band === 'active'
+                          ? 'border-emerald-400/35 bg-emerald-400/15'
+                          : 'border-white/10 bg-white/5'"
+                    :title="`第 ${row.period} 期 · 遗漏 ${row.gap ?? '—'} 天`"
+                  >
+                    <span
+                      class="num text-[13px] font-black"
+                      :class="row.band === 'dead'
+                        ? 'text-amber-100'
+                        : row.band === 'cold'
+                          ? 'text-sky-100'
+                          : row.band === 'active' ? 'text-emerald-100' : 'text-slate-500'"
+                    >{{ pad(row.number) }}</span>
+                    <span class="num text-[9px] leading-none opacity-70"
+                      :class="row.band === 'dead' ? 'text-amber-200' : row.band === 'cold' ? 'text-sky-200' : 'text-emerald-200'"
+                    >{{ row.gap == null ? '—' : row.gap }}</span>
+                  </div>
+                </div>
               </div>
+              <p class="mt-1 text-[10px] text-slate-500">
+                左起最新 → 右侧更早；块内上排是开奖号，下排是它被开出时的遗漏天数。
+              </p>
 
               <p class="mt-1.5 text-[11px] leading-relaxed text-slate-500">
-                口径：每期开奖号<b class="text-slate-300">被开出时</b>的遗漏落在哪一段。
                 实测对下一期<b class="text-slate-300">没有预测力</b>（走前 AUC≈0.55，风格换票相对基准 ±0），
                 只作你人工判断的参照，不参与选号、不改金额。
               </p>
