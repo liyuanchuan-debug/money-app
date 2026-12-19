@@ -753,6 +753,10 @@ const marketStyle = computed(() => {
     streakBand: '',
     streakLabel: '',
     streak: 0,
+    runStartPeriod: 0,
+    prevRun: null as { band: string, bandLabel: string, length: number, fromPeriod: number, toPeriod: number } | null,
+    streakRef: '',
+    runs: [] as Array<{ band: string, bandLabel: string, length: number, fromPeriod: number, toPeriod: number }>,
     counts: [
       { key: 'active', label: '活跃 0–20', short: '活跃', count: 0, share: 0, base: 0.375, delta: 0 },
       { key: 'dead', label: '死区 21–69', short: '死区', count: 0, share: 0, base: 0.428, delta: 0 },
@@ -834,6 +838,30 @@ const marketStyle = computed(() => {
     if (row.band !== firstBand || !row.band || row.band === 'unknown') break
     streak += 1
   }
+  // 连开段（按时间正序）：直接回答「连开两次 / 三次 / 切换一次」
+  const runs: Array<{ band: string, bandLabel: string, length: number, fromPeriod: number, toPeriod: number }> = []
+  for (let i = recent.length - 1; i >= 0; i -= 1) {
+    const row = recent[i]!
+    const last = runs[runs.length - 1]
+    if (last && last.band === row.band) {
+      last.length += 1
+      last.toPeriod = row.period
+      continue
+    }
+    runs.push({
+      band: row.band,
+      bandLabel: row.bandLabel,
+      length: 1,
+      fromPeriod: row.period,
+      toPeriod: row.period,
+    })
+  }
+  const runStartPeriod = runs.length ? runs[runs.length - 1]!.fromPeriod : 0
+  const prevRun = runs.length > 1 ? runs[runs.length - 2]! : null
+  // 历史参考（本池实测，条件概率：连开 N 期死区后，下期仍开死区）
+  const streakRef = firstBand === 'dead'
+    ? (streak >= 3 ? '0%（7 次）' : streak === 2 ? '25%（28 次）' : '43%（65 次）')
+    : ''
   return {
     total,
     top: top?.key ?? '',
@@ -844,6 +872,10 @@ const marketStyle = computed(() => {
     streakBand: firstBand,
     streakLabel: recent[0]?.bandLabel ?? '',
     streak,
+    runStartPeriod,
+    prevRun,
+    streakRef,
+    runs,
     counts,
     recent,
   }
@@ -2820,6 +2852,68 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 </span>
               </div>
 
+              <!-- 即时状态：信号刚出现就报，不等汇总 -->
+              <div
+                v-if="marketStyle.streakBand !== 'unknown'"
+                class="mt-2 rounded-lg border px-2.5 py-2"
+                :class="marketStyle.streak >= 2
+                  ? (marketStyle.streakBand === 'dead'
+                    ? 'border-amber-400/40 bg-amber-400/[0.12]'
+                    : marketStyle.streakBand === 'cold'
+                      ? 'border-sky-400/40 bg-sky-400/[0.12]'
+                      : 'border-emerald-400/40 bg-emerald-400/[0.12]')
+                  : 'border-white/12 bg-white/[0.04]'"
+              >
+                <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <span class="text-[11px] font-bold text-slate-400">当前状态</span>
+                  <span
+                    class="text-[13px] font-black"
+                    :class="marketStyle.streakBand === 'dead'
+                      ? 'text-amber-200'
+                      : marketStyle.streakBand === 'cold' ? 'text-sky-200' : 'text-emerald-200'"
+                  >
+                    {{ marketStyle.streak >= 2 ? '连开' : '刚落到' }}{{ marketStyle.streakLabel }} {{ marketStyle.streak }} 期
+                  </span>
+                  <span class="text-[11px] text-slate-400">
+                    起于第 {{ marketStyle.runStartPeriod }} 期
+                    <template v-if="marketStyle.prevRun">
+                      · 之前是<b class="text-slate-200">{{ marketStyle.prevRun.bandLabel }}×{{ marketStyle.prevRun.length }}</b>
+                      （第 {{ marketStyle.prevRun.fromPeriod }}–{{ marketStyle.prevRun.toPeriod }} 期）
+                    </template>
+                  </span>
+                </div>
+                <p
+                  v-if="marketStyle.streak >= 2 && marketStyle.streakRef"
+                  class="mt-1 text-[11px] font-bold text-amber-200/90"
+                >
+                  历史：连 ≥{{ marketStyle.streak }} 期死区后，下期仍开死区 {{ marketStyle.streakRef }}
+                </p>
+                <p
+                  v-else-if="marketStyle.streak === 1 && marketStyle.prevRun"
+                  class="mt-1 text-[11px] text-slate-400"
+                >
+                  刚切换：{{ marketStyle.prevRun.bandLabel }} → {{ marketStyle.streakLabel }}，本期是切换后第 1 期
+                </p>
+              </div>
+
+              <!-- 连开链：把「连两次 / 三次 / 切换一次」直接列出来 -->
+              <div v-if="marketStyle.runs.length" class="mt-2 flex flex-wrap items-center gap-1">
+                <span class="text-[10px] text-slate-500">连开：</span>
+                <template v-for="(run, index) in marketStyle.runs" :key="`${run.band}-${run.fromPeriod}`">
+                  <span
+                    class="num rounded px-1.5 py-0.5 text-[10px] font-black"
+                    :class="[
+                      run.band === 'dead'
+                        ? 'bg-amber-400/15 text-amber-200'
+                        : run.band === 'cold' ? 'bg-sky-400/15 text-sky-200' : 'bg-emerald-400/15 text-emerald-200',
+                      index === marketStyle.runs.length - 1 ? 'ring-1 ring-white/40' : '',
+                    ]"
+                  >{{ run.bandLabel }}{{ index === 0 ? '≥' : '' }}{{ run.length }}</span>
+                  <span v-if="index < marketStyle.runs.length - 1" class="text-[9px] text-slate-600">→</span>
+                </template>
+                <span class="ml-1 text-[10px] text-slate-600">（左旧 → 右新）</span>
+              </div>
+
               <!-- 热度条：三段占比，竖线为长期基准 -->
               <div class="mt-2.5 flex h-9 w-full overflow-hidden rounded-lg ring-1 ring-white/10">
                 <div
@@ -2882,13 +2976,14 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 >
                   <div
                     class="flex w-full flex-col items-center justify-center rounded-md border py-1"
-                    :class="row.band === 'dead'
+                    :class="[row.band === 'dead'
                       ? 'border-amber-400/35 bg-amber-400/15'
                       : row.band === 'cold'
                         ? 'border-sky-400/35 bg-sky-400/15'
                         : row.band === 'active'
                           ? 'border-emerald-400/35 bg-emerald-400/15'
-                          : 'border-white/10 bg-white/5'"
+                          : 'border-white/10 bg-white/5',
+                    row.period === marketStyle.runStartPeriod ? 'ring-2 ring-white/60' : '']"
                     :title="`第 ${row.period} 期 · 遗漏 ${row.gap ?? '—'} 天`"
                   >
                     <span
