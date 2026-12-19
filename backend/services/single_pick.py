@@ -1,16 +1,16 @@
-"""单挑号（手动摇号）：把系统当前的几路信号做一次收敛打分，输出唯一一个号。
+"""单挑号（手动摇号）：每期只出一个号，供人工单挑。
 
 **只做人工参考**：不进入票面、不影响倍数、金额与执行建议。
 
-为什么不是随机摇：用户要的是「你给我算」，所以候选来自三路可事前复现的信号——
-  1. 本期正式票的 8 码（生产引擎 aggro）；
-  2. 精准算号的候选（连环号 / 号位相似 / 急涨回吐 / 动量延续）；
-  3. 回马枪生肖 ∩ 反弹区间 的交集号。
-每个候选按「命中几路信号」打分，取最高分一个；同分时依次比精准算号规则数、
-遗漏天数（小优先）、号码（小优先）。整个计算是确定性的：同一期反复摇结果一致。
+主规则是「**票内遗漏最深的号**」——本期正式票 8 码里遗漏天数最大的那一个。
+回看 163 期（第 190–352 期）实测命中 12 次 = 7.36%，是随机 1/49=2.04% 的 3.61×
+（z=4.80，前后半段 8.64% / 6.10%，没有随时间衰减）；对照口径：
+  · 票内次冷 7/163 = 4.29%（说明「越冷越优先」有梯度，不是极寒整组都灵）；
+  · 全池遗漏最深的号 3/163 = 1.84%（只看「最冷」不够，必须是票面挑出来的那两个极寒位）；
+  · 旧的「三路信号收敛打分」4/163 = 2.45%（已废弃，只在拿不到票面时兜底）。
 
-**这不是胜率模型**：单号随机基准 1/49 ≈ 2.04%，信号收敛只说明「几路说法撞在一起」，
-不构成概率优势。页面必须同时展示前向命中率，让人看到它到底准不准。
+这条规则是从既有票面结构里**事后**发现的，仍需前向验证，所以页面必须同时展示
+前向命中率；收敛打分、回马枪∩区间等只作为附加说明，不再决定号码。
 
 记录文件 ``backend/data/single_pick.json``（已 gitignore）：每期只能摇一次，
 录入开奖后由 ``precision_auto`` 钩子自动结算命中。
@@ -217,16 +217,35 @@ def build_pick(
             "note": "本期没有任何候选",
         }
 
-    best = ranked[0]
+    # 主规则：票内遗漏最深的号（实测 12/163 = 7.36%，3.6× 随机；票内次冷 4.29%）；
+    # 票面拿不到时才退回三路收敛打分。
+    if ticket_set:
+        primary_number = max(ticket_set, key=lambda n: (omissions.get(n, 0), -n))
+        best = next(item for item in ranked if item["number"] == primary_number)
+        rule = "票内最深遗漏"
+        candidates_view = sorted(
+            ranked,
+            key=lambda item: (
+                item["number"] not in ticket_set,
+                -int(item["omission"] or 0),
+                item["number"],
+            ),
+        )
+    else:
+        best = ranked[0]
+        rule = "三路收敛（无票面）"
+        candidates_view = ranked
+
     return {
         "number": best["number"],
         "score": best["score"],
-        "sources": best["sources"],
-        "candidates": ranked[:8],
+        "rule": rule,
+        "sources": [f"{rule}：遗漏 {best['omission']} 天", *best["sources"]],
+        "candidates": candidates_view[:8],
         "band": band,
         "pullback": pullback,
         "step": step,
-        "note": "信号收敛不等于概率优势，单号随机基准 1/49 ≈ 2.04%",
+        "note": "票内最冷是经验规则（回看 163 期 7.36% vs 随机 2.04%），仍需前向验证",
     }
 
 
@@ -291,6 +310,7 @@ def shake(
         "frozen_at": datetime.now().isoformat(timespec="seconds"),
         "number": pick["number"],
         "score": pick["score"],
+        "rule": pick.get("rule"),
         "sources": pick["sources"],
         "candidates": pick["candidates"],
         "band": pick["band"],

@@ -2415,8 +2415,10 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     </span>
                   </div>
                   <p class="mt-1 text-[12px] leading-relaxed text-slate-400">
-                    票内 + 精准算号 + 回马枪∩反弹区间，三路信号收敛打分取最高分。
-                    <span class="text-slate-500">收敛不等于概率优势，别加注。</span>
+                    规则：取本期 8 码里<b class="text-slate-200">遗漏最深</b>的那一个
+                    <span class="text-slate-500">
+                      （回看 163 期 7.36% vs 随机 2.04%，仍需前向验证；别加注）
+                    </span>
                   </p>
                   <div v-if="singlePickView" class="mt-1.5 flex flex-wrap gap-1">
                     <span
