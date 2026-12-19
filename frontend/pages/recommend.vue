@@ -460,10 +460,12 @@ const ZODIAC_STATE_LABEL: Record<string, string> = {
 /**
  * 反弹判断（按上一步幅度分档）：只作方向参考，不进票面、不改金额。
  *
- * 两个口径必须分开看，卡片并列展示：
- *   1) 方向：下一步比当期高还是低（急降后 88.2% 走高，急涨后 83.3% 走低）；
+ * 两个口径必须分开看，卡片并列展示，且都必须扣掉基准：
+ *   1) 方向：下一步比当期高还是低。看似 88.2%，但急降后当期号本来就低，
+ *      随机基准（按当期号位置加权）已有 84.3%，扣掉后只剩 +4.0pp、z=0.68，不显著；
  *   2) 落点：下一步落在给出的号码区间内的比例，与「区间宽度 / 49」的随机基准对比。
- * 实测落点几乎等于宽度占比（0.72× ~ 1.12×），所以区间只能当粗筛，不能当概率优势。
+ * 四档全部不显著（急降 +4.0pp/z0.68、降 −7.5pp/z−1.11、升 +3.5pp/z0.54、急涨 +1.8pp/z0.29）。
+ * 所以这里只做中性描述，不构成方向优势，也不能当概率用。
  *
  * 221 期回测：把反转向逻辑塞进 1.5× 票面无改善（29/151 不变，净利反而少），所以只做人工提示。
  */
@@ -485,6 +487,9 @@ const reboundSignal = computed(() => {
       oppText: '走低',
       oppRate: '11.8',
       sample: 34,
+      baseRate: '84.3',
+      gapText: '+4.0',
+      zText: '0.68',
       bandLow: 18,
       bandHigh: 49,
       bandRate: '64.7',
@@ -504,6 +509,9 @@ const reboundSignal = computed(() => {
       oppText: '走低',
       oppRate: '34.2',
       sample: 38,
+      baseRate: '70.7',
+      gapText: '-7.5',
+      zText: '-1.11',
       bandLow: 25,
       bandHigh: 49,
       bandRate: '36.8',
@@ -523,6 +531,9 @@ const reboundSignal = computed(() => {
       oppText: '',
       oppRate: '',
       sample: 0,
+      baseRate: '',
+      gapText: '',
+      zText: '',
       bandLow: null,
       bandHigh: null,
       bandRate: '',
@@ -542,6 +553,9 @@ const reboundSignal = computed(() => {
       oppText: '走高',
       oppRate: '26.8',
       sample: 41,
+      baseRate: '69.6',
+      gapText: '+3.5',
+      zText: '0.54',
       bandLow: 1,
       bandHigh: 24,
       bandRate: '46.3',
@@ -560,6 +574,9 @@ const reboundSignal = computed(() => {
     oppText: '走高',
     oppRate: '13.9',
     sample: 36,
+    baseRate: '81.6',
+    gapText: '+1.8',
+    zText: '0.29',
     bandLow: 1,
     bandHigh: 17,
     bandRate: '38.9',
@@ -622,11 +639,12 @@ const reboundCandidates = computed(() => {
 })
 
 /**
- * 手动降档提示：5× 期遇上一步急降（Δ ≤ −25），且票面落在反弹判断的反方向。
+ * 手动降档提示：5× 期遇上一步急降（Δ ≤ −25），且票面全部压在上期号以下。
  *
  * 只提示，不改票面、不改执行建议、不改金额规则。
- * 回测口径：5× 期里上一步急降只有 3 期，1 中、净 −219；本期 8 码全在「走高侧」之外，
- * 历史上从未出现过（0/46）。样本太小，立不成规则，所以只做人工降档提示。
+ * 依据是两条结构性差异，不是方向胜率（方向扣掉位置基准后仅 +4pp、不显著）：
+ *   · 5× 期里上一步急降只有 3 期，1 中、净 −219；
+ *   · 「8 码全部 ≤ 上期号」在 46 个 5× 期里出现 0 次。
  */
 const downgradeInfo = computed(() => {
   const rebound = reboundSignal.value
@@ -637,6 +655,8 @@ const downgradeInfo = computed(() => {
   if (!numbers.length) return null
   const anchor = rebound.latest
   const upSide = numbers.filter(n => n > anchor)
+  // 只在「8 码全部 ≤ 上期号」这个极端同侧集中时提示；有码在上方就不算
+  if (upSide.length > 0) return null
   const labeled = picks.filter(pick => !!pick.heavy_label)
   const heavyPick = labeled.length
     ? labeled.reduce((best, pick) =>
@@ -646,7 +666,6 @@ const downgradeInfo = computed(() => {
   return {
     anchor,
     step: rebound.step,
-    directionRate: rebound.dirRate,
     total: numbers.length,
     upSideCount: upSide.length,
     upSide,
@@ -2302,34 +2321,35 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 手动参考 · 建议降档
               </span>
               <span class="rounded-md bg-white/25 px-2 py-0.5 text-[12px] font-black text-amber-950">
-                5× 遇一步急降 · 票面方向相反
+                5× 遇一步急降 · 票面同侧集中
               </span>
             </div>
             <p class="text-lg font-black leading-tight text-amber-950 sm:text-xl">
-              本期是 5× 全打，但票面 {{ downgradeInfo.total }} 码里有
-              {{ downgradeInfo.upSideCount }} 个在「走高侧」
+              本期 5× 全打，{{ downgradeInfo.total }} 码全部 ≤
+              <span class="num">{{ pad(downgradeInfo.anchor) }}</span>，没有一码留给回升侧
             </p>
             <p class="text-[13px] leading-relaxed text-amber-950/90">
               <b>触发条件</b>：上一步
               <b class="num">{{ pad(downgradeInfo.anchor) }}</b> ← 前一期，Δ =
               <b class="num">{{ downgradeInfo.step > 0 ? '+' : '' }}{{ downgradeInfo.step }}</b>
-              （一步急降 ≥25 点）→ 反弹判断判「{{ reboundSignal?.dirText }}
-              {{ downgradeInfo.directionRate }}%」；本期执行建议为
+              （一步急降 ≥25 点）；本期执行建议为
               <b class="num">{{ (result.multiplier ?? 0).toFixed(1) }}×</b> 全打。
             </p>
             <p class="text-[13px] leading-relaxed text-amber-950/90">
-              <b>票面位置</b>：{{ downgradeInfo.total }} 码全部 ≤
-              {{ pad(downgradeInfo.anchor) }}，即全部落在反弹判断的反方向；重炮
+              <b>票面位置</b>：{{ downgradeInfo.total }} 码里 {{ downgradeInfo.upSideCount }} 个 >
+              {{ pad(downgradeInfo.anchor) }}，其余全部压在低位同侧；重炮
               <b class="num">{{ downgradeInfo.heavyNumber != null ? pad(downgradeInfo.heavyNumber) : '—' }}</b>
-              压 <b class="num">{{ downgradeInfo.heavyAmount }}</b> 元，同样在反方向。
+              压 <b class="num">{{ downgradeInfo.heavyAmount }}</b> 元，同样在低位侧。
             </p>
             <p class="text-[12px] leading-relaxed text-amber-950/80">
-              <b>回测口径</b>：5× 期里上一步急降只有 3 期，1 中、净 −219；而「8 码全在反方向」在
-              46 个 5× 期里出现 0 次。样本太小，立不成自动规则，所以只给提示、不改票面。
+              <b>回测口径</b>：5× 期里上一步急降只有 3 期，1 中、净 −219；而「8 码全部 ≤ 上期号」
+              在 46 个 5× 期里出现 0 次。
             </p>
             <p class="text-[12px] leading-relaxed text-amber-950/70">
-              <b>建议</b>：本期手动降到 1.5× 档金额参与，或空仓观察；系统票面与执行建议保持原样，是否降档由你决定。
-              下一期步长回到 |Δ| &lt; 25（或不再急降）时，本条自动消失。
+              <b>注意</b>：方向判断按「当期号位置」扣随机基准后只超出 +4.0pp（z=0.68，不显著），
+              所以本条不靠方向胜率，靠的是上面两条结构性差异。
+              <b>建议</b>：本期手动降到 1.5× 档金额参与，或空仓观察；系统票面与执行建议保持原样。
+              下一期步长回到 |Δ| &lt; 25 时，本条自动消失。
             </p>
           </div>
         </div>
@@ -3220,31 +3240,46 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     </span>
                   </div>
 
-                  <div v-if="reboundSignal.dirRate" class="relative mt-2 flex flex-wrap items-end gap-x-3 gap-y-1">
-                    <span
-                      class="num text-[30px] font-black leading-none"
-                      :class="reboundSignal.tone === 'up' ? 'text-emerald-300' : 'text-rose-300'"
-                    >
-                      {{ reboundSignal.dirRate }}%
-                    </span>
-                    <span
-                      class="pb-1 text-[15px] font-black"
-                      :class="reboundSignal.tone === 'up' ? 'text-emerald-200' : 'text-rose-200'"
-                    >
-                      {{ reboundSignal.dirText }}
-                    </span>
-                    <span class="pb-1.5 text-[12px] font-bold text-slate-400">
-                      反向 {{ reboundSignal.oppText }} {{ reboundSignal.oppRate }}%
-                      · 样本 {{ reboundSignal.sample }} 期
-                    </span>
+                  <div v-if="reboundSignal.dirRate" class="relative mt-2 space-y-1">
+                    <div class="flex flex-wrap items-end gap-x-3 gap-y-1">
+                      <span
+                        class="num text-[30px] font-black leading-none"
+                        :class="reboundSignal.tone === 'up' ? 'text-emerald-300' : 'text-rose-300'"
+                      >
+                        {{ reboundSignal.dirRate }}%
+                      </span>
+                      <span
+                        class="pb-1 text-[15px] font-black"
+                        :class="reboundSignal.tone === 'up' ? 'text-emerald-200' : 'text-rose-200'"
+                      >
+                        {{ reboundSignal.dirText }}
+                      </span>
+                      <span class="pb-1.5 text-[12px] font-bold text-slate-400">
+                        反向 {{ reboundSignal.oppText }} {{ reboundSignal.oppRate }}%
+                        · 样本 {{ reboundSignal.sample }} 期
+                      </span>
+                      <span
+                        class="mb-1 rounded border border-white/25 bg-white/5 px-1.5 py-0.5 text-[11px] font-black text-slate-300"
+                        title="按当期号位置加权的随机基准校正后，超出幅度不显著"
+                      >
+                        不显著
+                      </span>
+                    </div>
+                    <p class="text-[11px] leading-relaxed text-slate-400">
+                      位置基准 <b class="num text-slate-200">{{ reboundSignal.baseRate }}%</b>
+                      （当期号越低，随机往上越容易）· 超出
+                      <b class="num text-slate-200">{{ reboundSignal.gapText }}pp</b>
+                      · z = <b class="num text-slate-200">{{ reboundSignal.zText }}</b>
+                      → 扣掉基准后没有可用的方向优势。
+                    </p>
                   </div>
 
                   <p class="relative mt-1.5 text-[13px] font-bold text-slate-200">
                     {{ reboundSignal.desc }}
                     <span class="mx-1 text-slate-500">→</span>
-                    方向参考
+                    位置倾向
                     <span class="mx-0.5 rounded bg-white/10 px-1.5 py-0.5 text-[13px] font-black text-white">
-                      {{ reboundSignal.dirText }}
+                      {{ reboundSignal.dirText }}（不显著）
                     </span>
                   </p>
 
@@ -3268,8 +3303,8 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                       </span>
                     </div>
                     <p class="mt-1 text-[11px] leading-relaxed text-slate-500">
-                      方向（{{ reboundSignal.dirRate }}%）说的是「比当期高还是低」，不是「落在这个区间」。
-                      区间落点与「区间宽度 / 49」几乎相等，只能当粗筛，别当概率优势。
+                      方向那一侧扣掉位置基准后只超出 {{ reboundSignal.gapText }}pp（不显著）；
+                      这里的落点又与「区间宽度 / 49」几乎相等 —— 两个口径都不能当概率用，只能当粗筛。
                     </p>
                   </div>
 
@@ -3310,7 +3345,10 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   </div>
 
                   <p class="relative mt-1 text-[11px] text-slate-500">
-                    <template v-if="reboundSignal.dirRate">这类步长之后下一期的实际走向，不是概率承诺。</template>
+                    <template v-if="reboundSignal.dirRate">
+                      方向已按「当期号位置」扣随机基准（{{ reboundSignal.baseRate }}% → {{ reboundSignal.dirRate }}%，不显著）；
+                      区间落点也与宽度占比持平。两个口径都不构成优势。
+                    </template>
                     <template v-else>走高走低各约 50%，没有方向信息。</template>
                     只作人工参考，不影响票面。
                   </p>
