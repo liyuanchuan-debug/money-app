@@ -2885,7 +2885,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
                     : marketStyle.streakBand === 'cold'
                       ? 'border-sky-400/40 bg-sky-400/15 text-sky-200'
-                      : 'border-emerald-400/40 bg-emerald-400/15 text-emerald-200'"
+                      : 'border-rose-400/40 bg-rose-400/15 text-rose-200'"
                 >
                   最新连开 {{ marketStyle.streak }} 期{{ marketStyle.streakLabel }}
                 </span>
@@ -2900,7 +2900,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     ? 'border-amber-400/40 bg-amber-400/[0.12]'
                     : marketStyle.streakBand === 'cold'
                       ? 'border-sky-400/40 bg-sky-400/[0.12]'
-                      : 'border-emerald-400/40 bg-emerald-400/[0.12]')
+                      : 'border-rose-400/40 bg-rose-400/[0.12]')
                   : 'border-white/12 bg-white/[0.04]'"
               >
                 <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -2909,7 +2909,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     class="text-[13px] font-black"
                     :class="marketStyle.streakBand === 'dead'
                       ? 'text-amber-200'
-                      : marketStyle.streakBand === 'cold' ? 'text-sky-200' : 'text-emerald-200'"
+                      : marketStyle.streakBand === 'cold' ? 'text-sky-200' : 'text-rose-200'"
                   >
                     {{ marketStyle.streak >= 2 ? '连开' : '刚落到' }}{{ marketStyle.streakLabel }} {{ marketStyle.streak }} 期
                   </span>
@@ -2944,7 +2944,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     :class="[
                       run.band === 'dead'
                         ? 'bg-amber-400/15 text-amber-200'
-                        : run.band === 'cold' ? 'bg-sky-400/15 text-sky-200' : 'bg-emerald-400/15 text-emerald-200',
+                        : run.band === 'cold' ? 'bg-sky-400/15 text-sky-200' : 'bg-rose-400/15 text-rose-200',
                       index === marketStyle.runs.length - 1 ? 'ring-1 ring-white/40' : '',
                     ]"
                   >{{ run.bandLabel }}{{ index === 0 ? '≥' : '' }}{{ run.length }}</span>
@@ -2961,7 +2961,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   class="relative flex items-center justify-center transition-all"
                   :class="item.key === 'dead'
                     ? 'bg-amber-400/80 text-slate-900'
-                    : item.key === 'cold' ? 'bg-sky-400/80 text-slate-900' : 'bg-emerald-400/80 text-slate-900'"
+                    : item.key === 'cold' ? 'bg-sky-400/80 text-slate-900' : 'bg-rose-400/80 text-slate-900'"
                   :style="{ width: `${Math.max(item.share * 100, 0)}%` }"
                 >
                   <span v-if="item.share >= 0.14" class="num text-[13px] font-black">
@@ -2986,7 +2986,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                       class="h-full rounded"
                       :class="item.key === 'dead'
                         ? 'bg-amber-400'
-                        : item.key === 'cold' ? 'bg-sky-400' : 'bg-emerald-400'"
+                        : item.key === 'cold' ? 'bg-sky-400' : 'bg-rose-400'"
                       :style="{ width: `${Math.round(item.share * 100)}%` }"
                     />
                     <span
@@ -3020,7 +3020,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                       : row.band === 'cold'
                         ? 'border-sky-400/35 bg-sky-400/15'
                         : row.band === 'active'
-                          ? 'border-emerald-400/35 bg-emerald-400/15'
+                          ? 'border-rose-400/40 bg-rose-400/15'
                           : 'border-white/10 bg-white/5',
                     row.period === marketStyle.runStartPeriod ? 'ring-2 ring-white/60' : '']"
                     :title="`第 ${row.period} 期 · 遗漏 ${row.gap ?? '—'} 天`"
@@ -3031,10 +3031,10 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                         ? 'text-amber-100'
                         : row.band === 'cold'
                           ? 'text-sky-100'
-                          : row.band === 'active' ? 'text-emerald-100' : 'text-slate-500'"
+                          : row.band === 'active' ? 'text-rose-100' : 'text-slate-500'"
                     >{{ pad(row.number) }}</span>
                     <span class="num text-[9px] leading-none opacity-70"
-                      :class="row.band === 'dead' ? 'text-amber-200' : row.band === 'cold' ? 'text-sky-200' : 'text-emerald-200'"
+                      :class="row.band === 'dead' ? 'text-amber-200' : row.band === 'cold' ? 'text-sky-200' : 'text-rose-200'"
                     >{{ row.gap == null ? '—' : row.gap }}</span>
                   </div>
                 </div>
@@ -3058,7 +3058,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                         : 'border-white/12 bg-white/5 text-slate-400 hover:bg-white/10',
                       option.key === 'dead' && bandFilter !== option.key ? 'text-amber-200/80' : '',
                       option.key === 'cold' && bandFilter !== option.key ? 'text-sky-200/80' : '',
-                      option.key === 'active' && bandFilter !== option.key ? 'text-emerald-200/80' : '',
+                      option.key === 'active' && bandFilter !== option.key ? 'text-rose-200/80' : '',
                     ]"
                     @click="bandFilter = option.key"
                   >
@@ -3072,28 +3072,29 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     v-for="item in bandList"
                     :key="`band-${item.number}`"
                     class="flex flex-col items-center rounded-md border py-1"
-                    :class="item.inTicket
-                      ? 'border-emerald-400/45 bg-emerald-400/15'
-                      : (item.days != null && item.days >= 21 && item.days <= 69)
+                    :class="[
+                      item.days != null && item.days >= 21 && item.days <= 69
                         ? 'border-amber-400/30 bg-amber-400/10'
                         : (item.days != null && item.days >= 70)
                           ? 'border-sky-400/30 bg-sky-400/10'
-                          : 'border-white/10 bg-white/[0.04]'"
+                          : item.days != null ? 'border-rose-400/30 bg-rose-400/10' : 'border-white/10 bg-white/[0.04]',
+                      item.inTicket ? 'ring-1 ring-emerald-400/70' : '',
+                    ]"
                     :title="`${item.days == null ? '本池未开出过' : `遗漏 ${item.days} 天`}${item.inTicket ? ' · 在票内' : ''}`"
                   >
                     <span
                       class="num text-[13px] font-black"
-                      :class="item.inTicket
-                        ? 'text-emerald-100'
-                        : (item.days != null && item.days >= 21 && item.days <= 69)
-                          ? 'text-amber-100'
-                          : (item.days != null && item.days >= 70) ? 'text-sky-100' : 'text-slate-300'"
+                      :class="item.days != null && item.days >= 21 && item.days <= 69
+                        ? 'text-amber-100'
+                        : (item.days != null && item.days >= 70)
+                          ? 'text-sky-100'
+                          : item.days != null ? 'text-rose-100' : 'text-slate-300'"
                     >{{ pad(item.number) }}</span>
                     <span class="num text-[9px] leading-none text-slate-500">{{ item.days == null ? '—' : item.days }}</span>
                   </div>
                 </div>
                 <p class="mt-1 text-[10px] text-slate-500">
-                  绿框 = 在票内；琥珀 = 死区（票面禁选）；天蓝 = 极寒。下排数字 = 当前遗漏天数。
+                  红 = 活跃（热）；琥珀 = 死区（票面禁选）；天蓝 = 极寒（冷）；绿圈 = 在票内。下排数字 = 当前遗漏天数。
                 </p>
               </div>
 
