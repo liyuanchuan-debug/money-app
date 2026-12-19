@@ -880,6 +880,45 @@ const marketStyle = computed(() => {
     recent,
   }
 })/**
+ * 三段号码筛选：按当前遗漏把 1–49 分成 活跃 0–20 / 死区 21–69 / 极寒 ≥70。
+ * 与票面同源口径；只用于快速查看，不参与选号。
+ */
+type BandKey = 'active' | 'dead' | 'cold'
+const bandFilter = ref<BandKey | 'all'>('all')
+const bandNumbers = computed(() => {
+  const omissions = currentOmissions.value
+  const inTicket = new Set((result.value?.picks ?? []).map(pick => Number(pick.number)))
+  const groups: Record<BandKey, Array<{ number: number, days: number | null, inTicket: boolean }>> = {
+    active: [],
+    dead: [],
+    cold: [],
+  }
+  for (let n = 1; n <= 49; n += 1) {
+    const raw = omissions.get(n)
+    const days = raw == null ? null : Number(raw)
+    const key: BandKey = days == null ? 'cold' : days <= 20 ? 'active' : days <= 69 ? 'dead' : 'cold'
+    groups[key].push({ number: n, days, inTicket: inTicket.has(n) })
+  }
+  const byGap = (a: { days: number | null, number: number }, b: { days: number | null, number: number }) =>
+    (a.days ?? 9999) - (b.days ?? 9999) || a.number - b.number
+  groups.active.sort(byGap)
+  groups.dead.sort(byGap)
+  groups.cold.sort(byGap)
+  return groups
+})
+const bandList = computed(() => {
+  const groups = bandNumbers.value
+  if (bandFilter.value === 'all') return [...groups.active, ...groups.dead, ...groups.cold]
+  return groups[bandFilter.value]
+})
+const bandFilterOptions = computed(() => [
+  { key: 'all' as const, label: '全部', count: 49 },
+  { key: 'active' as const, label: '活跃 0–20', count: bandNumbers.value.active.length },
+  { key: 'dead' as const, label: '死区 21–69', count: bandNumbers.value.dead.length },
+  { key: 'cold' as const, label: '极寒 ≥70', count: bandNumbers.value.cold.length },
+])
+
+/**
  * 反弹区间 ∩ 回马枪生肖 的交集号：只作人工单挑选号参考。
  *
  * 条件：落在 reboundSignal 给的号码区间内、生肖属于回马枪组、且遗漏不在 21–69 死区。
@@ -3003,6 +3042,60 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               <p class="mt-1 text-[10px] text-slate-500">
                 左起最新 → 右侧更早；块内上排是开奖号，下排是它被开出时的遗漏天数。
               </p>
+
+              <!-- 号码筛选：快速看某一段现在有哪些号 -->
+              <div class="mt-2.5 border-t border-white/10 pt-2">
+                <div class="flex flex-wrap items-center gap-1">
+                  <span class="mr-1 text-[11px] font-bold text-slate-400">查号码</span>
+                  <button
+                    v-for="option in bandFilterOptions"
+                    :key="option.key"
+                    type="button"
+                    class="rounded-lg border px-2 py-1 text-[11px] font-black transition-colors"
+                    :class="[
+                      bandFilter === option.key
+                        ? 'border-white/60 bg-white/20 text-white'
+                        : 'border-white/12 bg-white/5 text-slate-400 hover:bg-white/10',
+                      option.key === 'dead' && bandFilter !== option.key ? 'text-amber-200/80' : '',
+                      option.key === 'cold' && bandFilter !== option.key ? 'text-sky-200/80' : '',
+                      option.key === 'active' && bandFilter !== option.key ? 'text-emerald-200/80' : '',
+                    ]"
+                    @click="bandFilter = option.key"
+                  >
+                    {{ option.label }}
+                    <span class="num ml-0.5 opacity-70">{{ option.count }}</span>
+                  </button>
+                </div>
+
+                <div class="mt-2 grid grid-cols-7 gap-1">
+                  <div
+                    v-for="item in bandList"
+                    :key="`band-${item.number}`"
+                    class="flex flex-col items-center rounded-md border py-1"
+                    :class="item.inTicket
+                      ? 'border-emerald-400/45 bg-emerald-400/15'
+                      : (item.days != null && item.days >= 21 && item.days <= 69)
+                        ? 'border-amber-400/30 bg-amber-400/10'
+                        : (item.days != null && item.days >= 70)
+                          ? 'border-sky-400/30 bg-sky-400/10'
+                          : 'border-white/10 bg-white/[0.04]'"
+                    :title="`${item.days == null ? '本池未开出过' : `遗漏 ${item.days} 天`}${item.inTicket ? ' · 在票内' : ''}`"
+                  >
+                    <span
+                      class="num text-[13px] font-black"
+                      :class="item.inTicket
+                        ? 'text-emerald-100'
+                        : (item.days != null && item.days >= 21 && item.days <= 69)
+                          ? 'text-amber-100'
+                          : (item.days != null && item.days >= 70) ? 'text-sky-100' : 'text-slate-300'"
+                    >{{ pad(item.number) }}</span>
+                    <span class="num text-[9px] leading-none text-slate-500">{{ item.days == null ? '—' : item.days }}</span>
+                  </div>
+                </div>
+                <p class="mt-1 text-[10px] text-slate-500">
+                  绿框 = 在票内；琥珀 = 死区（票面禁选）；天蓝 = 极寒。下排数字 = 当前遗漏天数。
+                </p>
+              </div>
 
               <p class="mt-1.5 text-[11px] leading-relaxed text-slate-500">
                 实测对下一期<b class="text-slate-300">没有预测力</b>（走前 AUC≈0.55，风格换票相对基准 ±0），
