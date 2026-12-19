@@ -43,7 +43,7 @@ from models.pick_ticket import (
     PickTicketSimulateRequest,
 )
 from repository import get_store
-from services import pick_freeze, precision_signals as precision
+from services import pick_freeze, precision_signals as precision, single_pick
 from services.pick_ticket import (
     TicketDataError,
     build_ticket,
@@ -153,6 +153,60 @@ async def get_precision_signals(actor=Depends(require_vip)):
     except Exception as exc:  # pragma: no cover - 记录文件损坏等罕见情况
         raise HTTPException(
             status_code=502, detail=f"精准算号读取失败：{type(exc).__name__}: {exc}"
+        ) from exc
+
+
+def _single_rows(draws) -> list[dict]:
+    """开奖记录按时间升序整理（单挑号服务只吃升序）。"""
+    rows = [
+        {
+            "period": int(draw["period"]),
+            "draw_date": str(draw["draw_date"]),
+            "special_number": int(draw["special_number"]),
+        }
+        for draw in draws
+    ]
+    rows.sort(key=lambda row: (row["draw_date"], row["period"]))
+    return rows
+
+
+def _single_ticket(rows: list[dict], settings) -> list[int]:
+    """本期正式票的 8 码（与 /recommend、前向账本同源）；失败时返回空列表。"""
+    return single_pick.production_ticket(rows, settings)
+
+
+@router.get("/single")
+async def get_single_pick(actor=Depends(require_vip)):
+    """单挑号：本期是否已摇定、若未摇给出预览、以及前向命中统计。
+
+    只读接口：号码仅作人工参考，不进入票面、不影响倍数与执行建议。
+    """
+    draws, settings = await _draws_and_settings(actor)
+    rows = _single_rows(draws)
+    try:
+        return single_pick.report(rows, _single_ticket(rows, settings), single_pick.load_log())
+    except Exception as exc:  # pragma: no cover - 记录文件损坏等罕见情况
+        raise HTTPException(
+            status_code=502, detail=f"单挑号读取失败：{type(exc).__name__}: {exc}"
+        ) from exc
+
+
+@router.post("/single/shake")
+async def post_single_pick_shake(actor=Depends(require_vip)):
+    """摇一次单挑号：每期只能摇一次，重复调用返回同一结果（幂等）。"""
+    draws, settings = await _draws_and_settings(actor)
+    rows = _single_rows(draws)
+    if len(rows) < 2:
+        raise HTTPException(status_code=400, detail="数据不足：至少需要 2 期开奖才能计算")
+    try:
+        log = single_pick.load_log()
+        result = single_pick.shake(rows, _single_ticket(rows, settings), log)
+        if not result.get("already"):
+            single_pick.save_log(log)
+        return result
+    except Exception as exc:  # pragma: no cover
+        raise HTTPException(
+            status_code=502, detail=f"单挑号写入失败：{type(exc).__name__}: {exc}"
         ) from exc
 
 

@@ -180,6 +180,40 @@ const { data: precisionData } = await useAsyncData('recommend-precision', () =>
 )
 
 /**
+ * 单挑号（手动摇）：由后端把「票内 / 精准算号 / 回马枪∩反弹区间」三路信号收敛打分，
+ * 取最高分一个号。每期只能摇一次，重复点返回同一结果；录入开奖后自动结算命中。
+ * 只作人工参考，不进入票面、不改金额。
+ */
+const { data: singlePickData, refresh: refreshSinglePick } = await useAsyncData(
+  'recommend-single-pick',
+  () => api.singlePick().catch(() => null),
+)
+const shakingSingle = ref(false)
+const singlePickError = ref('')
+const singlePickRecord = computed(() => singlePickData.value?.picked ?? null)
+const singlePickView = computed(() => singlePickData.value?.picked ?? null)
+const singlePickStats = computed(() => singlePickData.value?.stats ?? null)
+const singlePickRateText = computed(() => {
+  const stats = singlePickStats.value
+  if (!stats || !stats.periods) return '尚无结算样本'
+  return `${stats.hits}/${stats.periods} = ${((stats.rate ?? 0) * 100).toFixed(1)}%`
+})
+
+async function shakeSinglePick() {
+  if (shakingSingle.value || singlePickRecord.value) return
+  shakingSingle.value = true
+  singlePickError.value = ''
+  try {
+    await api.shakeSinglePick()
+    await refreshSinglePick()
+  } catch {
+    singlePickError.value = '摇号失败，请稍后重试'
+  } finally {
+    shakingSingle.value = false
+  }
+}
+
+/**
  * 三维温度方案 C 影子票：与正式票同期冻结在前瞻账本（/ledger），
  * 这里只读最新一期，做「票面 + 相对正式票的换号」简略展示，不参与本页出票。
  */
@@ -2361,6 +2395,73 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   最好 <span class="num text-emerald-300">{{ signedYuan(bestNet) }}</span>
                 </p>
               </div>
+            </div>
+
+            <!-- === 单挑号（手动摇）：三路信号收敛打分，只作人工参考 === -->
+            <div
+              class="relative overflow-hidden rounded-xl border border-white/12 bg-gradient-to-br from-white/[0.07] via-white/[0.03] to-transparent px-3.5 py-3"
+            >
+              <div class="flex flex-wrap items-center gap-3">
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-[14px] font-black tracking-widest text-white">单挑号 · 手动摇</span>
+                    <span
+                      class="rounded border px-1.5 py-0.5 text-[11px] font-black"
+                      :class="singlePickRecord
+                        ? 'border-emerald-400/40 bg-emerald-400/15 text-emerald-200'
+                        : 'border-white/15 bg-white/5 text-slate-400'"
+                    >
+                      {{ singlePickRecord ? `第 ${singlePickRecord.period} 期已摇定` : '每期一次' }}
+                    </span>
+                  </div>
+                  <p class="mt-1 text-[12px] leading-relaxed text-slate-400">
+                    票内 + 精准算号 + 回马枪∩反弹区间，三路信号收敛打分取最高分。
+                    <span class="text-slate-500">收敛不等于概率优势，别加注。</span>
+                  </p>
+                  <div v-if="singlePickView" class="mt-1.5 flex flex-wrap gap-1">
+                    <span
+                      v-for="(source, index) in (singlePickView.sources || []).slice(0, 4)"
+                      :key="index"
+                      class="rounded bg-white/5 px-1.5 py-0.5 text-[11px] text-slate-300"
+                    >
+                      {{ source }}
+                    </span>
+                  </div>
+                  <p class="mt-1 text-[11px] text-slate-500">
+                    前向 {{ singlePickRateText }}（随机 2.04%）
+                    <span v-if="singlePickStats && singlePickStats.periods < 20"> · 样本不足，先看着</span>
+                  </p>
+                </div>
+                <div class="flex items-center gap-3">
+                  <div
+                    class="flex h-16 w-16 items-center justify-center rounded-2xl border-2"
+                    :class="singlePickView
+                      ? 'border-emerald-400/50 bg-emerald-400/10'
+                      : 'border-white/15 bg-black/30'"
+                  >
+                    <span
+                      class="num text-[30px] font-black"
+                      :class="singlePickView ? 'text-emerald-200' : 'text-slate-600'"
+                    >
+                      {{ singlePickView && singlePickView.number != null ? pad(singlePickView.number) : '?' }}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    :disabled="shakingSingle || !!singlePickRecord"
+                    class="rounded-xl px-4 py-2.5 text-[13px] font-black transition disabled:cursor-not-allowed"
+                    :class="singlePickRecord
+                      ? 'bg-white/10 text-slate-500'
+                      : 'bg-white text-slate-900 hover:bg-slate-100 active:scale-95'"
+                    @click="shakeSinglePick"
+                  >
+                    {{ shakingSingle ? '摇号中…' : singlePickRecord ? '本期已摇' : '摇一个单挑号' }}
+                  </button>
+                </div>
+              </div>
+              <p v-if="singlePickError" class="mt-1.5 text-[11px] font-bold text-rose-300">
+                {{ singlePickError }}
+              </p>
             </div>
 
             <!-- 手动参考未触发时的低调备忘（触发时的通栏在页面顶部） -->

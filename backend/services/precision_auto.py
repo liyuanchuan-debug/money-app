@@ -13,6 +13,7 @@ import asyncio
 import logging
 
 from services import precision_signals as PS
+from services import single_pick as SP
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,10 @@ async def refresh_precision(*, base_period: int | None = None) -> dict[str, obje
             frozen = PS.freeze_next(rows, log)
             if settled or frozen is not None:
                 PS.save_log(log)
+            # 单挑号（手动摇）：只结算已摇过的期，不自动生成
+            sp_log = SP.load_log()
+            if SP.settle(sp_log, latest["period"], latest["special_number"]):
+                SP.save_log(sp_log)
             logger.info(
                 "precision_refresh_ok settled=%s frozen=%s",
                 latest["period"] if settled else None,
