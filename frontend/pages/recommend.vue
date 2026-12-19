@@ -3071,17 +3071,21 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   <div
                     v-for="item in bandList"
                     :key="`band-${item.number}`"
-                    class="flex flex-col items-center rounded-md border py-1"
+                    class="relative flex flex-col items-center rounded-md border py-1"
                     :class="[
                       item.days != null && item.days >= 21 && item.days <= 69
                         ? 'border-amber-400/30 bg-amber-400/10'
                         : (item.days != null && item.days >= 70)
                           ? 'border-sky-400/30 bg-sky-400/10'
                           : item.days != null ? 'border-rose-400/30 bg-rose-400/10' : 'border-white/10 bg-white/[0.04]',
-                      item.inTicket ? 'ring-1 ring-emerald-400/70' : '',
+                      item.inTicket ? 'ring-2 ring-emerald-300 ring-offset-1 ring-offset-slate-950' : '',
                     ]"
                     :title="`${item.days == null ? '本池未开出过' : `遗漏 ${item.days} 天`}${item.inTicket ? ' · 在票内' : ''}`"
                   >
+                    <span
+                      v-if="item.inTicket"
+                      class="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-emerald-300 shadow"
+                    />
                     <span
                       class="num text-[13px] font-black"
                       :class="item.days != null && item.days >= 21 && item.days <= 69
