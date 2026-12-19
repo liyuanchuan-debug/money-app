@@ -639,43 +639,6 @@ const reboundCandidates = computed(() => {
 })
 
 /**
- * 手动降档提示：5× 期遇上一步急降（Δ ≤ −25），且票面全部压在上期号以下。
- *
- * 只提示，不改票面、不改执行建议、不改金额规则。
- * 依据是两条结构性差异，不是方向胜率（方向扣掉位置基准后仅 +4pp、不显著）：
- *   · 5× 期里上一步急降只有 3 期，1 中、净 −219；
- *   · 「8 码全部 ≤ 上期号」在 46 个 5× 期里出现 0 次。
- */
-const downgradeInfo = computed(() => {
-  const rebound = reboundSignal.value
-  if (!rebound || rebound.step > -25) return null
-  if (Number(result.value?.multiplier ?? 0) < 4.5) return null
-  const picks = result.value?.picks ?? []
-  const numbers = picks.map(pick => Number(pick.number)).filter(n => Number.isFinite(n))
-  if (!numbers.length) return null
-  const anchor = rebound.latest
-  const upSide = numbers.filter(n => n > anchor)
-  // 只在「8 码全部 ≤ 上期号」这个极端同侧集中时提示；有码在上方就不算
-  if (upSide.length > 0) return null
-  const labeled = picks.filter(pick => !!pick.heavy_label)
-  const heavyPick = labeled.length
-    ? labeled.reduce((best, pick) =>
-      Number(pick.amount) > Number(best.amount) ? pick : best, labeled[0])
-    : [...picks].sort((a, b) => Number(b.amount) - Number(a.amount))[0]
-  const heavyNumber = heavyPick ? Number(heavyPick.number) : null
-  return {
-    anchor,
-    step: rebound.step,
-    total: numbers.length,
-    upSideCount: upSide.length,
-    upSide,
-    heavyNumber,
-    heavyAmount: heavyPick ? Number(heavyPick.amount) : 0,
-    heavyInUpSide: heavyNumber != null && Number.isFinite(heavyNumber) && heavyNumber > anchor,
-  }
-})
-
-/**
  * 12 生肖温度矩阵：横看中线（近30期）、纵看短线（近10期），按排名着色。
  * 口径与回抽判定完全一致（都是频次前 3，并列按名称序），纯展示、不参与选号。
  */
@@ -2290,66 +2253,6 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
             <p class="text-[12px] leading-relaxed text-white/70">
               回测 221 期：段内期间出手 95 期仅中 8（8.4%）、净 −1106；段外 126 期中 30（23.8%）。
               46 个 5× 期全部在段外 —— 跳过不会错过 5×。下方执行建议照常显示，是否上车由你决定。
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <!-- === 手动参考：5× 遇急降 → 建议降档（只提示，不改票面与执行建议） === -->
-      <div
-        v-if="downgradeInfo"
-        class="overflow-hidden rounded-2xl border-2 border-amber-300/60 bg-gradient-to-br from-amber-500 via-amber-400 to-orange-500 p-4 shadow-[0_18px_50px_-16px_rgba(245,158,11,0.85)] sm:p-5"
-      >
-        <div class="flex items-start gap-3 sm:gap-4">
-          <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20 ring-1 ring-white/50">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class="h-6 w-6 text-amber-950"
-            >
-              <path d="M12 4v10" />
-              <path d="M12 18h.01" />
-            </svg>
-          </span>
-          <div class="min-w-0 flex-1 space-y-2">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="rounded-md bg-amber-950 px-2 py-0.5 text-[12px] font-black tracking-wider text-amber-100">
-                手动参考 · 建议降档
-              </span>
-              <span class="rounded-md bg-white/25 px-2 py-0.5 text-[12px] font-black text-amber-950">
-                5× 遇一步急降 · 票面同侧集中
-              </span>
-            </div>
-            <p class="text-lg font-black leading-tight text-amber-950 sm:text-xl">
-              本期 5× 全打，{{ downgradeInfo.total }} 码全部 ≤
-              <span class="num">{{ pad(downgradeInfo.anchor) }}</span>，没有一码留给回升侧
-            </p>
-            <p class="text-[13px] leading-relaxed text-amber-950/90">
-              <b>触发条件</b>：上一步
-              <b class="num">{{ pad(downgradeInfo.anchor) }}</b> ← 前一期，Δ =
-              <b class="num">{{ downgradeInfo.step > 0 ? '+' : '' }}{{ downgradeInfo.step }}</b>
-              （一步急降 ≥25 点）；本期执行建议为
-              <b class="num">{{ (result.multiplier ?? 0).toFixed(1) }}×</b> 全打。
-            </p>
-            <p class="text-[13px] leading-relaxed text-amber-950/90">
-              <b>票面位置</b>：{{ downgradeInfo.total }} 码里 {{ downgradeInfo.upSideCount }} 个 >
-              {{ pad(downgradeInfo.anchor) }}，其余全部压在低位同侧；重炮
-              <b class="num">{{ downgradeInfo.heavyNumber != null ? pad(downgradeInfo.heavyNumber) : '—' }}</b>
-              压 <b class="num">{{ downgradeInfo.heavyAmount }}</b> 元，同样在低位侧。
-            </p>
-            <p class="text-[12px] leading-relaxed text-amber-950/80">
-              <b>回测口径</b>：5× 期里上一步急降只有 3 期，1 中、净 −219；而「8 码全部 ≤ 上期号」
-              在 46 个 5× 期里出现 0 次。
-            </p>
-            <p class="text-[12px] leading-relaxed text-amber-950/70">
-              <b>注意</b>：方向判断按「当期号位置」扣随机基准后只超出 +4.0pp（z=0.68，不显著），
-              所以本条不靠方向胜率，靠的是上面两条结构性差异。
-              <b>建议</b>：本期手动降到 1.5× 档金额参与，或空仓观察；系统票面与执行建议保持原样。
-              下一期步长回到 |Δ| &lt; 25 时，本条自动消失。
             </p>
           </div>
         </div>
