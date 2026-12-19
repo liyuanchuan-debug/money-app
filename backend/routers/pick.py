@@ -35,6 +35,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 
 from dependencies import actor_user_id, require_vip
 from models.pick_ticket import (
@@ -43,7 +44,12 @@ from models.pick_ticket import (
     PickTicketSimulateRequest,
 )
 from repository import get_store
-from services import pick_freeze, precision_signals as precision, single_pick
+from services import (
+    manual_slots,
+    pick_freeze,
+    precision_signals as precision,
+    single_pick,
+)
 from services.pick_ticket import (
     TicketDataError,
     build_ticket,
@@ -208,6 +214,98 @@ async def post_single_pick_shake(actor=Depends(require_vip)):
         raise HTTPException(
             status_code=502, detail=f"单挑号写入失败：{type(exc).__name__}: {exc}"
         ) from exc
+
+
+class ManualSlotEntry(BaseModel):
+    """人工加号位的一个号。"""
+
+    number: int
+    amount: int | None = None
+    note: str | None = None
+
+
+class ManualSlotsRequest(BaseModel):
+    """本期人工号：最多 3 个，单期总额 ≤ 12 元。"""
+
+    entries: list[ManualSlotEntry] = []
+
+
+def _manual_rows(draws: list[dict]) -> list[dict]:
+    rows = [
+        {
+            "period": int(draw["period"]),
+            "draw_date": str(draw["draw_date"]),
+            "special_number": int(draw["special_number"]),
+        }
+        for draw in draws
+    ]
+    rows.sort(key=lambda row: (row["draw_date"], row["period"]))
+    return rows
+
+
+def _manual_odds(settings: dict) -> int:
+    try:
+        value = int(settings.get("odds") or 0)
+    except (TypeError, ValueError):
+        return 47
+    return value if value > 0 else 47
+
+
+@router.get("/manual")
+async def get_manual_slots(actor=Depends(require_vip)):
+    """人工加号位：本期是否已保存 + 按号统计的长期表现。
+
+    只记账：人工号不进入系统票面，也不影响倍数与执行建议。
+    """
+    draws, settings = await _draws_and_settings(actor)
+    try:
+        return manual_slots.report(
+            _manual_rows(draws), manual_slots.load_log(), _manual_odds(settings)
+        )
+    except Exception as exc:  # pragma: no cover
+        raise HTTPException(
+            status_code=502, detail=f"人工号读取失败：{type(exc).__name__}: {exc}"
+        ) from exc
+
+
+@router.post("/manual")
+async def post_manual_slots(
+    payload: ManualSlotsRequest, actor=Depends(require_vip)
+):
+    """保存本期人工号：每期只能存一次，重复提交返回已有记录（``already``）。"""
+    draws, settings = await _draws_and_settings(actor)
+    rows = _manual_rows(draws)
+    if not rows:
+        raise HTTPException(status_code=400, detail="数据不足：至少需要 1 期开奖")
+    try:
+        entries = manual_slots.validate_entries(
+            [entry.model_dump() for entry in payload.entries]
+        )
+    except manual_slots.SlotRejected as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    try:
+        log = manual_slots.load_log()
+        result = manual_slots.save_entries(rows, entries, log)
+        if not result.get("already"):
+            manual_slots.save_log(log)
+        return result
+    except manual_slots.SlotRejected as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # pragma: no cover
+        raise HTTPException(
+            status_code=502, detail=f"人工号写入失败：{type(exc).__name__}: {exc}"
+        ) from exc
+
+
+@router.delete("/manual")
+async def delete_manual_slots(actor=Depends(require_vip)):
+    """清空本期**未结算**的人工号（开奖前可重填；已结算的历史不动）。"""
+    draws, _settings = await _draws_and_settings(actor)
+    log = manual_slots.load_log()
+    changed = manual_slots.reset_period(_manual_rows(draws), log)
+    if changed:
+        manual_slots.save_log(log)
+    return {"reset": changed, "stats": manual_slots.summary(log)}
 
 
 @router.post("/freeze")

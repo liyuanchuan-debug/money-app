@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from services import manual_slots as MS
 from services import precision_signals as PS
 from services import single_pick as SP
 
@@ -58,6 +59,16 @@ async def refresh_precision(*, base_period: int | None = None) -> dict[str, obje
             sp_log = SP.load_log()
             if SP.settle(sp_log, latest["period"], latest["special_number"]):
                 SP.save_log(sp_log)
+            # 人工加号位：只结算人已填过的期，不自动生成
+            try:
+                odds = int((await store.get_settings(None)).get("odds") or 47)
+            except Exception:
+                odds = 47
+            ms_log = MS.load_log()
+            if MS.settle(
+                ms_log, latest["period"], latest["special_number"], odds or 47
+            ):
+                MS.save_log(ms_log)
             logger.info(
                 "precision_refresh_ok settled=%s frozen=%s",
                 latest["period"] if settled else None,

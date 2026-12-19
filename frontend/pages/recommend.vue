@@ -214,6 +214,97 @@ async function shakeSinglePick() {
 }
 
 /**
+ * 人工加号位：人手动填 1–3 个号（主号 6 + 备选各 3，单期 ≤12 元），
+ * 只记账、不进票面。目的是让「人脑判断」也进账本，几十期后可对比命中率。
+ */
+const { data: manualData, refresh: refreshManual } = await useAsyncData(
+  'recommend-manual-slots',
+  () => api.manualSlots().catch(() => null),
+)
+const manualRecord = computed(() => manualData.value?.picked ?? null)
+const manualStats = computed(() => manualData.value?.stats ?? null)
+const manualLimits = computed(() => manualData.value?.limits ?? null)
+interface ManualFormRow {
+  number: string
+  amount: number
+  note: string
+}
+const manualRows = ref<ManualFormRow[]>([{ number: '', amount: 6, note: '' }])
+const manualSaving = ref(false)
+const manualError = ref('')
+const manualTotal = computed(() =>
+  manualRows.value.reduce((sum, row) => sum + (Number(row.amount) || 0), 0))
+const manualRateText = computed(() => {
+  const stats = manualStats.value
+  if (!stats || !stats.codes) return '尚无结算样本'
+  return `${stats.hits}/${stats.codes} = ${((stats.rate ?? 0) * 100).toFixed(2)}%`
+})
+
+function addManualRow() {
+  const max = manualLimits.value?.max_slots ?? 3
+  if (manualRows.value.length >= max) return
+  manualRows.value.push({ number: '', amount: 3, note: '' })
+}
+
+function removeManualRow(index: number) {
+  manualRows.value.splice(index, 1)
+  if (!manualRows.value.length) manualRows.value.push({ number: '', amount: 6, note: '' })
+}
+
+async function saveManual() {
+  if (manualSaving.value || manualRecord.value) return
+  manualError.value = ''
+  const seen = new Set<number>()
+  const entries: Array<{ number: number, amount: number, note: string }> = []
+  for (const row of manualRows.value) {
+    const raw = String(row.number ?? '').trim()
+    if (!raw) continue
+    const number = Number(raw)
+    if (!Number.isInteger(number) || number < 1 || number > 49) {
+      manualError.value = `号码必须是 1–49 的整数：${raw}`
+      return
+    }
+    if (seen.has(number)) {
+      manualError.value = `号码重复：${String(number).padStart(2, '0')}`
+      return
+    }
+    seen.add(number)
+    entries.push({ number, amount: Number(row.amount) || 3, note: row.note.trim() })
+  }
+  if (!entries.length) {
+    manualError.value = '至少填 1 个号'
+    return
+  }
+  const total = entries.reduce((sum, entry) => sum + entry.amount, 0)
+  if (total > (manualLimits.value?.total_max ?? 12)) {
+    manualError.value = `单期人工总额不能超过 ${manualLimits.value?.total_max ?? 12} 元`
+    return
+  }
+  manualSaving.value = true
+  try {
+    await api.saveManualSlots(entries)
+    await refreshManual()
+  } catch {
+    manualError.value = '保存失败，请稍后重试'
+  } finally {
+    manualSaving.value = false
+  }
+}
+
+async function resetManual() {
+  manualSaving.value = true
+  manualError.value = ''
+  try {
+    await api.resetManualSlots()
+    await refreshManual()
+  } catch {
+    manualError.value = '重置失败，请稍后重试'
+  } finally {
+    manualSaving.value = false
+  }
+}
+
+/**
  * 三维温度方案 C 影子票：与正式票同期冻结在前瞻账本（/ledger），
  * 这里只读最新一期，做「票面 + 相对正式票的换号」简略展示，不参与本页出票。
  */
@@ -2463,6 +2554,130 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               </div>
               <p v-if="singlePickError" class="mt-1.5 text-[11px] font-bold text-rose-300">
                 {{ singlePickError }}
+              </p>
+            </div>
+
+            <!-- === 人工加号位：人手动填号，只记账、不进票面 === -->
+            <div
+              class="relative overflow-hidden rounded-xl border border-cyan-400/25 bg-gradient-to-br from-cyan-400/[0.10] via-white/[0.03] to-transparent px-3.5 py-3"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[14px] font-black tracking-widest text-white">人工加号位 · 自己填</span>
+                <span
+                  class="rounded border px-1.5 py-0.5 text-[11px] font-black"
+                  :class="manualRecord
+                    ? 'border-emerald-400/40 bg-emerald-400/15 text-emerald-200'
+                    : 'border-cyan-400/30 bg-cyan-400/10 text-cyan-200'"
+                >
+                  {{ manualRecord ? `第 ${manualRecord.period} 期已保存` : '每期一次' }}
+                </span>
+                <span class="text-[11px] text-slate-500">
+                  最多 {{ manualLimits?.max_slots ?? 3 }} 个 · 单期 ≤ {{ manualLimits?.total_max ?? 12 }} 元
+                </span>
+              </div>
+
+              <!-- 已保存：只读展示 -->
+              <div v-if="manualRecord" class="mt-2 flex flex-wrap items-center gap-1.5">
+                <span
+                  v-for="entry in manualRecord.entries"
+                  :key="entry.number"
+                  class="rounded-lg border border-emerald-400/35 bg-emerald-400/10 px-2 py-1 text-[12px] font-black text-emerald-100"
+                >
+                  <span class="num">{{ pad(entry.number) }}</span>
+                  <span class="ml-1 text-[11px] font-bold text-emerald-200/80">{{ entry.amount }}元</span>
+                  <span v-if="entry.note" class="ml-1 text-[10px] font-normal text-emerald-200/60">{{ entry.note }}</span>
+                </span>
+                <span class="text-[11px] text-slate-400">合计 {{ manualRecord.total }} 元</span>
+                <button
+                  type="button"
+                  :disabled="manualSaving"
+                  class="ml-auto rounded-lg border border-white/15 px-2 py-1 text-[11px] font-bold text-slate-300 hover:bg-white/5 disabled:opacity-40"
+                  @click="resetManual"
+                >
+                  清空重填
+                </button>
+              </div>
+
+              <!-- 未保存：填写区 -->
+              <template v-else>
+                <div class="mt-2 space-y-1.5">
+                  <div
+                    v-for="(row, index) in manualRows"
+                    :key="index"
+                    class="flex items-center gap-1.5"
+                  >
+                    <span class="w-8 shrink-0 text-[11px] font-bold text-slate-500">
+                      {{ index === 0 ? '主号' : `备${index}` }}
+                    </span>
+                    <input
+                      v-model="row.number"
+                      type="number"
+                      min="1"
+                      max="49"
+                      inputmode="numeric"
+                      placeholder="号"
+                      class="num w-16 rounded-lg border border-white/15 bg-black/40 px-2 py-1.5 text-center text-[14px] font-black text-white outline-none focus:border-cyan-400/60"
+                    >
+                    <select
+                      v-model.number="row.amount"
+                      class="rounded-lg border border-white/15 bg-black/40 px-1.5 py-1.5 text-[12px] font-bold text-slate-200 outline-none focus:border-cyan-400/60"
+                    >
+                      <option :value="manualLimits?.backup_amount ?? 3">
+                        {{ manualLimits?.backup_amount ?? 3 }}元
+                      </option>
+                      <option :value="manualLimits?.main_amount ?? 6">
+                        {{ manualLimits?.main_amount ?? 6 }}元
+                      </option>
+                    </select>
+                    <input
+                      v-model="row.note"
+                      type="text"
+                      maxlength="20"
+                      placeholder="理由（可选）"
+                      class="min-w-0 flex-1 rounded-lg border border-white/15 bg-black/40 px-2 py-1.5 text-[12px] text-slate-200 outline-none focus:border-cyan-400/60"
+                    >
+                    <button
+                      v-if="manualRows.length > 1"
+                      type="button"
+                      class="shrink-0 rounded-lg border border-white/10 px-1.5 py-1 text-[11px] text-slate-400 hover:bg-white/5"
+                      @click="removeManualRow(index)"
+                    >
+                      删
+                    </button>
+                  </div>
+                </div>
+                <div class="mt-2 flex flex-wrap items-center gap-2">
+                  <button
+                    v-if="manualRows.length < (manualLimits?.max_slots ?? 3)"
+                    type="button"
+                    class="rounded-lg border border-white/15 px-2 py-1 text-[11px] font-bold text-slate-300 hover:bg-white/5"
+                    @click="addManualRow"
+                  >
+                    + 加一个号
+                  </button>
+                  <span class="text-[11px] text-slate-500">合计 {{ manualTotal }} 元</span>
+                  <button
+                    type="button"
+                    :disabled="manualSaving"
+                    class="ml-auto rounded-xl bg-cyan-300 px-3.5 py-1.5 text-[12px] font-black text-slate-900 hover:bg-cyan-200 active:scale-95 disabled:opacity-50"
+                    @click="saveManual"
+                  >
+                    {{ manualSaving ? '保存中…' : '保存本期人工号' }}
+                  </button>
+                </div>
+              </template>
+
+              <p v-if="manualError" class="mt-1.5 text-[11px] font-bold text-rose-300">{{ manualError }}</p>
+              <p class="mt-1.5 text-[11px] leading-relaxed text-slate-500">
+                人脑命中率 {{ manualRateText }}（随机 2.04%）
+                <span v-if="manualStats && manualStats.periods">· 已结算 {{ manualStats.periods }} 期</span>
+                <span v-if="manualStats && manualStats.periods < 20"> · 样本不足，先看着</span>
+                <span v-if="manualStats && manualStats.roi != null">
+                  · 盈亏 {{ manualStats.net >= 0 ? '+' : '' }}{{ manualStats.net }} / 投入 {{ manualStats.stake }}
+                </span>
+              </p>
+              <p class="mt-1 text-[10px] leading-relaxed text-slate-600">
+                只记账：人工号不进入系统票面、不改倍数与执行建议；录入开奖后按你的赔率自动结算。
               </p>
             </div>
 

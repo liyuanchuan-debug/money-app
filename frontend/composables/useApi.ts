@@ -940,6 +940,54 @@ export interface SinglePickResult {
   recent: SinglePickRecord[]
 }
 
+/** 人工加号位：人手动填的号（不进入系统票面，只记账） */
+export interface ManualSlotEntry {
+  number: number
+  amount: number
+  note?: string
+}
+
+export interface ManualSlotRecord {
+  period: number
+  base_period?: number | null
+  frozen_at?: string
+  entries: ManualSlotEntry[]
+  total: number
+  actual: number | null
+  settled: boolean
+  hit: boolean | null
+  hits: string[]
+  payout: number | null
+  net: number | null
+  already?: boolean
+}
+
+export interface ManualSlotsResult {
+  next_period: number | null
+  picked: ManualSlotRecord | null
+  stats: {
+    periods: number
+    codes: number
+    hits: number
+    rate: number | null
+    baseline: number
+    stake: number
+    payout: number
+    net: number
+    roi: number | null
+    period_hits: number
+    pending: number
+  }
+  recent: ManualSlotRecord[]
+  limits: {
+    max_slots: number
+    main_amount: number
+    backup_amount: number
+    total_max: number
+    odds: number
+  }
+}
+
 /** `POST /api/pick/freeze` 回执（append-only 冻结，冻结后不可改写） */
 export interface FreezeResult {
   ok: boolean
@@ -1798,6 +1846,20 @@ export function useApi() {
     /** 摇一次单挑号：每期只能摇一次，后端幂等（重复调用返回同一结果） */
     shakeSinglePick: () =>
       apiFetch<SinglePickRecord>('/api/pick/single/shake', { method: 'POST' }),
+
+    /** 人工加号位：本期已保存的号 + 按号统计的长期表现；只读 */
+    manualSlots: () => apiFetch<ManualSlotsResult>('/api/pick/manual'),
+
+    /** 保存本期人工号（每期一次，重复提交返回已有记录） */
+    saveManualSlots: (entries: ManualSlotEntry[]) =>
+      apiFetch<ManualSlotRecord>('/api/pick/manual', {
+        method: 'POST',
+        body: { entries },
+      }),
+
+    /** 清空本期未结算的人工号（开奖前可重填） */
+    resetManualSlots: () =>
+      apiFetch<{ reset: boolean }>('/api/pick/manual', { method: 'DELETE' }),
 
     /**
      * 把出票单冻结进前瞻验证账本（开奖前冻结、开奖后诚实计分）。
