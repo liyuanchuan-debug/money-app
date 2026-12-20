@@ -14,6 +14,7 @@ import logging
 
 from services import manual_slots as MS
 from services import precision_signals as PS
+from services import scan_ledger as SL
 from services import single_pick as SP
 
 logger = logging.getLogger(__name__)
@@ -69,10 +70,17 @@ async def refresh_precision(*, base_period: int | None = None) -> dict[str, obje
                 ms_log, latest["period"], latest["special_number"], odds or 47
             ):
                 MS.save_log(ms_log)
+            # 规律信号综合前 3：结算刚开出的期 + 冻结下一期（面板请求也会兜底）
+            sc_log = SL.load_log()
+            sc_settled = SL.settle(sc_log, latest["period"], latest["special_number"])
+            sc_frozen = SL.freeze_next(rows, sc_log)
+            if sc_settled or sc_frozen is not None:
+                SL.save_log(sc_log)
             logger.info(
-                "precision_refresh_ok settled=%s frozen=%s",
+                "precision_refresh_ok settled=%s frozen=%s scan_frozen=%s",
                 latest["period"] if settled else None,
                 frozen,
+                sc_frozen,
             )
             return {"settled_period": latest["period"], "frozen_period": frozen}
     except Exception as exc:  # 实验记录失败绝不打断开奖录入

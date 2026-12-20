@@ -923,6 +923,26 @@ export interface SignalScanNumber {
   in_ticket: boolean
 }
 
+export interface SignalScanForwardRecord {
+  period: number
+  numbers: number[]
+  actual: number | null
+  hit: boolean | null
+  settled: boolean
+}
+
+export interface SignalScanForward {
+  periods: number
+  hits: number
+  rate: number | null
+  base: number
+  lift: number | null
+  z: number | null
+  pending: number
+  empty: number
+  recent: SignalScanForwardRecord[]
+}
+
 export interface SignalScanResult {
   data_status: 'OK' | 'INSUFFICIENT'
   target_period: number
@@ -939,6 +959,8 @@ export interface SignalScanResult {
     positive: number
     negative: number
   }
+  /** 前向记账：每期冻结综合前 3，开奖后自动结算 */
+  forward?: SignalScanForward
   caveat: string
 }
 

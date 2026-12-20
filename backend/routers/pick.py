@@ -48,7 +48,7 @@ from services import (
     manual_slots,
     pick_freeze,
     precision_signals as precision,
-    signal_scan,
+    scan_ledger,
     single_pick,
 )
 from services.pick_ticket import (
@@ -184,14 +184,15 @@ def _single_ticket(rows: list[dict], settings) -> list[int]:
 
 @router.get("/signals")
 async def get_signal_scan(actor=Depends(require_vip)):
-    """规律信号扫描（只读）：32 条规律的候选号 + 全量普查效力。
+    """规律信号扫描（只读）：50 条规律的候选号 + 全量普查效力 + 前向记账。
 
     只作人工参考：不参与选号、不改金额、不影响倍数与执行建议。
+    每次请求会顺手做两件事（幂等）：把已开奖的期补结算、把下一期的综合前 3 冻结。
     """
     draws, settings = await _draws_and_settings(actor)
     rows = _single_rows(draws)
     try:
-        return signal_scan.report(rows, _single_ticket(rows, settings))
+        return scan_ledger.report(rows, _single_ticket(rows, settings))
     except Exception as exc:  # pragma: no cover - 罕见计算异常
         raise HTTPException(
             status_code=502, detail=f"信号扫描失败：{type(exc).__name__}: {exc}"

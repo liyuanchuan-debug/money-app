@@ -226,6 +226,7 @@ const scanTop3 = computed(() => signalScan.value?.top_nodead ?? [])
 const scanTop5 = computed(() => signalScan.value?.top ?? [])
 const scanNumbers = computed(() => signalScan.value?.numbers ?? [])
 const scanSignalList = computed(() => signalScan.value?.signals ?? [])
+const scanForward = computed(() => signalScan.value?.forward ?? null)
 const scanShowNegative = ref(false)
 const scanVisibleSignals = computed(() =>
   scanSignalList.value.filter(item => scanShowNegative.value || item.tier !== 'negative'),
@@ -3155,6 +3156,54 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   正收益 {{ scanCounts?.positive ?? 0 }} · 计分 {{ scanCounts?.scored ?? 0 }}
                 </span>
                 <span class="num ml-auto text-[10px] text-slate-500">第 {{ signalScan.target_period }} 期</span>
+              </div>
+
+              <!-- 前向记账：每期自动冻结综合前 3，开奖后按特码结算 -->
+              <div class="mt-2 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-2">
+                <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <span class="text-[11px] font-bold text-slate-400">前向记账</span>
+                  <template v-if="scanForward && scanForward.periods">
+                    <span class="text-[13px] font-black text-emerald-200">
+                      命中 {{ scanForward.hits }}/{{ scanForward.periods }}
+                      = {{ ((scanForward.rate ?? 0) * 100).toFixed(1) }}%
+                    </span>
+                    <span class="text-[11px] text-slate-500">
+                      随机 {{ ((scanForward.base ?? 0) * 100).toFixed(2) }}%
+                    </span>
+                    <span
+                      v-if="scanForward.lift != null"
+                      class="text-[12px] font-black"
+                      :class="scanForward.lift >= 1.2 ? 'text-emerald-300' : 'text-slate-400'"
+                    >{{ scanForward.lift.toFixed(2) }}×</span>
+                    <span v-if="scanForward.z != null" class="text-[10px] text-slate-500">
+                      z {{ scanForward.z.toFixed(2) }}
+                    </span>
+                    <span v-if="scanForward.periods < 30" class="text-[10px] font-bold text-amber-200/80">
+                      样本不足 30 期，别当结论
+                    </span>
+                  </template>
+                  <span v-else class="text-[11px] text-slate-500">从本期开始记录，开奖后自动结算</span>
+                  <span class="num ml-auto text-[10px] text-slate-500">待结算 {{ scanForward?.pending ?? 0 }} 期</span>
+                </div>
+                <div v-if="scanForward?.recent?.length" class="mt-1.5 flex flex-wrap items-center gap-1">
+                  <span
+                    v-for="row in scanForward.recent"
+                    :key="`scan-fw-${row.period}`"
+                    class="num rounded border px-1.5 py-0.5 text-[10px] font-black"
+                    :class="!row.settled
+                      ? 'border-white/15 bg-white/5 text-slate-300'
+                      : row.hit
+                        ? 'border-emerald-400/40 bg-emerald-400/15 text-emerald-200'
+                        : 'border-white/10 bg-white/[0.04] text-slate-500'"
+                  >
+                    {{ row.period }}期
+                    {{ row.numbers.length ? row.numbers.map((n) => pad(n)).join(' ') : '无候选' }}
+                    <template v-if="row.settled">
+                      → 开{{ row.actual == null ? '?' : pad(row.actual) }}{{ row.hit ? ' ✓' : ' ✗' }}
+                    </template>
+                    <template v-else>· 待开</template>
+                  </span>
+                </div>
               </div>
 
               <!-- 综合前 3（排除死区）+ 全池前 5 -->
