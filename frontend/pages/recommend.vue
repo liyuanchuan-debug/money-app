@@ -256,6 +256,11 @@ function streakOf(number: number | string): number {
   return Number(streakMap.value[String(number)] ?? 1)
 }
 
+/** 本期变化层：只看「和上期比变了什么」，不预测；只读展示 */
+const { data: deltaData } = await useAsyncData('recommend-ticket-delta', () =>
+  api.ticketDelta().catch(() => null),
+)
+
 /**
  * 人工加号位：人手动填 1–3 个号（主号 6 + 备选各 3，单期 ≤12 元），
  * 只记账、不进票面。目的是让「人脑判断」也进账本，几十期后可对比命中率。
@@ -2910,6 +2915,105 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               <p class="mt-1 text-[10px] leading-relaxed text-slate-600">
                 只记账：人工号不进入系统票面、不改倍数与执行建议；录入开奖后按你的赔率自动结算。
               </p>
+            </div>
+
+            <!-- === 本期变化（只读）：和上期比变了什么 === -->
+            <div
+              v-if="deltaData && deltaData.status === 'OK'"
+              class="relative overflow-hidden rounded-xl border-2 border-cyan-300/25 bg-gradient-to-br from-cyan-300/[0.07] via-white/[0.03] to-transparent px-3.5 py-3"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[14px] font-black tracking-widest text-white">本期变化 · 只读</span>
+                <span class="num rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-[11px] font-black text-slate-300">
+                  第 {{ deltaData.target_period }} 期
+                </span>
+                <span
+                  v-if="deltaData.stake.changed"
+                  class="rounded border border-rose-400/40 bg-rose-400/15 px-1.5 py-0.5 text-[11px] font-black text-rose-200"
+                >档位刚切换</span>
+                <span v-else class="rounded border border-white/12 bg-white/5 px-1.5 py-0.5 text-[11px] font-black text-slate-400">
+                  档位未变
+                </span>
+              </div>
+
+              <div class="mt-2 space-y-1.5">
+                <!-- 档位 -->
+                <div class="flex flex-wrap items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1.5">
+                  <span class="w-9 shrink-0 text-[11px] font-bold text-slate-400">档位</span>
+                  <span class="text-[12px] font-black text-slate-400">{{ deltaData.stake.label_prev }}</span>
+                  <span class="text-[11px] text-slate-600">→</span>
+                  <span
+                    class="text-[13px] font-black"
+                    :class="deltaData.stake.changed ? 'text-rose-200' : 'text-slate-200'"
+                  >{{ deltaData.stake.label_now }}</span>
+                </div>
+
+                <!-- 票面 -->
+                <div class="flex flex-wrap items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1.5">
+                  <span class="w-9 shrink-0 text-[11px] font-bold text-slate-400">票面</span>
+                  <span class="num text-[12px] font-black text-slate-200">
+                    换 {{ Math.max(deltaData.ticket.added.length, deltaData.ticket.removed.length) }} 个
+                  </span>
+                  <span class="text-[10px] text-slate-500">保留 {{ deltaData.ticket.kept }} / {{ deltaData.ticket.size }}</span>
+                  <template v-if="deltaData.ticket.added.length">
+                    <span class="rounded bg-emerald-400/15 px-1 text-[10px] font-black text-emerald-200">进</span>
+                    <span class="num text-[12px] font-black text-emerald-200">
+                      {{ deltaData.ticket.added.map((n) => pad(n)).join(' ') }}
+                    </span>
+                  </template>
+                  <template v-if="deltaData.ticket.removed.length">
+                    <span class="rounded bg-slate-400/15 px-1 text-[10px] font-black text-slate-400">出</span>
+                    <span class="num text-[12px] font-black text-slate-500">
+                      {{ deltaData.ticket.removed.map((n) => pad(n)).join(' ') }}
+                    </span>
+                  </template>
+                </div>
+
+                <!-- 信号 -->
+                <div class="flex flex-wrap items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1.5">
+                  <span class="w-9 shrink-0 text-[11px] font-bold text-slate-400">信号</span>
+                  <span class="num text-[12px] font-black text-slate-200">{{ deltaData.signals.now }} 条触发</span>
+                  <span class="num text-[10px] text-slate-500">（上期 {{ deltaData.signals.prev }}）</span>
+                  <template v-if="deltaData.signals.fresh.length">
+                    <span class="rounded bg-cyan-400/15 px-1 text-[10px] font-black text-cyan-200">新出现</span>
+                    <span class="text-[11px] font-black text-cyan-100">
+                      {{ deltaData.signals.fresh.slice(0, 3).join(' / ') }}
+                      <template v-if="deltaData.signals.fresh.length > 3">+{{ deltaData.signals.fresh.length - 3 }}</template>
+                    </span>
+                  </template>
+                  <template v-else>
+                    <span class="text-[11px] text-slate-600">无新增</span>
+                  </template>
+                  <template v-if="deltaData.signals.gone.length">
+                    <span class="rounded bg-slate-400/15 px-1 text-[10px] font-black text-slate-400">消失</span>
+                    <span class="text-[11px] text-slate-500">
+                      {{ deltaData.signals.gone.slice(0, 2).join(' / ') }}
+                      <template v-if="deltaData.signals.gone.length > 2">+{{ deltaData.signals.gone.length - 2 }}</template>
+                    </span>
+                  </template>
+                </div>
+
+                <!-- 连开链 -->
+                <div class="flex flex-wrap items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1.5">
+                  <span class="w-9 shrink-0 text-[11px] font-bold text-slate-400">连开</span>
+                  <span
+                    class="text-[12px] font-black"
+                    :class="deltaData.band.now === 'dead'
+                      ? 'text-amber-200'
+                      : deltaData.band.now === 'cold' ? 'text-sky-200' : 'text-rose-200'"
+                  >{{ deltaData.band.label }} × {{ deltaData.band.streak }}</span>
+                  <span
+                    v-if="deltaData.band.switched"
+                    class="rounded border border-cyan-400/40 bg-cyan-400/15 px-1 text-[10px] font-black text-cyan-200"
+                  >刚切换到{{ deltaData.band.label }}</span>
+                  <span v-else class="text-[10px] text-slate-500">延续中</span>
+                  <span class="num text-[10px] text-slate-600">
+                    起于第 {{ deltaData.band.run_start ?? '—' }} 期 · 本期落点遗漏 {{ deltaData.band.gap }} 天
+                  </span>
+                </div>
+              </div>
+
+              <p class="mt-1.5 text-[10px] leading-relaxed text-slate-500">{{ deltaData.note }}</p>
             </div>
 
             <!-- === 市场风格（只看不做）：近 10 期热度，实测无预测力 === -->

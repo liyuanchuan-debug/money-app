@@ -964,6 +964,40 @@ export interface SignalScanResult {
   caveat: string
 }
 
+/** 本期变化层：和上期比变了什么（档位 / 票面 / 信号 / 连开链）；只读 */
+export interface TicketDeltaResult {
+  status: 'OK' | 'INSUFFICIENT'
+  target_period: number
+  stake: {
+    now: '5x' | '1.5x' | 'skip'
+    prev: '5x' | '1.5x' | 'skip'
+    label_now: string
+    label_prev: string
+    changed: boolean
+  }
+  ticket: {
+    added: number[]
+    removed: number[]
+    kept: number
+    size: number
+  }
+  signals: {
+    now: number
+    prev: number
+    fresh: string[]
+    gone: string[]
+  }
+  band: {
+    now: 'active' | 'dead' | 'cold'
+    label: string
+    streak: number
+    switched: boolean
+    run_start: number | null
+    gap: number
+  }
+  note: string
+}
+
 /** 票面号码连推期数：当前票面的号连续出现了多少期（含本期）；只读展示 */
 export interface TicketStreakResult {
   target_period: number | null
@@ -1925,6 +1959,9 @@ export function useApi() {
 
     /** 票面号码连推期数：连续出现在票面多少期（含本期）；只读、不参与选号 */
     ticketStreak: () => apiFetch<TicketStreakResult>('/api/pick/streak'),
+
+    /** 本期变化层：档位切换 / 票面换号 / 信号新增消失 / 连开链变化；只读 */
+    ticketDelta: () => apiFetch<TicketDeltaResult>('/api/pick/delta'),
 
     /** 单挑号：本期是否已摇定 + 未摇时的预览 + 前向命中统计；只读 */
     singlePick: () => apiFetch<SinglePickResult>('/api/pick/single'),

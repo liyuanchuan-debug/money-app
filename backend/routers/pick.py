@@ -52,6 +52,7 @@ from services import (
     precision_signals as precision,
     scan_ledger,
     single_pick,
+    ticket_delta,
     ticket_streak,
 )
 from services.pick_ticket import (
@@ -199,6 +200,22 @@ async def get_signal_scan(actor=Depends(require_vip)):
     except Exception as exc:  # pragma: no cover - 罕见计算异常
         raise HTTPException(
             status_code=502, detail=f"信号扫描失败：{type(exc).__name__}: {exc}"
+        ) from exc
+
+
+@router.get("/delta")
+async def get_ticket_delta(actor=Depends(require_vip)):
+    """本期变化层：档位切换 / 票面换号 / 信号新增消失 / 连开链变化。
+
+    只回答「和上期比变了什么」，不做预测；只读，不参与选号。
+    """
+    draws, settings = await _draws_and_settings(actor)
+    rows = _single_rows(draws)
+    try:
+        return await asyncio.to_thread(ticket_delta.report, rows, settings)
+    except Exception as exc:  # pragma: no cover - 罕见计算异常
+        raise HTTPException(
+            status_code=502, detail=f"变化层计算失败：{type(exc).__name__}: {exc}"
         ) from exc
 
 
