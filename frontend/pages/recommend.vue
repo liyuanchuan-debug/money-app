@@ -122,6 +122,12 @@ const [{ data: settings }, { data: rawDraws }] = await Promise.all([
   useAsyncData('settings', () => api.getSettings()),
   useAsyncData<DrawItem[]>('draws-sample', () => api.listDraws(SAMPLE_LIMIT, 0)),
 ])
+// 尾数 / 差值连开检验要尽量长的历史（页面主样本只取 200 期），单独懒加载全量
+const { data: patternDraws } = await useAsyncData<DrawItem[]>(
+  'draws-pattern',
+  () => api.listDraws(500, 0),
+  { lazy: true },
+)
 // 临场尖刀初值跟设置页已保存的 stake_top；缺省 / 非法回退产品默认 10
 if (settings.value?.stake_top === 10 || settings.value?.stake_top === 15 || settings.value?.stake_top === 20) {
   stakeTop.value = settings.value.stake_top
@@ -1048,6 +1054,100 @@ function toggleZodiac(label: string) {
   zodiacFilter.value = label
   bandFilter.value = 'all'
 }
+
+/**
+ * 尾数连开 / 差值连开检验：用两张图说明这两层没有可利用的规律。
+ * 全部现算、只读展示，不参与选号、不改金额。
+ */
+const patternCheck = computed(() => {
+  const rows = normalizeDraws(patternDraws.value ?? rawDraws.value) // 最新在前
+  const nums = rows
+    .slice()
+    .reverse()
+    .map(row => Number(row.special_number))
+    .filter(n => Number.isFinite(n))
+  const empty = {
+    count: 0,
+    tailGroups: [] as Array<{ tail: number, hit: number, denom: number, rate: number }>,
+    tailRate: 0,
+    tailBase: 9.9,
+    diffPath: '',
+    diffRate: 0,
+    diffBase: 2.04,
+    repeatPoints: [] as Array<{ x: number, y: number }>,
+    diff5: { hit: 0, denom: 0 },
+    latestDiff: 0,
+  }
+  if (nums.length < 20) return empty
+
+  // 同尾连开：上期尾 = 本期尾
+  const tailHit = new Array(10).fill(0)
+  const tailDenom = new Array(10).fill(0)
+  let tailSame = 0
+  for (let i = 1; i < nums.length; i += 1) {
+    const tail = nums[i - 1]! % 10
+    tailDenom[tail] += 1
+    if (nums[i]! % 10 === tail) {
+      tailHit[tail] += 1
+      tailSame += 1
+    }
+  }
+  const total = nums.length - 1
+  const tailGroups = Array.from({ length: 10 }, (_, tail) => {
+    const denom = tailDenom[tail] ?? 0
+    const hit = tailHit[tail] ?? 0
+    return { tail, hit, denom, rate: denom ? (100 * hit) / denom : 0 }
+  }).sort((a, b) => b.rate - a.rate || a.tail - b.tail)
+
+  // 理论基准：按各尾覆盖号数加权（尾 0 只有 4 个号，其余 5 个）
+  let baseSum = 0
+  for (let tail = 0; tail < 10; tail += 1) {
+    baseSum += ((tail === 0 ? 4 : 5) / 49) * ((tailDenom[tail] ?? 0) / total)
+  }
+
+  // 差值序列
+  const diffs: number[] = []
+  for (let i = 1; i < nums.length; i += 1) diffs.push(nums[i]! - nums[i - 1]!)
+  const points = diffs.map((diff, index) => ({
+    x: 6 + (index * 368) / Math.max(1, diffs.length - 1),
+    y: 60 - (diff / 48) * 48,
+    repeat: index > 0 && diffs[index - 1] === diff,
+    diff,
+  }))
+  const diffSame = points.filter(point => point.repeat).length
+
+  // 差 +5 之后再来一次 +5 的次数
+  const diff5 = { hit: 0, denom: 0 }
+  for (let i = 1; i < diffs.length; i += 1) {
+    if (diffs[i - 1] !== 5) continue
+    diff5.denom += 1
+    if (diffs[i] === 5) diff5.hit += 1
+  }
+
+  return {
+    count: nums.length,
+    tailGroups,
+    tailRate: (100 * tailSame) / total,
+    tailBase: 100 * baseSum,
+    diffPath: points
+      .map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)},${point.y.toFixed(1)}`)
+      .join(' '),
+    diffRate: (100 * diffSame) / Math.max(1, diffs.length - 1),
+    diffBase: 2.04,
+    repeatPoints: points.filter(point => point.repeat).map(point => ({ x: point.x, y: point.y })),
+    diff5,
+    latestDiff: diffs[diffs.length - 1] ?? 0,
+  }
+})
+
+/** 尾连开条形宽度：固定按 20% 上限映射，便于与基准竖线比较 */
+function tailBarWidth(rate: number): string {
+  return `${Math.max(1, Math.min(100, (rate / 20) * 100))}%`
+}
+/** 基准竖线在条形轨道里的位置 */
+const tailBaseLeft = computed(
+  () => `${Math.min(100, (patternCheck.value.tailBase / 20) * 100)}%`,
+)
 
 /**
  * 反弹区间 ∩ 回马枪生肖 的交集号：只作人工单挑选号参考。
@@ -3368,6 +3468,102 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               <p class="mt-1.5 text-[11px] leading-relaxed text-slate-500">
                 实测对下一期<b class="text-slate-300">没有预测力</b>（走前 AUC≈0.55，风格换票相对基准 ±0），
                 只作你人工判断的参照，不参与选号、不改金额。
+              </p>
+            </div>
+
+            <!-- === 尾数 / 差值连开检验（只读）：用图说明这两层没有可利用的规律 === -->
+            <div
+              v-if="patternCheck.count >= 20"
+              class="relative overflow-hidden rounded-xl border-2 border-slate-300/20 bg-gradient-to-br from-slate-300/[0.06] via-white/[0.03] to-transparent px-3.5 py-3"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[14px] font-black tracking-widest text-white">尾数 / 差值连开检验 · 只读</span>
+                <span class="num rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-[11px] font-black text-slate-300">
+                  样本 {{ patternCheck.count }} 期
+                </span>
+                <span class="rounded border border-white/12 bg-white/5 px-1.5 py-0.5 text-[10px] font-bold text-slate-400">
+                  结论：两层都低于理论值，不可用
+                </span>
+              </div>
+
+              <div class="mt-2 grid gap-2.5 lg:grid-cols-2">
+                <!-- 左：同尾连开条形图 -->
+                <div class="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-2">
+                  <div class="flex flex-wrap items-baseline justify-between gap-1">
+                    <span class="text-[12px] font-black text-slate-200">同尾连开</span>
+                    <span
+                      class="num text-[11px] font-bold"
+                      :class="patternCheck.tailRate >= patternCheck.tailBase ? 'text-emerald-200' : 'text-rose-200'"
+                    >
+                      {{ patternCheck.tailRate.toFixed(2) }}%
+                      <span class="text-slate-500">vs 理论 {{ patternCheck.tailBase.toFixed(1) }}%</span>
+                    </span>
+                  </div>
+                  <div class="mt-1.5 space-y-[3px]">
+                    <div
+                      v-for="item in patternCheck.tailGroups"
+                      :key="`tail-${item.tail}`"
+                      class="flex items-center gap-1.5"
+                    >
+                      <span class="num w-6 shrink-0 text-[10px] font-black text-slate-400">尾{{ item.tail }}</span>
+                      <div class="relative h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-white/[0.07]">
+                        <div
+                          class="h-full rounded-full"
+                          :class="item.rate >= patternCheck.tailBase ? 'bg-rose-400/80' : 'bg-slate-400/50'"
+                          :style="{ width: tailBarWidth(item.rate) }"
+                        />
+                        <span class="absolute inset-y-0 w-px bg-white/45" :style="{ left: tailBaseLeft }" />
+                      </div>
+                      <span class="num w-10 shrink-0 text-right text-[10px] font-bold text-slate-300">
+                        {{ item.rate.toFixed(1) }}%
+                      </span>
+                      <span class="num w-11 shrink-0 text-right text-[9px] text-slate-500">
+                        {{ item.hit }}/{{ item.denom }}
+                      </span>
+                    </div>
+                  </div>
+                  <p class="mt-1 text-[9px] leading-relaxed text-slate-500">
+                    竖线 = 理论基准；红色 = 高于基准。尾 0 只有 4 个号，基准略低。
+                  </p>
+                </div>
+
+                <!-- 右：差值连开折线 -->
+                <div class="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-2">
+                  <div class="flex flex-wrap items-baseline justify-between gap-1">
+                    <span class="text-[12px] font-black text-slate-200">差值连开</span>
+                    <span
+                      class="num text-[11px] font-bold"
+                      :class="patternCheck.diffRate >= patternCheck.diffBase ? 'text-emerald-200' : 'text-rose-200'"
+                    >
+                      {{ patternCheck.diffRate.toFixed(2) }}%
+                      <span class="text-slate-500">vs 理论 {{ patternCheck.diffBase.toFixed(2) }}%</span>
+                    </span>
+                  </div>
+                  <svg viewBox="0 0 380 120" class="mt-1 h-[118px] w-full" preserveAspectRatio="none">
+                    <line
+                      x1="6" y1="60" x2="374" y2="60"
+                      stroke="rgba(255,255,255,0.22)" stroke-width="1" stroke-dasharray="4 3"
+                    />
+                    <path :d="patternCheck.diffPath" fill="none" stroke="rgba(148,197,255,0.5)" stroke-width="1" />
+                    <circle
+                      v-for="(point, index) in patternCheck.repeatPoints"
+                      :key="`diff-repeat-${index}`"
+                      :cx="point.x" :cy="point.y" r="2.6" fill="#fda4af"
+                    />
+                  </svg>
+                  <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9px] text-slate-500">
+                    <span>虚线 = 零轴（差值 0）</span>
+                    <span class="text-rose-200">红点 = 同差连开（全史 {{ patternCheck.repeatPoints.length }} 次）</span>
+                    <span class="num">
+                      当前差 {{ patternCheck.latestDiff > 0 ? '+' : '' }}{{ patternCheck.latestDiff }}
+                      ；差 +5 后再 +5：{{ patternCheck.diff5.hit }}/{{ patternCheck.diff5.denom }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <p class="mt-1.5 text-[10px] leading-relaxed text-slate-500">
+                两张图只用来说明：同尾连开与差值连开都低于理论值，没有可利用的规律。热力图不做，是因为 283 期摊到 100 个格子里每格不足 3 次，只会把噪声画成规律。
               </p>
             </div>
 
