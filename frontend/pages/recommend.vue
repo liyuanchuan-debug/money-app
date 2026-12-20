@@ -1150,6 +1150,121 @@ const tailBaseLeft = computed(
 )
 
 /**
+ * 差值方向：本期差值 → 下期方向与重心（只读展示，不参与选号）。
+ * 与 .tmp-wave/diff_next.py 同口径：大幅移动后大概率反向，但幅度不可预测。
+ */
+const diffDirection = computed(() => {
+  const rows = normalizeDraws(patternDraws.value ?? rawDraws.value)
+  const nums = rows
+    .slice()
+    .reverse()
+    .map(row => Number(row.special_number))
+    .filter(n => Number.isFinite(n))
+  const empty = {
+    count: 0,
+    bucketRows: [] as Array<{ key: string, label: string, n: number, mean: number, negRate: number }>,
+    positions: [] as Array<{ label: string, allRate: number, allDen: number, bigRate: number, bigDen: number }>,
+    current: null as null | {
+      diff: number
+      label: string
+      n: number
+      mean: number
+      negRate: number
+      center: number
+      position: string
+      strong: boolean
+    },
+  }
+  if (nums.length < 60) return empty
+
+  const diffs: number[] = []
+  for (let i = 1; i < nums.length; i += 1) diffs.push(nums[i]! - nums[i - 1]!)
+
+  const specs = [
+    { key: 'le-20', label: '≤−20', test: (d: number) => d <= -20 },
+    { key: '-20~-10', label: '−20~−10', test: (d: number) => d > -20 && d <= -10 },
+    { key: '-10~-5', label: '−10~−5', test: (d: number) => d > -10 && d <= -5 },
+    { key: '-5~0', label: '−5~0', test: (d: number) => d > -5 && d < 0 },
+    { key: '0', label: '0', test: (d: number) => d === 0 },
+    { key: '0~5', label: '0~5', test: (d: number) => d > 0 && d < 5 },
+    { key: '5~10', label: '5~10', test: (d: number) => d >= 5 && d < 10 },
+    { key: '10~20', label: '10~20', test: (d: number) => d >= 10 && d < 20 },
+    { key: 'ge20', label: '≥20', test: (d: number) => d >= 20 },
+  ]
+  const bucketRows = specs
+    .map(spec => {
+      const values: number[] = []
+      for (let i = 1; i < diffs.length; i += 1) {
+        if (!spec.test(diffs[i - 1]!)) continue
+        values.push(diffs[i]!)
+      }
+      const n = values.length
+      if (!n) return null
+      const mean = values.reduce((sum, value) => sum + value, 0) / n
+      const neg = values.filter(value => value < 0).length
+      return { key: spec.key, label: spec.label, n, mean, negRate: (100 * neg) / n }
+    })
+    .filter((row): row is { key: string, label: string, n: number, mean: number, negRate: number } => row !== null)
+
+  // 位置分层：验证反向不是「撞墙」造成的
+  const positions = [
+    { label: '下界 1–10', lo: 1, hi: 10 },
+    { label: '中间 11–39', lo: 11, hi: 39 },
+    { label: '上界 40–49', lo: 40, hi: 49 },
+  ].map(pos => {
+    let allHit = 0
+    let allDen = 0
+    let bigHit = 0
+    let bigDen = 0
+    for (let i = 1; i < diffs.length; i += 1) {
+      const prevNum = nums[i - 1]!
+      if (prevNum < pos.lo || prevNum > pos.hi) continue
+      const d0 = diffs[i - 1]!
+      const d1 = diffs[i]!
+      const reversed = (d0 > 0 && d1 < 0) || (d0 < 0 && d1 > 0)
+      allDen += 1
+      if (reversed) allHit += 1
+      if (Math.abs(d0) >= 15) {
+        bigDen += 1
+        if (reversed) bigHit += 1
+      }
+    }
+    return {
+      label: pos.label,
+      allRate: allDen ? (100 * allHit) / allDen : 0,
+      allDen,
+      bigRate: bigDen ? (100 * bigHit) / bigDen : 0,
+      bigDen,
+    }
+  })
+
+  // 当前：本期差落在哪个桶，对应下期方向与重心
+  const latestDiff = diffs[diffs.length - 1] ?? 0
+  const lastNum = nums[nums.length - 1] ?? 0
+  const spec = specs.find(item => item.test(latestDiff))
+  const row = spec ? bucketRows.find(item => item.key === spec.key) : undefined
+  const current = row
+    ? {
+        diff: latestDiff,
+        label: row.label,
+        n: row.n,
+        mean: row.mean,
+        negRate: row.negRate,
+        center: Math.round(lastNum + row.mean),
+        position: lastNum <= 10 ? '下界' : lastNum >= 40 ? '上界' : '中间',
+        strong: Math.abs(latestDiff) >= 15,
+      }
+    : null
+
+  return { count: nums.length, bucketRows, positions, current }
+})
+
+/** 差值双向条半宽：按 ±20 上限映射到 50% */
+function diffBarHalf(mean: number): string {
+  return `${Math.min(50, (Math.abs(mean) / 20) * 50)}%`
+}
+
+/**
  * 反弹区间 ∩ 回马枪生肖 的交集号：只作人工单挑选号参考。
  *
  * 条件：落在 reboundSignal 给的号码区间内、生肖属于回马枪组、且遗漏不在 21–69 死区。
@@ -3564,6 +3679,115 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
 
               <p class="mt-1.5 text-[10px] leading-relaxed text-slate-500">
                 两张图只用来说明：同尾连开与差值连开都低于理论值，没有可利用的规律。热力图不做，是因为 283 期摊到 100 个格子里每格不足 3 次，只会把噪声画成规律。
+              </p>
+            </div>
+
+            <!-- === 差值方向（只读）：本期差 → 下期方向与重心 === -->
+            <div
+              v-if="diffDirection.count >= 60"
+              class="relative overflow-hidden rounded-xl border-2 border-violet-300/25 bg-gradient-to-br from-violet-300/[0.07] via-white/[0.03] to-transparent px-3.5 py-3"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[14px] font-black tracking-widest text-white">差值方向 · 只读</span>
+                <span class="num rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-[11px] font-black text-slate-300">
+                  样本 {{ diffDirection.count }} 期
+                </span>
+                <span class="rounded border border-white/12 bg-white/5 px-1.5 py-0.5 text-[10px] font-bold text-slate-400">
+                  方向有信号 · 幅度不可预测
+                </span>
+              </div>
+
+              <!-- 当前结论 -->
+              <div
+                v-if="diffDirection.current"
+                class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-2.5 py-1.5"
+                :class="diffDirection.current.strong
+                  ? 'border-violet-300/40 bg-violet-300/10'
+                  : 'border-white/10 bg-white/[0.04]'"
+              >
+                <span class="text-[11px] font-bold text-slate-400">本期结论</span>
+                <span class="num text-[13px] font-black text-slate-100">
+                  当前差 {{ diffDirection.current.diff > 0 ? '+' : '' }}{{ diffDirection.current.diff }}
+                </span>
+                <span class="text-[11px] text-slate-500">落在 {{ diffDirection.current.label }} 桶</span>
+                <span class="text-[11px] text-slate-500">
+                  历史 n={{ diffDirection.current.n }}，下期均值
+                  <b :class="diffDirection.current.mean >= 0 ? 'text-rose-200' : 'text-sky-200'">
+                    {{ diffDirection.current.mean > 0 ? '+' : '' }}{{ diffDirection.current.mean.toFixed(2) }}
+                  </b>
+                  ，为负 {{ diffDirection.current.negRate.toFixed(1) }}%
+                </span>
+                <span class="rounded bg-violet-400/20 px-1.5 py-0.5 text-[11px] font-black text-violet-100">
+                  下期方向 {{ diffDirection.current.mean >= 0 ? '偏上' : '偏下' }} · 重心 {{ diffDirection.current.center }}
+                </span>
+                <span class="text-[10px] text-slate-500">
+                  本期号 {{ diffDirection.current.position }}区 ·
+                  {{ diffDirection.current.strong ? '强信号（|d|≥15）' : '弱信号（|d|<15）' }}
+                </span>
+              </div>
+
+              <div class="mt-2 grid gap-2.5 lg:grid-cols-2">
+                <!-- 左：本期差 → 下期均值（双向条） -->
+                <div class="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-2">
+                  <div class="flex items-baseline justify-between gap-1">
+                    <span class="text-[12px] font-black text-slate-200">本期差 → 下期差均值</span>
+                    <span class="text-[9px] text-slate-500">中轴 0 · 红正蓝负</span>
+                  </div>
+                  <div class="mt-1.5 space-y-[3px]">
+                    <div v-for="row in diffDirection.bucketRows" :key="`bucket-${row.key}`" class="flex items-center gap-1.5">
+                      <span class="num w-12 shrink-0 text-[10px] font-black text-slate-400">{{ row.label }}</span>
+                      <div class="relative h-2 min-w-0 flex-1 rounded-full bg-white/[0.07]">
+                        <span class="absolute inset-y-0 left-1/2 w-px bg-white/30" />
+                        <div
+                          class="absolute inset-y-0 rounded-sm"
+                          :class="row.mean >= 0 ? 'bg-rose-400/80' : 'bg-sky-400/80'"
+                          :style="row.mean >= 0
+                            ? { left: '50%', width: diffBarHalf(row.mean) }
+                            : { right: '50%', width: diffBarHalf(row.mean) }"
+                        />
+                      </div>
+                      <span
+                        class="num w-11 shrink-0 text-right text-[10px] font-bold"
+                        :class="row.mean >= 0 ? 'text-rose-200' : 'text-sky-200'"
+                      >{{ row.mean > 0 ? '+' : '' }}{{ row.mean.toFixed(1) }}</span>
+                      <span class="num w-9 shrink-0 text-right text-[9px] text-slate-500">n{{ row.n }}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 右：位置分层的反向率（排除撞墙假象） -->
+                <div class="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-2">
+                  <div class="flex items-baseline justify-between gap-1">
+                    <span class="text-[12px] font-black text-slate-200">位置分层反向率</span>
+                    <span class="text-[9px] text-slate-500">灰=全体 · 紫=大幅(|d|≥15)</span>
+                  </div>
+                  <div class="mt-1.5 space-y-2">
+                    <div v-for="pos in diffDirection.positions" :key="`pos-${pos.label}`">
+                      <div class="flex items-baseline justify-between">
+                        <span class="text-[10px] font-bold text-slate-400">{{ pos.label }}</span>
+                        <span class="num text-[9px] text-slate-500">
+                          全体 {{ pos.allRate.toFixed(1) }}%（{{ pos.allDen }}） ·
+                          大幅 <b :class="pos.bigRate >= 80 ? 'text-violet-200' : 'text-slate-300'">{{ pos.bigRate.toFixed(1) }}%</b>（{{ pos.bigDen }}）
+                        </span>
+                      </div>
+                      <div class="mt-0.5 space-y-[2px]">
+                        <div class="h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
+                          <div class="h-full rounded-full bg-slate-400/50" :style="{ width: `${pos.allRate}%` }" />
+                        </div>
+                        <div class="h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
+                          <div class="h-full rounded-full bg-violet-400/80" :style="{ width: `${pos.bigRate}%` }" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <p class="mt-1.5 text-[9px] leading-relaxed text-slate-500">
+                    中间区反而最强，说明反向不是「撞到 1 / 49 的墙」造成的。撞墙只解释上下界。
+                  </p>
+                </div>
+              </div>
+
+              <p class="mt-1.5 text-[10px] leading-relaxed text-slate-500">
+                方向能用（大幅后约 86% 反向），幅度不能用——用桶均值预测具体号码只有 1.01%，比随机 2.04% 还差。所以这里只给方向和重心，不给单号。
               </p>
             </div>
 
