@@ -3210,7 +3210,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               <div class="mt-2 rounded-lg border border-emerald-400/30 bg-emerald-400/[0.08] px-2.5 py-2">
                 <div class="flex flex-wrap items-baseline gap-2">
                   <span class="text-[11px] font-bold text-emerald-200">综合前 3 · 排除死区</span>
-                  <span class="text-[10px] text-slate-500">走步 1.59×（z=1.80）· 前 8 名会退化到随机，别往下看</span>
+                  <span class="text-[10px] text-slate-500">走步 1.59×（z=1.95，ROI +53%）· 前 8 名会退化到随机，别往下看</span>
                 </div>
                 <div class="mt-1 flex flex-wrap items-center gap-1.5">
                   <div
