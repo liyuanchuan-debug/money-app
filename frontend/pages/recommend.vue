@@ -954,10 +954,25 @@ const bandNumbers = computed(() => {
   groups.cold.sort(byGap)
   return groups
 })
+/**
+ * 生肖筛选：点某个生肖只看它的号，并按当前遗漏天数排序。
+ * 默认由浅到深（遗漏小的在前），可切换成由深到浅。与段筛选叠加时会重置为「全部」段。
+ * 只读展示，不参与选号。
+ */
+const zodiacFilter = ref<string | null>(null)
+const zodiacSortDesc = ref(false)
+
 const bandList = computed(() => {
   const groups = bandNumbers.value
-  if (bandFilter.value === 'all') return [...groups.active, ...groups.dead, ...groups.cold]
-  return groups[bandFilter.value]
+  let list = bandFilter.value === 'all'
+    ? [...groups.active, ...groups.dead, ...groups.cold]
+    : [...groups[bandFilter.value]]
+  if (zodiacFilter.value) {
+    list = list.filter(item => heatZodiacLabelByNumber.value.get(item.number) === zodiacFilter.value)
+    const dir = zodiacSortDesc.value ? -1 : 1
+    list.sort((a, b) => ((a.days ?? 9999) - (b.days ?? 9999)) * dir || a.number - b.number)
+  }
+  return list
 })
 const bandFilterOptions = computed(() => [
   { key: 'all' as const, label: '全部', count: 49 },
@@ -965,6 +980,26 @@ const bandFilterOptions = computed(() => [
   { key: 'dead' as const, label: '死区 21–69', count: bandNumbers.value.dead.length },
   { key: 'cold' as const, label: '极寒 ≥70', count: bandNumbers.value.cold.length },
 ])
+
+const zodiacOptions = computed(() => {
+  const order: string[] = []
+  const counts = new Map<string, number>()
+  for (let n = 1; n <= 49; n += 1) {
+    const label = heatZodiacLabelByNumber.value.get(n)
+    if (!label) continue
+    if (!counts.has(label)) order.push(label)
+    counts.set(label, (counts.get(label) ?? 0) + 1)
+  }
+  return order.map(label => ({ label, count: counts.get(label) ?? 0 }))
+})
+function toggleZodiac(label: string) {
+  if (zodiacFilter.value === label) {
+    zodiacFilter.value = null
+    return
+  }
+  zodiacFilter.value = label
+  bandFilter.value = 'all'
+}
 
 /**
  * 反弹区间 ∩ 回马枪生肖 的交集号：只作人工单挑选号参考。
@@ -3214,6 +3249,39 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   </button>
                 </div>
 
+                <!-- 生肖筛选：点生肖 → 只看该生肖的号并按遗漏排序（默认由浅到深） -->
+                <div class="mt-1.5 flex flex-wrap items-center gap-1">
+                  <span class="mr-1 text-[11px] font-bold text-slate-400">生肖</span>
+                  <button
+                    v-for="option in zodiacOptions"
+                    :key="`zodiac-${option.label}`"
+                    type="button"
+                    class="rounded-lg border px-1.5 py-0.5 text-[11px] font-black transition-colors"
+                    :class="zodiacFilter === option.label
+                      ? 'border-emerald-300/60 bg-emerald-400/20 text-emerald-100'
+                      : 'border-white/12 bg-white/5 text-slate-400 hover:bg-white/10'"
+                    @click="toggleZodiac(option.label)"
+                  >
+                    {{ option.label }}
+                    <span class="num ml-0.5 opacity-60">{{ option.count }}</span>
+                  </button>
+                  <template v-if="zodiacFilter">
+                    <button
+                      type="button"
+                      class="rounded-lg border border-white/25 bg-white/10 px-1.5 py-0.5 text-[11px] font-black text-slate-200"
+                      @click="zodiacSortDesc = !zodiacSortDesc"
+                    >遗漏{{ zodiacSortDesc ? '由深到浅 ↓' : '由浅到深 ↑' }}</button>
+                    <button
+                      type="button"
+                      class="rounded-lg border border-white/12 bg-white/5 px-1.5 py-0.5 text-[11px] font-black text-slate-400"
+                      @click="zodiacFilter = null"
+                    >清除</button>
+                    <span class="text-[10px] font-bold text-emerald-200/80">
+                      {{ zodiacFilter }} · {{ bandList.length }} 个号
+                    </span>
+                  </template>
+                </div>
+
                 <div class="mt-2 grid grid-cols-7 gap-1">
                   <div
                     v-for="item in bandList"
@@ -3245,7 +3313,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   </div>
                 </div>
                 <p class="mt-1 text-[10px] text-slate-500">
-                  红 = 活跃（热）；琥珀 = 死区（票面禁选）；天蓝 = 极寒（冷）；绿圈 = 在票内。下排数字 = 当前遗漏天数。
+                  红 = 活跃（热）；琥珀 = 死区（票面禁选）；天蓝 = 极寒（冷）；绿圈 = 在票内。下排数字 = 当前遗漏天数。点生肖 = 只看该生肖的号，并按遗漏天数排序。
                 </p>
               </div>
 
