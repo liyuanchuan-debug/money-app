@@ -245,6 +245,18 @@ function scanBarWidth(score: number): string {
 }
 
 /**
+ * 票面号码的连推期数：该号连续出现在票面多少期（含本期）。
+ * 后端从最新一期往前重算票面，只读展示，不参与选号、不改金额。
+ */
+const { data: streakData } = await useAsyncData('recommend-ticket-streak', () =>
+  api.ticketStreak().catch(() => null),
+)
+const streakMap = computed<Record<string, number>>(() => streakData.value?.streaks ?? {})
+function streakOf(number: number | string): number {
+  return Number(streakMap.value[String(number)] ?? 1)
+}
+
+/**
  * 人工加号位：人手动填 1–3 个号（主号 6 + 备选各 3，单期 ≤12 元），
  * 只记账、不进票面。目的是让「人脑判断」也进账本，几十期后可对比命中率。
  */
@@ -4477,6 +4489,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                             <span class="text-slate-600">·</span>
                             <span class="text-slate-400">差值 {{ pick.diff }}</span>
                             <span v-if="pick.heavy_label" class="ml-1 rounded bg-amber-500/20 px-1 py-[1px] text-[11px] font-bold text-amber-200">{{ pick.heavy_label }}</span>
+                            <span v-if="streakOf(pick.number) >= 2" class="rounded bg-violet-500/25 px-1 py-[1px] text-[10px] font-black text-violet-200">连推{{ streakOf(pick.number) }}期</span>
                           </div>
                           <p v-if="pick.reason" class="mt-1 text-[12px] leading-tight text-slate-300" :title="pick.reason">{{ pick.reason }}</p>
                         </div>
@@ -4515,6 +4528,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                         <div class="flex items-center gap-1 text-[12px] font-semibold text-slate-200">
                           <span>{{ pickZodiac(pick) || '—' }}</span>
                           <span v-if="pick.heavy_label" class="rounded bg-sky-500/20 px-1 py-[1px] text-[8px] font-bold text-sky-200">{{ pick.heavy_label }}</span>
+                          <span v-if="streakOf(pick.number) >= 2" class="rounded bg-violet-500/25 px-1 py-[1px] text-[9px] font-black text-violet-200">连推{{ streakOf(pick.number) }}</span>
                         </div>
                         <p v-if="pick.reason" class="mt-0.5 text-[12px] leading-tight text-slate-300" :title="pick.reason">{{ pick.reason }}</p>
                       </div>
@@ -4561,6 +4575,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                           <div class="flex items-center gap-1.5 text-[12px]">
                             <span class="font-bold text-emerald-100">{{ pickZodiac(pick) || '—' }}</span>
                             <span v-if="pick.heavy_label" class="rounded border border-amber-400/50 bg-amber-500/10 px-1 py-[1px] text-[11px] font-black text-amber-300">{{ pick.heavy_label }}</span>
+                            <span v-if="streakOf(pick.number) >= 2" class="rounded bg-violet-500/25 px-1 py-[1px] text-[10px] font-black text-violet-200">连推{{ streakOf(pick.number) }}期</span>
                             <span v-if="pick.heavy_label" class="text-[12px] font-bold text-amber-400">+{{ pick.add_amount }}元</span>
                           </div>
                           <div class="mt-0.5 text-[12px] font-medium leading-snug text-emerald-300/70">
@@ -4610,7 +4625,10 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                         </div>
                       </div>
                       <div class="min-w-0 flex-1">
-                        <div class="text-[12px] font-black tracking-wide text-amber-200">{{ pick.heavy_label }}</div>
+                        <div class="flex items-center gap-1 text-[12px] font-black tracking-wide text-amber-200">
+                          <span>{{ pick.heavy_label }}</span>
+                          <span v-if="streakOf(pick.number) >= 2" class="rounded bg-violet-500/25 px-1 py-[1px] text-[10px] font-black text-violet-200">连推{{ streakOf(pick.number) }}期</span>
+                        </div>
                         <p class="mt-0.5 truncate text-[12px] text-slate-400">{{ pick.heavy_reason }}</p>
                       </div>
                       <div class="shrink-0 text-right">

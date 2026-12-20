@@ -34,6 +34,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
@@ -50,6 +52,7 @@ from services import (
     precision_signals as precision,
     scan_ledger,
     single_pick,
+    ticket_streak,
 )
 from services.pick_ticket import (
     TicketDataError,
@@ -196,6 +199,23 @@ async def get_signal_scan(actor=Depends(require_vip)):
     except Exception as exc:  # pragma: no cover - 罕见计算异常
         raise HTTPException(
             status_code=502, detail=f"信号扫描失败：{type(exc).__name__}: {exc}"
+        ) from exc
+
+
+@router.get("/streak")
+async def get_ticket_streak(actor=Depends(require_vip)):
+    """票面号码的连推期数：当前票面的号连续在票面出现了多少期（含本期）。
+
+    只读展示：不参与选号、不改金额、不影响倍数与执行建议。
+    计算要重算最近若干期票面，放到线程里跑，避免阻塞事件循环。
+    """
+    draws, settings = await _draws_and_settings(actor)
+    rows = _single_rows(draws)
+    try:
+        return await asyncio.to_thread(ticket_streak.report, rows, settings)
+    except Exception as exc:  # pragma: no cover - 罕见计算异常
+        raise HTTPException(
+            status_code=502, detail=f"连推期数计算失败：{type(exc).__name__}: {exc}"
         ) from exc
 
 

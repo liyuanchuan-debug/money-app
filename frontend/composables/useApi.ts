@@ -964,6 +964,15 @@ export interface SignalScanResult {
   caveat: string
 }
 
+/** 票面号码连推期数：当前票面的号连续出现了多少期（含本期）；只读展示 */
+export interface TicketStreakResult {
+  target_period: number | null
+  streaks: Record<string, number>
+  max: number
+  lookback: number
+  note: string
+}
+
 /** 单挑号（手动摇号）：一路收敛打分选出的唯一号码，只作人工参考 */
 export interface SinglePickCandidate {
   number: number
@@ -1913,6 +1922,9 @@ export function useApi() {
 
     /** 规律信号扫描：50 条规律的候选号 + 普查效力；只读、不参与选号 */
     signalScan: () => apiFetch<SignalScanResult>('/api/pick/signals'),
+
+    /** 票面号码连推期数：连续出现在票面多少期（含本期）；只读、不参与选号 */
+    ticketStreak: () => apiFetch<TicketStreakResult>('/api/pick/streak'),
 
     /** 单挑号：本期是否已摇定 + 未摇时的预览 + 前向命中统计；只读 */
     singlePick: () => apiFetch<SinglePickResult>('/api/pick/single'),
