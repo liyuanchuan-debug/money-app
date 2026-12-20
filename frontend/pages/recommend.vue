@@ -214,6 +214,36 @@ async function shakeSinglePick() {
 }
 
 /**
+ * 规律信号扫描（只看不做）：50 条结构性规律的候选号 + 全量普查效力。
+ * 综合分只让「样本 ≥50 且确认正收益」的信号参与，且只有前 3 名有走步信息量
+ * （top8 已退化到随机 1.06×）；不参与选号、不改金额、不影响倍数。
+ */
+const { data: signalScan } = await useAsyncData('recommend-signal-scan', () =>
+  api.signalScan().catch(() => null),
+)
+const scanCounts = computed(() => signalScan.value?.counts ?? null)
+const scanTop3 = computed(() => signalScan.value?.top_nodead ?? [])
+const scanTop5 = computed(() => signalScan.value?.top ?? [])
+const scanNumbers = computed(() => signalScan.value?.numbers ?? [])
+const scanSignalList = computed(() => signalScan.value?.signals ?? [])
+const scanShowNegative = ref(false)
+const scanVisibleSignals = computed(() =>
+  scanSignalList.value.filter(item => scanShowNegative.value || item.tier !== 'negative'),
+)
+const scanNegativeCount = computed(() =>
+  scanSignalList.value.filter(item => item.tier === 'negative').length,
+)
+const scanMaxScore = computed(() => {
+  const values = scanNumbers.value.map(row => row.score)
+  return values.length ? Math.max(...values, 0.01) : 0.01
+})
+
+function scanBarWidth(score: number): string {
+  if (!score) return '0%'
+  return `${Math.max(2, Math.min(100, Math.round((score / scanMaxScore.value) * 100)))}%`
+}
+
+/**
  * 人工加号位：人手动填 1–3 个号（主号 6 + 备选各 3，单期 ≤12 元），
  * 只记账、不进票面。目的是让「人脑判断」也进账本，几十期后可对比命中率。
  */
@@ -3106,6 +3136,160 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 实测对下一期<b class="text-slate-300">没有预测力</b>（走前 AUC≈0.55，风格换票相对基准 ±0），
                 只作你人工判断的参照，不参与选号、不改金额。
               </p>
+            </div>
+
+            <!-- === 规律信号（只看不做）：50 条结构性规律的候选号与普查效力 === -->
+            <div
+              v-if="signalScan && signalScan.data_status === 'OK'"
+              class="relative overflow-hidden rounded-xl border-2 border-emerald-300/25 bg-gradient-to-br from-emerald-300/[0.08] via-white/[0.03] to-transparent px-3.5 py-3"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[14px] font-black tracking-widest text-white">规律信号 · 只看不做</span>
+                <span class="num rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-[11px] font-black text-slate-300">
+                  {{ scanCounts?.total ?? 0 }} 条规律
+                </span>
+                <span class="num rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-[11px] font-black text-slate-300">
+                  本期触发 {{ scanCounts?.triggered ?? 0 }}
+                </span>
+                <span class="num rounded border border-emerald-400/40 bg-emerald-400/10 px-1.5 py-0.5 text-[11px] font-black text-emerald-200">
+                  正收益 {{ scanCounts?.positive ?? 0 }} · 计分 {{ scanCounts?.scored ?? 0 }}
+                </span>
+                <span class="num ml-auto text-[10px] text-slate-500">第 {{ signalScan.target_period }} 期</span>
+              </div>
+
+              <!-- 综合前 3（排除死区）+ 全池前 5 -->
+              <div class="mt-2 rounded-lg border border-emerald-400/30 bg-emerald-400/[0.08] px-2.5 py-2">
+                <div class="flex flex-wrap items-baseline gap-2">
+                  <span class="text-[11px] font-bold text-emerald-200">综合前 3 · 排除死区</span>
+                  <span class="text-[10px] text-slate-500">走步 1.59×（z=1.80）· 前 8 名会退化到随机，别往下看</span>
+                </div>
+                <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                  <div
+                    v-for="row in scanTop3"
+                    :key="`scan-top3-${row.number}`"
+                    class="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-2 py-1"
+                  >
+                    <span class="num text-[16px] font-black text-white">{{ pad(row.number) }}</span>
+                    <span class="num text-[10px] font-black text-emerald-300">{{ row.score.toFixed(2) }}</span>
+                    <span class="text-[9px] text-slate-500">{{ row.signals.length }} 条</span>
+                    <span v-if="row.in_ticket" class="rounded bg-emerald-400/20 px-1 text-[9px] font-black text-emerald-200">票内</span>
+                  </div>
+                  <span v-if="!scanTop3.length" class="text-[11px] text-slate-500">本期无超过阈值的信号</span>
+                </div>
+                <div class="mt-1.5 flex flex-wrap items-center gap-1">
+                  <span class="text-[10px] text-slate-500">全池前 5：</span>
+                  <span
+                    v-for="row in scanTop5"
+                    :key="`scan-top5-${row.number}`"
+                    class="num rounded bg-white/10 px-1.5 py-0.5 text-[11px] font-black text-slate-200"
+                  >
+                    {{ pad(row.number) }}<span class="ml-1 text-[9px] text-slate-500">{{ row.score.toFixed(2) }}</span>
+                  </span>
+                  <span v-if="!scanTop5.length" class="text-[10px] text-slate-500">—</span>
+                </div>
+              </div>
+
+              <!-- 49 格：号 / 遗漏 / 信号数 / 浓度条 -->
+              <div class="mt-2 grid grid-cols-7 gap-1">
+                <div
+                  v-for="row in scanNumbers"
+                  :key="`scan-cell-${row.number}`"
+                  class="relative flex flex-col items-center rounded-md border px-[2px] pb-1 pt-0.5"
+                  :class="[
+                    row.in_ticket
+                      ? 'ring-2 ring-emerald-300 ring-offset-1 ring-offset-slate-950'
+                      : row.score > 0
+                        ? 'ring-1 ring-emerald-300/40'
+                        : '',
+                    row.gap >= 70
+                      ? 'border-sky-400/30 bg-sky-400/10'
+                      : row.gap >= 21
+                        ? 'border-amber-400/30 bg-amber-400/10'
+                        : 'border-rose-400/30 bg-rose-400/10',
+                  ]"
+                  :title="`${pad(row.number)} · 遗漏 ${row.gap} 天 · ${row.signals.length} 条信号${row.in_ticket ? ' · 在票内' : ''}`"
+                >
+                  <span
+                    v-if="row.in_ticket"
+                    class="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-emerald-300 shadow"
+                  />
+                  <span
+                    class="num text-[12px] font-black"
+                    :class="row.gap >= 70 ? 'text-sky-100' : row.gap >= 21 ? 'text-amber-100' : 'text-rose-100'"
+                  >{{ pad(row.number) }}</span>
+                  <span class="num text-[9px] leading-none text-slate-500">{{ row.gap }}</span>
+                  <span
+                    class="num mt-0.5 text-[9px] font-black leading-none"
+                    :class="row.signals.length ? 'text-slate-200' : 'text-slate-700'"
+                  >{{ row.signals.length }}</span>
+                  <div class="mt-0.5 h-1 w-full overflow-hidden rounded bg-white/10">
+                    <div class="h-full rounded bg-emerald-300" :style="{ width: scanBarWidth(row.score) }" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- 本期触发的规律清单 -->
+              <div class="mt-2.5 border-t border-white/10 pt-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-[11px] font-bold text-slate-400">本期触发的规律</span>
+                  <span class="text-[10px] text-slate-600">按历史倍数降序 · 只有标「计分」的进综合分</span>
+                  <button
+                    type="button"
+                    class="ml-auto rounded-lg border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] font-black text-slate-300 hover:bg-white/10"
+                    @click="scanShowNegative = !scanShowNegative"
+                  >
+                    {{ scanShowNegative ? '隐藏负收益' : `显示负收益 ${scanNegativeCount} 条` }}
+                  </button>
+                </div>
+                <div class="mt-1.5 space-y-1">
+                  <div
+                    v-for="item in scanVisibleSignals"
+                    :key="item.key"
+                    class="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border px-2 py-1"
+                    :class="item.tier === 'positive'
+                      ? 'border-emerald-400/25 bg-emerald-400/[0.07]'
+                      : item.tier === 'negative'
+                        ? 'border-rose-400/25 bg-rose-400/[0.06]'
+                        : 'border-white/10 bg-white/[0.03]'"
+                  >
+                    <span
+                      class="w-[92px] shrink-0 text-[11px] font-black"
+                      :class="item.tier === 'positive'
+                        ? 'text-emerald-200'
+                        : item.tier === 'negative' ? 'text-rose-200' : 'text-slate-300'"
+                    >{{ item.label }}</span>
+                    <span class="rounded bg-white/10 px-1 text-[9px] font-black text-slate-400">{{ item.family }}</span>
+                    <span class="num text-[12px] font-black text-white">
+                      {{ item.numbers.map((n) => pad(n)).join(' ') }}
+                    </span>
+                    <span
+                      v-if="item.scored"
+                      class="rounded bg-emerald-400/20 px-1 text-[9px] font-black text-emerald-200"
+                    >计分</span>
+                    <span
+                      v-else-if="item.stats && item.stats.n < 50"
+                      class="rounded bg-white/10 px-1 text-[9px] font-black text-slate-500"
+                    >样本不足</span>
+                    <span
+                      class="num ml-auto text-[11px] font-black"
+                      :class="!item.stats
+                        ? 'text-slate-600'
+                        : item.stats.lift > 1.1 ? 'text-emerald-300' : item.stats.lift < 0.9 ? 'text-rose-300' : 'text-slate-400'"
+                    >{{ item.stats ? `${item.stats.lift.toFixed(2)}×` : '—' }}</span>
+                    <span class="num w-12 text-right text-[10px] text-slate-500">
+                      z {{ item.stats ? item.stats.z.toFixed(2) : '—' }}
+                    </span>
+                    <span class="num w-12 text-right text-[10px] text-slate-600">
+                      n {{ item.stats ? item.stats.n : '—' }}
+                    </span>
+                  </div>
+                </div>
+                <p class="mt-1.5 text-[10px] leading-relaxed text-slate-500">{{ signalScan.caveat }}</p>
+                <p class="mt-1 text-[10px] leading-relaxed text-slate-600">
+                  格内上＝号、中＝当前遗漏天数、下＝被几条规律同时指向，底部绿条＝综合浓度；绿圈＝在 8 码票内。
+                  本面板不改票面、不改金额、不影响倍数与执行建议。
+                </p>
+              </div>
             </div>
 
             <!-- 手动参考未触发时的低调备忘（触发时的通栏在页面顶部） -->

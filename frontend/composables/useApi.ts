@@ -893,6 +893,55 @@ export interface PrecisionResult {
   rules: { repeat_window: number; min_step: number; step_lookback: number; match_tolerance: number }
 }
 
+/** 规律信号扫描：50 条结构性规律的候选号 + 全量普查效力；只作人工参考 */
+export interface SignalScanStats {
+  n: number
+  hits: number
+  rate: number
+  base: number
+  lift: number
+  z: number
+}
+
+export interface SignalScanItem {
+  key: string
+  label: string
+  family: string
+  numbers: number[]
+  in_ticket: boolean[]
+  tier: 'positive' | 'neutral' | 'negative'
+  /** 是否进入综合分（样本 ≥50 且确认正收益） */
+  scored: boolean
+  stats: SignalScanStats | null
+}
+
+export interface SignalScanNumber {
+  number: number
+  gap: number
+  score: number
+  signals: string[]
+  in_ticket: boolean
+}
+
+export interface SignalScanResult {
+  data_status: 'OK' | 'INSUFFICIENT'
+  target_period: number
+  signals: SignalScanItem[]
+  numbers: SignalScanNumber[]
+  /** 全池综合前 5 */
+  top: SignalScanNumber[]
+  /** 排除 21–69 死区后的综合前 3 */
+  top_nodead: SignalScanNumber[]
+  counts: {
+    total: number
+    triggered: number
+    scored: number
+    positive: number
+    negative: number
+  }
+  caveat: string
+}
+
 /** 单挑号（手动摇号）：一路收敛打分选出的唯一号码，只作人工参考 */
 export interface SinglePickCandidate {
   number: number
@@ -1839,6 +1888,9 @@ export function useApi() {
 
     /** 精准算号（实验）：固定规则的下一期候选 + 前向统计；不参与投注 */
     precision: () => apiFetch<PrecisionResult>('/api/pick/precision'),
+
+    /** 规律信号扫描：50 条规律的候选号 + 普查效力；只读、不参与选号 */
+    signalScan: () => apiFetch<SignalScanResult>('/api/pick/signals'),
 
     /** 单挑号：本期是否已摇定 + 未摇时的预览 + 前向命中统计；只读 */
     singlePick: () => apiFetch<SinglePickResult>('/api/pick/single'),
