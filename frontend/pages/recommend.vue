@@ -814,15 +814,25 @@ const marketStyle = computed(() => {
   }
   if (window.length < 3) return empty
 
-  // 每期开奖号「被开出前」的遗漏：同号上一次出现的日期差（由旧到新扫一遍）
+  // 每期开奖号「被开出前」的遗漏：锚点是**上一期开奖日**（与后端 omissions 同口径），
+  // 不能用本期开奖日，否则系统性地多算一期间隔，段位与回测对不上。
   const gapByIndex = new Map<number, number>()
   const seen = new Map<number, number>()
+  const oldest = rows.length ? parseDrawDayUtc(rows[rows.length - 1].draw_date ?? '') : null
   for (let i = rows.length - 1; i >= 0; i -= 1) {
     const num = Number(rows[i].special_number)
     const ms = parseDrawDayUtc(rows[i].draw_date ?? '')
     if (!Number.isFinite(num) || ms == null) continue
-    const prev = seen.get(num)
-    if (prev != null) gapByIndex.set(i, Math.max(0, Math.round((ms - prev) / 86_400_000)))
+    const anchor = i + 1 < rows.length ? parseDrawDayUtc(rows[i + 1].draw_date ?? '') : null
+    if (anchor != null) {
+      const prev = seen.get(num)
+      if (prev != null) {
+        gapByIndex.set(i, Math.max(0, Math.round((anchor - prev) / 86_400_000)))
+      } else if (oldest != null) {
+        // 从未开出过：从最早一期起算（与后端「未开出 = 起算日 + 1」同口径）
+        gapByIndex.set(i, Math.max(0, Math.round((anchor - oldest) / 86_400_000)) + 1)
+      }
+    }
     seen.set(num, ms)
   }
 
@@ -906,9 +916,47 @@ const marketStyle = computed(() => {
   }
   const runStartPeriod = runs.length ? runs[runs.length - 1]!.fromPeriod : 0
   const prevRun = runs.length > 1 ? runs[runs.length - 2]! : null
-  // 历史参考（本池实测，条件概率：连开 N 期死区后，下期仍开死区）
+  // 历史参考（本池实测）：连开 N 期死区后，下期是否仍开死区。
+  // 用与「当前状态」完全相同的遗漏口径全量现算，不写死数字（写死会随数据增长失真）。
+  const fullBands: string[] = []
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const gap = gapByIndex.get(i)
+    // 首次出现的号按极寒处理（与后端 omissions 同口径）
+    fullBands.push(gap == null ? 'cold' : gap <= 20 ? 'active' : gap <= 69 ? 'dead' : 'cold')
+  }
+  const refGroups: Record<'1' | '2' | '3', { denom: number, hit: number }> = {
+    '1': { denom: 0, hit: 0 },
+    '2': { denom: 0, hit: 0 },
+    '3': { denom: 0, hit: 0 },
+  }
+  let prevDead = 0
+  for (let i = 0; i < fullBands.length; i += 1) {
+    if (prevDead >= 1) {
+      const hit = fullBands[i] === 'dead' ? 1 : 0
+      if (prevDead === 1) {
+        refGroups['1'].denom += 1
+        refGroups['1'].hit += hit
+      }
+      if (prevDead >= 2) {
+        refGroups['2'].denom += 1
+        refGroups['2'].hit += hit
+      }
+      if (prevDead >= 3) {
+        refGroups['3'].denom += 1
+        refGroups['3'].hit += hit
+      }
+    }
+    prevDead = fullBands[i] === 'dead' ? prevDead + 1 : 0
+  }
+  const refText = (key: '1' | '2' | '3'): string => {
+    const group = refGroups[key]
+    if (!group.denom) return ''
+    const rate = (100 * group.hit) / group.denom
+    return `${rate >= 10 ? rate.toFixed(0) : rate.toFixed(1)}%（${group.denom} 次）`
+  }
+  // 文案写的是「连 ≥N」，所以 streak=2 用「已连 ≥2 期」组，streak≥3 用「已连 ≥3 期」组
   const streakRef = firstBand === 'dead'
-    ? (streak >= 3 ? '0%（7 次）' : streak === 2 ? '25%（28 次）' : '43%（65 次）')
+    ? (streak >= 3 ? refText('3') : streak === 2 ? refText('2') : refText('1'))
     : ''
   return {
     total,
