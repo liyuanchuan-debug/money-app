@@ -1140,6 +1140,87 @@ const patternCheck = computed(() => {
   }
 })
 
+/**
+ * 下期尾概率：给定上期尾，统计历史上该尾之后下期各尾的条件频率。
+ * 与 .tmp-wave/tail_trans.py 同口径，附卡方与所需样本量，避免把噪声当成概率优势。
+ */
+const tailNext = computed(() => {
+  const rows = normalizeDraws(patternDraws.value ?? rawDraws.value)
+  const nums = rows
+    .slice()
+    .reverse()
+    .map(row => Number(row.special_number))
+    .filter(n => Number.isFinite(n))
+  const empty = {
+    count: 0,
+    lastTail: 0,
+    sample: 0,
+    groups: [] as Array<{ tail: number, obs: number, freq: number, mul: number, z: number }>,
+    chi: 0,
+    crit: 16.92,
+    significant: false,
+    need: 282,
+  }
+  if (nums.length < 20) return empty
+
+  const trans = Array.from({ length: 10 }, () => new Array<number>(10).fill(0))
+  for (let i = 1; i < nums.length; i += 1) {
+    trans[nums[i - 1]! % 10]![nums[i]! % 10] += 1
+  }
+  const rowTot = trans.map(row => row.reduce((sum, v) => sum + v, 0))
+  const colTot = Array.from({ length: 10 }, (_, t) =>
+    trans.reduce((sum, row) => sum + (row[t] ?? 0), 0))
+  const total = rowTot.reduce((sum, v) => sum + v, 0)
+  const lastTail = nums[nums.length - 1]! % 10
+  const sample = rowTot[lastTail] ?? 0
+  if (!sample || !total) return { ...empty, count: nums.length, lastTail }
+
+  const groups = Array.from({ length: 10 }, (_, t) => {
+    const obs = trans[lastTail]![t] ?? 0
+    const exp = sample * ((colTot[t] ?? 0) / total)
+    const p = exp / sample
+    const se = Math.sqrt(sample * p * (1 - p))
+    return {
+      tail: t,
+      obs,
+      freq: (100 * obs) / sample,
+      mul: exp > 0 ? obs / exp : 0,
+      z: se > 0 ? (obs - exp) / se : 0,
+    }
+  }).sort((a, b) => b.freq - a.freq || a.tail - b.tail)
+
+  let chi = 0
+  for (let t = 0; t < 10; t += 1) {
+    const exp = sample * ((colTot[t] ?? 0) / total)
+    if (exp > 0) chi += ((trans[lastTail]![t] ?? 0) - exp) ** 2 / exp
+  }
+  // 分辨 1.5× 偏差（0.10 → 0.15，α=0.05，power=0.8）所需样本量
+  const need = Math.ceil(((1.96 + 0.84) ** 2 * 0.1 * 0.9) / 0.05 ** 2)
+
+  return {
+    count: nums.length,
+    lastTail,
+    sample,
+    groups,
+    chi,
+    crit: 16.92,
+    significant: chi >= 16.92,
+    need,
+  }
+})
+
+/** 下期尾条形宽度：按 25% 上限映射 */
+function tailNextWidth(freq: number): string {
+  return `${Math.max(1, Math.min(100, (freq / 25) * 100))}%`
+}
+
+/** 下期尾条形配色：明显高于随机才用亮色 */
+function tailNextBarClass(mul: number): string {
+  if (mul >= 1.2) return 'bg-cyan-300/80'
+  if (mul >= 1) return 'bg-cyan-400/50'
+  return 'bg-slate-500/50'
+}
+
 /** 尾连开条形宽度：固定按 20% 上限映射，便于与基准竖线比较 */
 function tailBarWidth(rate: number): string {
   return `${Math.max(1, Math.min(100, (rate / 20) * 100))}%`
@@ -3679,6 +3760,65 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
 
               <p class="mt-1.5 text-[10px] leading-relaxed text-slate-500">
                 两张图只用来说明：同尾连开与差值连开都低于理论值，没有可利用的规律。热力图不做，是因为 283 期摊到 100 个格子里每格不足 3 次，只会把噪声画成规律。
+              </p>
+            </div>
+
+            <!-- === 下期尾概率（只读）：给定上期尾的条件分布 === -->
+            <div
+              v-if="tailNext.sample > 0"
+              class="relative overflow-hidden rounded-xl border-2 border-cyan-300/25 bg-gradient-to-br from-cyan-300/[0.07] via-white/[0.03] to-transparent px-3.5 py-3"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[14px] font-black tracking-widest text-white">下期尾概率 · 只读</span>
+                <span class="num rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-[11px] font-black text-slate-300">
+                  上期尾 {{ tailNext.lastTail }} · 历史 {{ tailNext.sample }} 次
+                </span>
+                <span
+                  class="num rounded border px-1.5 py-0.5 text-[10px] font-bold"
+                  :class="tailNext.significant
+                    ? 'border-rose-300/40 bg-rose-400/15 text-rose-200'
+                    : 'border-white/12 bg-white/5 text-slate-400'"
+                >
+                  卡方 {{ tailNext.chi.toFixed(2) }} / 临界 {{ tailNext.crit }} →
+                  {{ tailNext.significant ? '显著' : '不显著' }}
+                </span>
+              </div>
+
+              <div class="mt-2 space-y-[3px]">
+                <div
+                  v-for="item in tailNext.groups"
+                  :key="`next-tail-${item.tail}`"
+                  class="flex items-center gap-1.5"
+                >
+                  <span class="num w-6 shrink-0 text-[10px] font-black text-slate-400">尾{{ item.tail }}</span>
+                  <div class="relative h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-white/[0.07]">
+                    <div
+                      class="h-full rounded-full"
+                      :class="tailNextBarClass(item.mul)"
+                      :style="{ width: tailNextWidth(item.freq) }"
+                    />
+                  </div>
+                  <span class="num w-10 shrink-0 text-right text-[10px] font-bold text-slate-300">
+                    {{ item.freq.toFixed(1) }}%
+                  </span>
+                  <span class="num w-11 shrink-0 text-right text-[9px] text-slate-500">
+                    {{ item.obs }}/{{ tailNext.sample }}
+                  </span>
+                  <span
+                    class="num w-9 shrink-0 text-right text-[9px] font-bold"
+                    :class="item.mul >= 1.2 ? 'text-cyan-200' : 'text-slate-500'"
+                  >
+                    {{ item.mul.toFixed(2) }}×
+                  </span>
+                  <span class="num w-10 shrink-0 text-right text-[9px] text-slate-500">
+                    z{{ item.z > 0 ? '+' : '' }}{{ item.z.toFixed(1) }}
+                  </span>
+                </div>
+              </div>
+
+              <p class="mt-1.5 text-[10px] leading-relaxed text-slate-500">
+                要可靠分辨 1.5× 偏差需约 {{ tailNext.need }} 次「上期尾 {{ tailNext.lastTail }}」，现在只有
+                {{ tailNext.sample }} 次。卡方未过临界值时，表里任何「最热尾」都属于噪声，不能作为选尾依据。
               </p>
             </div>
 
