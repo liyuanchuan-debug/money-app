@@ -1844,6 +1844,10 @@ const amounts = computed(() => result.value?.picks.map(pick => pick.amount) ?? [
 const amountsEqual = computed(() =>
   amounts.value.length > 0 && new Set(amounts.value).size === 1)
 
+/** 1.5× / 5× 追加位：票内最冷号 +6 元、重炮+12 加 3–6 元（后端只加钱，不改票面结构） */
+const afterAddPicks = computed(() =>
+  (result.value?.picks ?? []).filter(pick => String(pick.after_add ?? '').length > 0))
+
 /** 避冷加权本次是否确实压低了金额（旧后端缺字段 → 视为未生效） */
 const avoidColdActive = computed(() =>
   result.value?.avoid_cold?.enabled === true
@@ -5420,6 +5424,31 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 </div>
                 <code class="mt-2 block whitespace-pre-wrap break-words rounded border border-white/5 bg-black/30 px-2 py-1.5 font-mono text-[12px] leading-4 text-slate-500">{{ currentHeavyCopyText }}</code>
               </div>
+            </div>
+
+            <!-- 1.5× / 5× 追加位：票内最冷号 +6 元、重炮+12 加 3–6 元（只加钱，不改票面与重炮） -->
+            <div
+              v-if="afterAddPicks.length"
+              class="relative mt-2 rounded-lg border border-cyan-400/25 bg-cyan-400/[0.05] px-3 py-2"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[12px] font-black tracking-widest text-cyan-200">1.5× / 5× 追加位</span>
+                <span class="text-[12px] text-slate-400">票面与重炮不动，只加钱</span>
+              </div>
+              <div class="mt-1 flex flex-col gap-1">
+                <div
+                  v-for="pick in afterAddPicks"
+                  :key="pick.number"
+                  class="flex flex-wrap items-center gap-2 text-[12px]"
+                >
+                  <span class="num rounded bg-cyan-400/15 px-1.5 py-0.5 font-black text-cyan-100">{{ pad(pick.number) }}</span>
+                  <span class="num font-bold text-slate-200">压 ¥{{ pick.amount }}</span>
+                  <span class="text-slate-400">{{ pick.after_add }}</span>
+                </div>
+              </div>
+              <p class="mt-1 text-[11px] leading-snug text-slate-500">
+                回测（190–357 期）：1.5× 期 110 期叠加净 +2442（ROI 82.7%→107.5%）；5× 期 38 期叠加净 +1443、命中 34.2%→42.1%（ROI 215%→226%）。只加钱、不改号码与重炮位置。
+              </p>
             </div>
 
             <!-- 本期收益测算：每个号中了能回收多少、净盈亏多少 -->

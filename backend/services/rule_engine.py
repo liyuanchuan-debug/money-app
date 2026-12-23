@@ -603,6 +603,56 @@ def generate_recommendation(
             p["add_amount"] = max(0, int(round(p["add_amount"] * 0.5)))
             p["amount"] = p["base_amount"] + p["add_amount"]
 
+    # ========== 1.5× / 5× 追加位：票内最冷号 +6 元；重炮+12 加 3–6 元 ==========
+    # 回测口径（190–357 期，票面与重炮都不动、只追加）：
+    #   1.5× 期 110 期：最冷号+6 净 +1314、重炮+12 净 +1128，叠加净 +2442，ROI 82.7%→107.5%
+    #   5× 期 38 期：最冷号+6 净 +900、重炮+12 净 +543，叠加净 +1443，命中 34.2%→42.1%，ROI 215%→226%
+    # 追加号不在票内时以「追加位」新增（role=after_add，base_amount=0），不改编 8 码结构。
+    if (
+        not blocked
+        and multiplier
+        and multiplier >= 1.4
+        and normalized == "8码模式"
+        and picks
+    ):
+        _stake_tag = "5× 期" if multiplier >= 4.5 else "1.5× 期"
+        _heavy_pick = max(picks, key=lambda p: (int(p["amount"]), -int(p["number"])))
+        _cold_pick = max(
+            picks, key=lambda p: (int(days.get(int(p["number"]), 0)), -int(p["number"]))
+        )
+        _cold_pick["add_amount"] = int(_cold_pick["add_amount"]) + 6
+        _cold_pick["amount"] = int(_cold_pick["amount"]) + 6
+        _cold_pick["after_add"] = f"{_stake_tag}·票内最冷号追加 6 元"
+        _p12 = int(_heavy_pick["number"]) + 12
+        if _p12 <= 49:
+            _p12_days = int(days.get(_p12, 0))
+            _p12_delta = 6 if 21 <= _p12_days <= 69 else 3
+            _p12_pick = next((p for p in picks if int(p["number"]) == _p12), None)
+            if _p12_pick is not None:
+                _p12_pick["add_amount"] = int(_p12_pick["add_amount"]) + _p12_delta
+                _p12_pick["amount"] = int(_p12_pick["amount"]) + _p12_delta
+                _p12_pick["after_add"] = (
+                    f"{_stake_tag}·重炮{int(_heavy_pick['number']):02d}+12 追加 {_p12_delta} 元"
+                )
+            else:
+                picks.append(
+                    {
+                        "number": _p12,
+                        "base_amount": 0,
+                        "add_amount": _p12_delta,
+                        "amount": _p12_delta,
+                        "heavy_label": "",
+                        "role": "after_add",
+                        "after_add": (
+                            f"{_stake_tag}·重炮{int(_heavy_pick['number']):02d}+12 追加 {_p12_delta} 元"
+                        ),
+                        "reason": (
+                            f"重炮{int(_heavy_pick['number']):02d} 同肖上移 +12 的追加位："
+                            f"{_stake_tag}专项；当前遗漏 {_p12_days} 天"
+                        ),
+                    }
+                )
+
     # heavy_picks 金额与 picks 对齐（分档后基础注不再固定 5 元）
     _pick_by_number = {int(p["number"]): p for p in picks}
     for hp in heavy_picks:

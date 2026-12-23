@@ -986,11 +986,12 @@ async def post_recommend(
                 "wave_type": wave_type,
                 "wave_label": WAVE_LABELS[wave_type],
                 "role": role,
-                "role_label": "平推",
+                "role_label": "追加" if role == "after_add" else "平推",
                 "base_amount": int(p.get("base_amount", 5)),
                 "add_amount": int(p.get("add_amount", 0)),
                 "heavy_label": str(p.get("heavy_label", "")),
                 "amount": int(p.get("amount", 0)),
+                "after_add": str(p.get("after_add", "")),
                 "is_repeat_zodiac": is_repeat_zodiac,
                 "zodiac": z_code,
                 "zodiac_label": z_label,
@@ -1260,8 +1261,9 @@ async def post_recommend(
         _group = [p for p in picks_out if p.get("role") == _role]
         if _group:
             _tier_parts.append(f"{_label} {_group[0]['amount']}元×{len(_group)}")
-    _heavy_extra = sum(int(p.get("add_amount", 0)) for p in picks_out)
-    _tier_text = f"基础平推 5元×{len(picks_out)} + 重炮加注 {_heavy_extra}元"
+    _base_picks = [p for p in picks_out if p.get("role") != "after_add"]
+    _heavy_extra = sum(int(p.get("add_amount", 0)) for p in _base_picks)
+    _tier_text = f"基础平推 5元×{len(_base_picks)} + 重炮加注 {_heavy_extra}元"
 
     # --- 本地引擎算点阵 / 走势分布等纯统计展示字段 ---
     # AI 负责选号；本地引擎的 lattice / trend_distributions / wave_breakdown
