@@ -1423,6 +1423,11 @@ const zodiacMatrix = computed(() => {
   const order10 = order(rows.slice(0, 10))
   const hot30 = new Set(order30.slice(0, 3))
   const hot10 = new Set(order10.slice(0, 3))
+  // 生肖遗漏期数：rows 按时间倒序，首个出现位置即「距今多少期没开」
+  const gapOf = (label: string) => {
+    const idx = rows.findIndex(row => labelOf.get(Number(row.special_number)) === label)
+    return idx === -1 ? rows.length : idx
+  }
   return order30.map((label, index) => {
     const in30 = hot30.has(label)
     const in10 = hot10.has(label)
@@ -1433,6 +1438,7 @@ const zodiacMatrix = computed(() => {
       count10: count10.get(label) ?? 0,
       rank30: index + 1,
       rank10: order10.indexOf(label) + 1,
+      gap: gapOf(label),
       state,
     }
   })
@@ -1478,6 +1484,16 @@ const heavyZodiacLabel = computed(() => {
 /** 4/2 过热生肖（近30期4次、近10期2次）：回测次期命中仅 0.34×，砖塔上淡化表示「避」 */
 function isOverheatedZodiac(row: { count30: number, count10: number }): boolean {
   return row.count30 === 4 && row.count10 === 2
+}
+
+/** 1/0 淡出生肖（近30期1次、近10期0次）：次期命中 10.78%、lift 1.31，仅「观」不下重注 */
+function isWatchZodiac(row: { count30: number, count10: number }): boolean {
+  return row.count30 === 1 && row.count10 === 0
+}
+
+/** 4/0、5/0：命中率看似高但样本仅 29 / 7 次，只提示「样本少」不建议据此下注 */
+function isThinSampleZodiac(row: { count30: number, count10: number }): boolean {
+  return row.count10 === 0 && (row.count30 === 4 || row.count30 === 5)
 }
 
 const scope = computed(() => scopeLabel(sampleSize.value))
@@ -3741,28 +3757,39 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     :key="level"
                     class="flex justify-center gap-1"
                   >
-                    <div
+                    <button
                       v-for="item in row"
                       :key="item.label"
-                      class="w-[76px] rounded border-b-[3px] px-1 py-1 text-center"
+                      type="button"
+                      class="w-[76px] rounded border-b-[3px] px-1 py-1 text-center transition-colors"
                       :class="[
                         ZODIAC_STATE_STYLE[item.state],
-                        item.label === heavyZodiacLabel
-                          ? 'ring-2 ring-amber-300/80'
-                          : (level === 0 ? 'ring-1 ring-emerald-300/70' : ''),
+                        zodiacFilter === item.label
+                          ? 'ring-2 ring-white/80'
+                          : (item.label === heavyZodiacLabel
+                              ? 'ring-2 ring-amber-300/80'
+                              : (level === 0 ? 'ring-1 ring-emerald-300/70' : '')),
                         isOverheatedZodiac(item) ? 'border-dashed opacity-45' : '',
+                        item.gap === 2 ? 'ring-1 ring-rose-400/70' : '',
                       ]"
-                      :title="`近30期第${item.rank30}名（${item.count30}次）· 近10期第${item.rank10}名（${item.count10}次）`"
+                      :title="`近30期第${item.rank30}名（${item.count30}次）· 近10期第${item.rank10}名（${item.count10}次）· 遗漏 ${item.gap} 期${item.gap === 2 ? '（漏2避：历史 0.42×）' : ''} · 点击查看该生肖号码`"
+                      @click="toggleZodiac(item.label)"
                     >
                       <div class="text-[13px] font-black leading-tight">{{ item.label }}</div>
                       <div class="num text-[11px] leading-tight opacity-80">
                         {{ item.count30 }} / {{ item.count10 }}
                       </div>
-                    </div>
+                      <div class="num text-[10px] leading-tight opacity-60">
+                        漏{{ item.gap }}
+                        <span v-if="item.gap === 2" class="ml-0.5 font-black text-rose-300">避</span>
+                        <span v-else-if="isWatchZodiac(item)" class="ml-0.5 font-black text-sky-300">观</span>
+                        <span v-else-if="isThinSampleZodiac(item)" class="ml-0.5 text-slate-400">样本少</span>
+                      </div>
+                    </button>
                   </div>
                 </div>
                 <p class="mt-1 text-center text-[11px] leading-snug text-slate-500">
-                  金圈 = 重炮生肖（次期再现 24/168 = 14.3%，基准 8.5%，只作关注）· 虚化 = 4/2 过热（次期命中仅 0.34×，避）
+                  金圈 = 重炮生肖（次期再现 24/168 = 14.3%，基准 8.5%，只作关注）· 红圈+避 = 遗漏 2 期（上上期开过、上期断档，次期命中仅 0.42×，避）· 虚化 = 4/2 过热（0.34×，避）· 观 = 1/0 淡出（10.78%，lift 1.31，仅小额）· 样本少 = 4/0、5/0（29 / 7 次，方向对但不可据此下注）· 点砖块 = 联动上方「生肖」筛选
                 </p>
 
                 <!-- 回抽号码明细（绿底 = 已在票内） -->
