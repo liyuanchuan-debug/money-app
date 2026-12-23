@@ -1437,6 +1437,49 @@ const zodiacMatrix = computed(() => {
     }
   })
 })
+
+/**
+ * 生肖三角砖塔：把按中线次数排好序的 12 生肖切成 1·2·2·3·4 五层，
+ * 塔尖=最强，逐层加宽，形成三角积木轮廓（只展示，不参与选号、不改金额）。
+ */
+const zodiacPyramid = computed(() => {
+  const rows = zodiacMatrix.value ?? []
+  if (rows.length < 12) return []
+  const sizes = [1, 2, 2, 3, 4]
+  const out: (typeof rows)[] = []
+  let cursor = 0
+  for (const size of sizes) {
+    out.push(rows.slice(cursor, cursor + size))
+    cursor += size
+  }
+  return out
+})
+
+/**
+ * 重炮生肖：取票面金额最高的号（同额取小号）所在生肖。
+ * 回测 168 期：该生肖次期再现 24/168 = 14.29%（基准 8.45%，lift 1.69，z+2.72），只做展示标记。
+ */
+const heavyZodiacLabel = computed(() => {
+  const picks = result.value?.picks ?? []
+  if (!picks.length) return ''
+  const labelOf = heatZodiacLabelByNumber.value
+  let best: { amount: number, number: number } | null = null
+  for (const pick of picks) {
+    const amount = Number(pick.amount ?? 0)
+    const number = Number(pick.number)
+    if (!Number.isFinite(number)) continue
+    if (!best || amount > best.amount || (amount === best.amount && number < best.number)) {
+      best = { amount, number }
+    }
+  }
+  return best ? (labelOf.get(best.number) ?? '') : ''
+})
+
+/** 4/2 过热生肖（近30期4次、近10期2次）：回测次期命中仅 0.34×，砖塔上淡化表示「避」 */
+function isOverheatedZodiac(row: { count30: number, count10: number }): boolean {
+  return row.count30 === 4 && row.count10 === 2
+}
+
 const scope = computed(() => scopeLabel(sampleSize.value))
 const truncated = computed(() => sampleSize.value >= SAMPLE_LIMIT)
 
@@ -3672,7 +3715,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               >
                 <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span class="font-black tracking-widest text-emerald-200">生肖雷达</span>
-                  <span class="text-slate-500">灰度 = 近30期次数 / 近10期次数 · 不参与选号</span>
+                  <span class="text-slate-500">灰度 = 近30期次数 / 近10期次数 · 塔尖最热，1·2·2·3·4 砖逐层加宽 · 不参与选号</span>
                 </div>
 
                 <!-- 四态图例 -->
@@ -3691,21 +3734,36 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   </span>
                 </div>
 
-                <!-- 12 生肖矩阵（按中线排名排列） -->
-                <div class="mt-1.5 grid grid-cols-4 gap-1">
+                <!-- 12 生肖三角砖塔：按中线次数排序，1·2·2·3·4 砖逐层加宽，塔尖=主线 -->
+                <div class="mt-2 flex flex-col items-center gap-1">
                   <div
-                    v-for="row in zodiacMatrix"
-                    :key="row.label"
-                    class="rounded border px-1 py-1 text-center"
-                    :class="ZODIAC_STATE_STYLE[row.state]"
-                    :title="`近30期第${row.rank30}名（${row.count30}次）· 近10期第${row.rank10}名（${row.count10}次）`"
+                    v-for="(row, level) in zodiacPyramid"
+                    :key="level"
+                    class="flex justify-center gap-1"
                   >
-                    <div class="text-[13px] font-black leading-tight">{{ row.label }}</div>
-                    <div class="num text-[11px] leading-tight opacity-80">
-                      {{ row.count30 }} / {{ row.count10 }}
+                    <div
+                      v-for="item in row"
+                      :key="item.label"
+                      class="w-[76px] rounded border-b-[3px] px-1 py-1 text-center"
+                      :class="[
+                        ZODIAC_STATE_STYLE[item.state],
+                        item.label === heavyZodiacLabel
+                          ? 'ring-2 ring-amber-300/80'
+                          : (level === 0 ? 'ring-1 ring-emerald-300/70' : ''),
+                        isOverheatedZodiac(item) ? 'border-dashed opacity-45' : '',
+                      ]"
+                      :title="`近30期第${item.rank30}名（${item.count30}次）· 近10期第${item.rank10}名（${item.count10}次）`"
+                    >
+                      <div class="text-[13px] font-black leading-tight">{{ item.label }}</div>
+                      <div class="num text-[11px] leading-tight opacity-80">
+                        {{ item.count30 }} / {{ item.count10 }}
+                      </div>
                     </div>
                   </div>
                 </div>
+                <p class="mt-1 text-center text-[11px] leading-snug text-slate-500">
+                  金圈 = 重炮生肖（次期再现 24/168 = 14.3%，基准 8.5%，只作关注）· 虚化 = 4/2 过热（次期命中仅 0.34×，避）
+                </p>
 
                 <!-- 回抽号码明细（绿底 = 已在票内） -->
                 <div class="mt-1.5 flex flex-col gap-1">
