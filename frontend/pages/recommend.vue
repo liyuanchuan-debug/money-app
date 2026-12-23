@@ -3661,6 +3661,86 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 </p>
               </div>
 
+              <!-- === 生肖雷达（中线近30期 × 短线近10期）：只作人工参考，不参与选号 === -->
+              <div
+                v-if="pullbackZodiacInfo && zodiacMatrix"
+                class="relative mt-2.5 rounded-lg border border-emerald-400/25 bg-emerald-400/[0.04] px-3 py-2 text-[12px]"
+              >
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span class="font-black tracking-widest text-emerald-200">生肖雷达</span>
+                  <span class="text-slate-500">灰度 = 近30期次数 / 近10期次数 · 不参与选号</span>
+                </div>
+
+                <!-- 四态图例 -->
+                <div class="mt-1 flex flex-wrap items-center gap-1">
+                  <span
+                    v-for="key in ['resonance', 'pullback', 'surge', 'neutral']"
+                    :key="key"
+                    class="rounded border px-1.5 py-0.5 text-[11px] font-semibold"
+                    :class="ZODIAC_STATE_STYLE[key]"
+                  >
+                    {{ ZODIAC_STATE_LABEL[key] }}
+                    <template v-if="key === 'resonance'">· 避</template>
+                    <template v-else-if="key === 'pullback'">· 看</template>
+                    <template v-else-if="key === 'surge'">· 观</template>
+                    <template v-else>· 平</template>
+                  </span>
+                </div>
+
+                <!-- 12 生肖矩阵（按中线排名排列） -->
+                <div class="mt-1.5 grid grid-cols-4 gap-1">
+                  <div
+                    v-for="row in zodiacMatrix"
+                    :key="row.label"
+                    class="rounded border px-1 py-1 text-center"
+                    :class="ZODIAC_STATE_STYLE[row.state]"
+                    :title="`近30期第${row.rank30}名（${row.count30}次）· 近10期第${row.rank10}名（${row.count10}次）`"
+                  >
+                    <div class="text-[13px] font-black leading-tight">{{ row.label }}</div>
+                    <div class="num text-[11px] leading-tight opacity-80">
+                      {{ row.count30 }} / {{ row.count10 }}
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 回抽号码明细（绿底 = 已在票内） -->
+                <div class="mt-1.5 flex flex-col gap-1">
+                  <div
+                    v-for="group in pullbackZodiacInfo.groups"
+                    :key="group.label"
+                    class="flex flex-wrap items-center gap-x-2 gap-y-1"
+                  >
+                    <span
+                      class="rounded border border-emerald-400/40 bg-emerald-500/10 px-1.5 py-0.5 font-black text-emerald-100"
+                    >
+                      {{ group.label }}
+                    </span>
+                    <span class="text-slate-500">近30期 {{ group.count30 }} 次 / 近10期 {{ group.count10 }} 次</span>
+                    <span class="flex flex-wrap items-center gap-1">
+                      <b
+                        v-for="item in group.numbers"
+                        :key="item.number"
+                        class="num rounded px-1 py-0.5 text-[13px] font-black"
+                        :class="item.inTicket
+                          ? 'bg-emerald-400 text-emerald-950'
+                          : 'border border-slate-600/60 text-slate-300'"
+                        :title="item.inTicket ? '已在票内' : '不在票内'"
+                      >{{ pad(item.number) }}</b>
+                    </span>
+                  </div>
+                </div>
+
+                <p class="mt-1 text-[12px] leading-relaxed text-slate-500">
+                  红色「追高区」= 刚开过、别追（全样本 0.67×）；绿色「回马枪」= 中线热、短线已退（1.22×）；
+                  琥珀「异动」= 短线刚起、中线未成；灰色「冷宫」= 两边都冷（1.26×，略好但不显著）。
+                  以上只作人工单挑参考，不改票面、不改金额。
+                </p>
+                <p class="mt-1 text-[12px] leading-relaxed text-amber-300/80">
+                  注意：回马枪是「整组」信号（组内 6–8 个号），组内挑单个号没有可靠规则
+                  （回测最好的一档 4.29%，9/210）。要单挑就优先组内遗漏最大者，仍属噪声级，别加注。
+                </p>
+              </div>
+
               <p class="mt-1.5 text-[11px] leading-relaxed text-slate-500">
                 实测对下一期<b class="text-slate-300">没有预测力</b>（走前 AUC≈0.55，风格换票相对基准 ±0），
                 只作你人工判断的参照，不参与选号、不改金额。
@@ -4796,86 +4876,6 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   <p class="mt-1 text-[12px] leading-relaxed text-slate-500">
                     回测 219 期 338 个空档号命中 2.66%（随机 2.04%，差异在噪声内）。
                     只做标记提示，是否单挑由你决定。
-                  </p>
-                </div>
-
-                <!-- === 生肖雷达（中线近30期 × 短线近10期）：只作人工单挑参考，不参与选号 === -->
-                <div
-                  v-if="pullbackZodiacInfo && zodiacMatrix"
-                  class="relative mt-2 rounded-lg border border-emerald-400/25 bg-emerald-400/[0.04] px-3 py-2 text-[12px]"
-                >
-                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span class="font-black tracking-widest text-emerald-200">生肖雷达</span>
-                    <span class="text-slate-500">灰度 = 近30期次数 / 近10期次数 · 不参与选号</span>
-                  </div>
-
-                  <!-- 四态图例 -->
-                  <div class="mt-1 flex flex-wrap items-center gap-1">
-                    <span
-                      v-for="key in ['resonance', 'pullback', 'surge', 'neutral']"
-                      :key="key"
-                      class="rounded border px-1.5 py-0.5 text-[11px] font-semibold"
-                      :class="ZODIAC_STATE_STYLE[key]"
-                    >
-                      {{ ZODIAC_STATE_LABEL[key] }}
-                      <template v-if="key === 'resonance'">· 避</template>
-                      <template v-else-if="key === 'pullback'">· 看</template>
-                      <template v-else-if="key === 'surge'">· 观</template>
-                      <template v-else>· 平</template>
-                    </span>
-                  </div>
-
-                  <!-- 12 生肖矩阵（按中线排名排列） -->
-                  <div class="mt-1.5 grid grid-cols-4 gap-1">
-                    <div
-                      v-for="row in zodiacMatrix"
-                      :key="row.label"
-                      class="rounded border px-1 py-1 text-center"
-                      :class="ZODIAC_STATE_STYLE[row.state]"
-                      :title="`近30期第${row.rank30}名（${row.count30}次）· 近10期第${row.rank10}名（${row.count10}次）`"
-                    >
-                      <div class="text-[13px] font-black leading-tight">{{ row.label }}</div>
-                      <div class="num text-[11px] leading-tight opacity-80">
-                        {{ row.count30 }} / {{ row.count10 }}
-                      </div>
-                    </div>
-                  </div>
-
-                  <!-- 回抽号码明细（绿底 = 已在票内） -->
-                  <div class="mt-1.5 flex flex-col gap-1">
-                    <div
-                      v-for="group in pullbackZodiacInfo.groups"
-                      :key="group.label"
-                      class="flex flex-wrap items-center gap-x-2 gap-y-1"
-                    >
-                      <span
-                        class="rounded border border-emerald-400/40 bg-emerald-500/10 px-1.5 py-0.5 font-black text-emerald-100"
-                      >
-                        {{ group.label }}
-                      </span>
-                      <span class="text-slate-500">近30期 {{ group.count30 }} 次 / 近10期 {{ group.count10 }} 次</span>
-                      <span class="flex flex-wrap items-center gap-1">
-                        <b
-                          v-for="item in group.numbers"
-                          :key="item.number"
-                          class="num rounded px-1 py-0.5 text-[13px] font-black"
-                          :class="item.inTicket
-                            ? 'bg-emerald-400 text-emerald-950'
-                            : 'border border-slate-600/60 text-slate-300'"
-                          :title="item.inTicket ? '已在票内' : '不在票内'"
-                        >{{ pad(item.number) }}</b>
-                      </span>
-                    </div>
-                  </div>
-
-                  <p class="mt-1 text-[12px] leading-relaxed text-slate-500">
-                    红色「追高区」= 刚开过、别追（全样本 0.67×）；绿色「回马枪」= 中线热、短线已退（1.22×）；
-                    琥珀「异动」= 短线刚起、中线未成；灰色「冷宫」= 两边都冷（1.26×，略好但不显著）。
-                    以上只作人工单挑参考，不改票面、不改金额。
-                  </p>
-                  <p class="mt-1 text-[12px] leading-relaxed text-amber-300/80">
-                    注意：回马枪是「整组」信号（组内 6–8 个号），组内挑单个号没有可靠规则
-                    （回测最好的一档 4.29%，9/210）。要单挑就优先组内遗漏最大者，仍属噪声级，别加注。
                   </p>
                 </div>
 
