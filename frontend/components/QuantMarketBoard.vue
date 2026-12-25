@@ -582,13 +582,13 @@ onBeforeUnmount(() => {
 
             <!-- 连开概率 / 下期概率小表（只读） -->
             <div class="mx-3.5 mb-3.5 overflow-hidden rounded-lg border border-white/10">
-              <div class="grid grid-cols-[52px_52px_1fr_60px] gap-x-1 bg-white/[0.05] px-2 py-1 text-[10px] font-black text-slate-400">
+              <div class="grid grid-cols-[40px_40px_1fr_46px] gap-x-0.5 bg-white/[0.05] px-1.5 py-1 text-[10px] font-black text-slate-400">
                 <span>上期区</span><span>连开率</span><span>下期最高</span><span>判定</span>
               </div>
               <div
                 v-for="row in ZONE_HINTS"
                 :key="row.key"
-                class="grid grid-cols-[52px_52px_1fr_60px] items-center gap-x-1 border-t border-white/5 px-2 py-1 text-[10px]"
+                class="grid grid-cols-[40px_40px_1fr_46px] items-center gap-x-0.5 border-t border-white/5 px-1.5 py-0.5 text-[10px] leading-tight"
                 :class="[
                   row.key === lastZoneRow?.key ? 'bg-white/[0.06]' : '',
                   row.key === 'C' ? 'text-rose-200' : row.key === 'B' ? 'text-emerald-200' : 'text-slate-400',
@@ -596,10 +596,10 @@ onBeforeUnmount(() => {
               >
                 <span class="num font-black">{{ row.label }}</span>
                 <span class="num">{{ row.keep }}</span>
-                <span class="truncate">{{ row.top }}</span>
-                <span class="font-black">{{ row.verdict }}</span>
+                <span class="truncate" :title="row.top">{{ row.top }}</span>
+                <span class="font-black whitespace-nowrap">{{ row.verdict }}</span>
               </div>
-              <p class="border-t border-white/5 px-2 py-1 text-[9px] leading-relaxed text-slate-500">
+              <p class="border-t border-white/5 px-1.5 py-1 text-[9px] leading-relaxed text-slate-500">
                 289 期（70–358）回测；4 区 × 2 类检验存在多重比较，25-36 仅 4 次连开。
                 只作单挑时的区间偏好，不改票面、不加注。
               </p>
