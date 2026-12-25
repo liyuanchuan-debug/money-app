@@ -1585,6 +1585,8 @@ export interface QuickDrawPayload {
   period?: number | null
   draw_date?: string | null
   special_number: number
+  /** 可选：同期 6 个平码，与特码一起入库 */
+  regular_numbers?: number[]
 }
 
 /** POST /api/draws/{id}/correct 请求体 */
@@ -1644,11 +1646,111 @@ export interface RegularImportError {
   message: string
 }
 
+export interface RegularDateFix {
+  period: number
+  old_date: string
+  new_date: string
+}
+
 export interface RegularImportResult {
   imported: number
   skipped: number
   errors: RegularImportError[]
+  /** 日期自动校准回执：特码一致但日期不一致时，以文本为准回写特码表 */
+  date_fixes: RegularDateFix[]
   saved: RegularDrawItem[]
+}
+
+/* ---------------------------------------------------------------------- */
+/* 连肖票面：6 个平码 + 特码的生肖集合，独立回测与自动结算                  */
+/* ---------------------------------------------------------------------- */
+export interface ChainStats {
+  periods: number
+  hits: number
+  hit_rate: number | null
+  total_stake: number
+  total_payout: number
+  total_profit: number
+  roi: number | null
+  max_losing_streak: number
+  max_drawdown: number
+}
+
+export interface ChainTicket {
+  chain_size: 4 | 5
+  title: string
+  strategy: string
+  zodiacs: string[]
+  anchor_number: number | null
+  anchor_zodiac: string | null
+  contains_horse: boolean
+  odds: number
+  stake: number
+  potential_payout: number
+  potential_profit: number
+  copy_text: string
+  stats_all: ChainStats
+  stats_signal: ChainStats
+}
+
+export interface ChainSignal {
+  active: boolean
+  label: string
+  average_zodiac_count: number | null
+  threshold: number
+  recent_set_sizes: number[]
+  recent_special_zodiacs: string[]
+  special3_distinct: boolean
+  auxiliary_label: string
+  reason: string
+}
+
+export interface ChainSettledBet {
+  chain_size: 4 | 5
+  zodiacs: string[]
+  contains_horse: boolean
+  odds: number
+  hit: boolean
+  signal_active: boolean
+  stake: number
+  payout: number
+  profit: number
+  theoretical_payout: number
+  theoretical_profit: number
+}
+
+export interface ChainSettledResult {
+  period: number
+  draw_date: string
+  regular_numbers: number[]
+  special_number: number
+  actual_zodiacs: string[]
+  signal_active: boolean
+  bets: ChainSettledBet[]
+}
+
+export interface ChainReport {
+  target_period: number
+  latest: {
+    period: number
+    draw_date: string
+    regular_numbers: number[]
+    special_number: number
+    actual_zodiacs: string[]
+  } | null
+  stake: number
+  signal: ChainSignal
+  tickets: ChainTicket[]
+  recent_results: ChainSettledResult[]
+  sample: {
+    draws: number
+    regular_draws: number
+    complete_periods: number
+    settled_periods: number
+    anchor_min_history: number
+    five_min_history: number
+  }
+  disclaimer: string
 }
 
 /* ---------------------------------------------------------------------- */
@@ -2049,6 +2151,9 @@ export function useApi() {
     deleteRegular: (id: number) =>
       apiFetch<{ deleted: number }>(`/api/regular/${id}`, { method: 'DELETE' }),
 
+    /** 连肖票面、触发信号与逐期自动结算；不读写特码 8 码票面 */
+    chainReport: () => apiFetch<ChainReport>('/api/chain'),
+
     latestDraw: () => apiFetch<DrawItem | null>('/api/draws/latest'),
 
     /**
@@ -2068,6 +2173,9 @@ export function useApi() {
           ...(payload.period ? { period: payload.period } : {}),
           ...(payload.draw_date ? { draw_date: payload.draw_date } : {}),
           special_number: payload.special_number,
+          ...(payload.regular_numbers?.length
+            ? { regular_numbers: payload.regular_numbers }
+            : {}),
         },
       }),
 

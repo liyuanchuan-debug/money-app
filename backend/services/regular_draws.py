@@ -46,6 +46,20 @@ class RegularImportPlan:
     errors: list[RegularParseError] = field(default_factory=list)
 
 
+def validate_regular_numbers(numbers: list[int], special_number: int) -> str | None:
+    """快捷录入时的平码校验：6 个、1–49、不重复、不含特码。返回错误文案或 None。"""
+
+    if len(numbers) != 6:
+        return f"平码需要正好 6 个号码，当前 {len(numbers)} 个"
+    if any(not isinstance(n, int) or n < 1 or n > 49 for n in numbers):
+        return "平码必须是 1–49 之间的整数"
+    if len(set(numbers)) != 6:
+        return "平码内部有重复号码"
+    if special_number in numbers:
+        return "特码不能同时出现在平码里"
+    return None
+
+
 def _parse_date(raw: str) -> date | None:
     match = DATE_RE.search(raw)
     if match is None:
@@ -141,11 +155,18 @@ def parse_regular_lines(text: str) -> RegularImportPlan:
 def resolve_regular_records(
     records: list[ParsedRegular],
     draws_by_period: dict[int, dict],
-) -> tuple[list[dict], list[RegularParseError]]:
-    """用 ``draws`` 表补齐 / 校验特码与日期，输出可直接入库的 payload。"""
+    auto_fix_date: bool = False,
+) -> tuple[list[dict], list[RegularParseError], list[dict]]:
+    """用 ``draws`` 表补齐 / 校验特码与日期。
+
+    - 特码不一致、期号不存在：永远拦截（这两类是真正的数据冲突）；
+    - 日期不一致：``auto_fix_date=True`` 时以文本为准，产出一条 ``date_fixes``
+      （由调用方回写 ``draws.draw_date``），不再打断导入；为 False 时按错误处理。
+    """
 
     payloads: list[dict] = []
     errors: list[RegularParseError] = []
+    date_fixes: list[dict] = []
     for record in records:
         draw = draws_by_period.get(record.period)
         if draw is None:
@@ -171,22 +192,32 @@ def resolve_regular_records(
             continue
 
         actual_date = draw["draw_date"]
+        target_date = actual_date
         if record.draw_date is not None and record.draw_date != actual_date:
-            errors.append(
-                RegularParseError(
-                    record.line,
-                    record.text,
-                    f"日期不一致：文本是 {record.draw_date}，特码表是 {actual_date}",
+            if not auto_fix_date:
+                errors.append(
+                    RegularParseError(
+                        record.line,
+                        record.text,
+                        f"日期不一致：文本是 {record.draw_date}，特码表是 {actual_date}",
+                    )
                 )
+                continue
+            target_date = record.draw_date
+            date_fixes.append(
+                {
+                    "period": record.period,
+                    "old_date": actual_date,
+                    "new_date": record.draw_date,
+                }
             )
-            continue
 
         payloads.append(
             {
                 "period": record.period,
-                "draw_date": actual_date,
+                "draw_date": target_date,
                 "numbers": list(record.numbers),
                 "special_number": actual_special,
             }
         )
-    return payloads, errors
+    return payloads, errors, date_fixes

@@ -16,6 +16,7 @@ from routers import (
     api_router,
     auth_router,
     bankroll_router,
+    chain_router,
     draws_router,
     lottery_router,
     pick_router,
@@ -167,6 +168,7 @@ app.add_middleware(
 app.include_router(api_router)
 app.include_router(auth_router)
 app.include_router(bankroll_router)
+app.include_router(chain_router)
 app.include_router(admin_router)
 app.include_router(lottery_router)
 app.include_router(pick_router)

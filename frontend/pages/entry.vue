@@ -101,6 +101,14 @@ const periodTouched = ref(false)
 const drawDate = ref('')
 const dateTouched = ref(false)
 const specialNumber = ref('')
+/** 同期平码（可选，仅「新增开奖」模式发送）：文本输入，支持逗号/顿号/空格分隔 */
+const regularNumbers = ref('')
+const savedRegular = ref<number[]>([])
+
+/** 平码文本 → 数字数组；空串 = 不录平码 */
+function parseRegularInput(raw: string): number[] {
+  return (raw.match(/\d{1,2}/g) ?? []).map(Number)
+}
 
 watch(
   suggestedPeriod,
@@ -163,6 +171,15 @@ function validate(): string | null {
   if (drawDate.value && !/^\d{4}-\d{2}-\d{2}$/.test(drawDate.value)) {
     return '日期格式应为 YYYY-MM-DD（留空则记今天）'
   }
+
+  // 平码是可选的：只在「新增开奖」模式随特码一起入库；留空 = 只录特码
+  if (entryMode.value === 'create' && regularNumbers.value.trim()) {
+    const list = parseRegularInput(regularNumbers.value)
+    if (list.length !== 6) return `平码需要正好 6 个号码，当前 ${list.length} 个`
+    if (list.some(n => n < 1 || n > 49)) return '平码必须在 1-49 之间'
+    if (new Set(list).size !== 6) return '平码内部有重复号码'
+    if (list.includes(number)) return '特码不能同时出现在平码里'
+  }
   return null
 }
 
@@ -201,6 +218,7 @@ async function submit() {
   errorMessage.value = ''
   infoMessage.value = ''
   savedDraw.value = null
+  savedRegular.value = []
 
   const invalid = validate()
   if (invalid) {
@@ -251,11 +269,14 @@ async function submit() {
         + latticeBandFeedback(corrected.lattice_band)
       hit.fire()
     } else {
+      const regularList = parseRegularInput(regularNumbers.value)
       const response = await api.quickAddDraw({
         special_number: number,
         ...(periodValue ? { period: Number(periodValue) } : {}),
         ...(dateValue ? { draw_date: dateValue } : {}),
+        ...(regularList.length ? { regular_numbers: regularList } : {}),
       })
+      savedRegular.value = response.regular_numbers ?? []
 
       // 返回体理论上就是「装饰后的开奖对象」；解析失败也不要误报成功 / 失败
       const normalized = normalizeDraw(response) ?? {
@@ -269,6 +290,9 @@ async function submit() {
       savedDraw.value = normalized
       infoMessage.value
         = `已保存：${periodText(normalized)} · 特码 ${padNumber(normalized.special_number)}`
+        + (savedRegular.value.length
+          ? ` · 平码 ${savedRegular.value.map(padNumber).join(' ')} 已入库`
+          : '（本期未录平码）')
         + latticeBandFeedback(response.lattice_band)
       hit.fire()
     }
@@ -295,6 +319,7 @@ async function submit() {
       drawDate.value = suggestedDate.value
     }
     specialNumber.value = ''
+    regularNumbers.value = ''
   } catch (err) {
     errorMessage.value = describeError(err)
   } finally {
@@ -441,6 +466,32 @@ function switchMode(mode: 'create' | 'correct') {
                 <p class="text-[11px] text-slate-500">也可以直接点下方号码格选择。</p>
               </div>
 
+              <!-- 平码（可选）：与特码同一期一起入库，字段与特码分开，避免混淆 -->
+              <div v-if="entryMode === 'create'" class="space-y-2">
+                <div class="flex items-baseline justify-between gap-3">
+                  <label for="entry-regular" class="block text-sm font-medium text-slate-200">
+                    平码（6 个，可选）
+                  </label>
+                  <span class="text-xs text-slate-500">不含特码 · 留空只录特码</span>
+                </div>
+                <input
+                  id="entry-regular"
+                  v-model="regularNumbers"
+                  type="text"
+                  autocomplete="off"
+                  placeholder="例如 23,47,46,20,02,44"
+                  class="glass-input num h-12 w-full px-4 text-base text-white"
+                />
+                <p class="text-[11px] text-slate-500">
+                  逗号 / 顿号 / 空格分隔均可；与上方特码同一期保存，写进「平码补录」的同一张表。
+                  要批量补历史期，请到 <NuxtLink to="/regular" class="text-aqua-200">平码补录</NuxtLink>。
+                </p>
+              </div>
+              <p v-else class="text-[11px] text-slate-500">
+                纠正模式只改特码；平码请到
+                <NuxtLink to="/regular" class="text-aqua-200">平码补录</NuxtLink> 单独修改。
+              </p>
+
               <!-- 触屏友好的 01-49 号码格（7 × 7） -->
               <div class="space-y-2">
                 <p class="text-xs font-medium text-slate-400">快速点选</p>
@@ -508,6 +559,9 @@ function switchMode(mode: 'create' | 'correct') {
               <template v-if="savedDraw.draw_date"> · {{ savedDraw.draw_date }}</template>
             </p>
             <p class="text-sm text-slate-400">生肖 {{ zodiacText(savedDraw) || '—' }}</p>
+            <p v-if="savedRegular.length" class="num text-sm text-slate-300">
+              平码 {{ savedRegular.map(padNumber).join(' ') }}
+            </p>
           </div>
         </GlassPanel>
       </MotionReveal>

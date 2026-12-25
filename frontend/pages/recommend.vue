@@ -128,6 +128,20 @@ const { data: patternDraws } = await useAsyncData<DrawItem[]>(
   () => api.listDraws(500, 0),
   { lazy: true },
 )
+// 平码（只读）：让「最新开奖号」能把 6 个平码与特码并排展示（特码在最右）
+const { data: regularRows } = await useAsyncData(
+  'regular-draws',
+  () => api.listRegular(500, 0),
+  { lazy: true },
+)
+const regularByPeriod = computed(
+  () => new Map((regularRows.value ?? []).map(row => [row.period, row.numbers])),
+)
+const latestRegularNumbers = computed(() => {
+  const latest = normalizeDraws(rawDraws.value)[0]
+  if (!latest) return []
+  return regularByPeriod.value.get(latest.period) ?? []
+})
 // 临场尖刀初值跟设置页已保存的 stake_top；缺省 / 非法回退产品默认 10
 if (settings.value?.stake_top === 10 || settings.value?.stake_top === 15 || settings.value?.stake_top === 20) {
   stakeTop.value = settings.value.stake_top
@@ -4003,14 +4017,30 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
             >
               <div class="space-y-3">
                 <StatChip tone="aqua" size="sm" dot>最新开奖号</StatChip>
-                <div class="flex items-center justify-center gap-3 sm:justify-start">
+                <div class="flex flex-wrap items-center justify-center gap-3 sm:justify-start">
+                  <!-- 平码在前、特码在最右：与「开奖号录入」的 6+1 口径一致 -->
+                  <div
+                    v-if="latestRegularNumbers.length"
+                    class="flex flex-wrap items-center justify-center gap-1.5"
+                  >
+                    <span class="mr-1 text-[11px] tracking-widest text-slate-500">平码</span>
+                    <span
+                      v-for="number in latestRegularNumbers"
+                      :key="number"
+                      class="regular-ball num"
+                    >{{ pad(number) }}</span>
+                    <span class="num mx-1 text-base font-light text-slate-500">+</span>
+                  </div>
                   <!-- 最新一期开奖球：换号时重新弹入并闪白一次 -->
-                  <div :key="result.latest" class="latest-orb">
-                    <span class="latest-ring" aria-hidden="true" />
-                    <span class="latest-ball">
-                      <span class="latest-num num">{{ pad(result.latest) }}</span>
-                      <span class="latest-flash" aria-hidden="true" />
-                    </span>
+                  <div class="flex flex-col items-center gap-1">
+                    <div :key="result.latest" class="latest-orb">
+                      <span class="latest-ring" aria-hidden="true" />
+                      <span class="latest-ball">
+                        <span class="latest-num num">{{ pad(result.latest) }}</span>
+                        <span class="latest-flash" aria-hidden="true" />
+                      </span>
+                    </div>
+                    <span class="text-[10px] text-slate-500">特码</span>
                   </div>
                   <div class="text-left">
                     <p class="text-[12px] font-black tracking-[0.22em] text-aqua-200/80">LATEST DRAW</p>

@@ -2,7 +2,7 @@
 import type { ECharts, EChartsOption } from 'echarts'
 import type { MarketOverview } from '~/composables/useApi'
 
-type ChartKey = 'trend' | 'omission' | 'zones' | 'deviation' | 'zodiac' | 'tail'
+type ChartKey = 'trend' | 'zones' | 'deviation' | 'zodiac' | 'tail'
 
 const api = useApi()
 const { data: market, pending, error, refresh } = await useAsyncData<MarketOverview>(
@@ -11,7 +11,6 @@ const { data: market, pending, error, refresh } = await useAsyncData<MarketOverv
 )
 
 const trendEl = ref<HTMLDivElement | null>(null)
-const omissionEl = ref<HTMLDivElement | null>(null)
 const zonesEl = ref<HTMLDivElement | null>(null)
 const deviationEl = ref<HTMLDivElement | null>(null)
 const zodiacEl = ref<HTMLDivElement | null>(null)
@@ -21,7 +20,7 @@ const chartError = ref('')
 const isFullscreen = ref(false)
 const fallbackFullscreen = ref(false)
 
-const CHART_KEYS: ChartKey[] = ['trend', 'omission', 'zones', 'deviation', 'zodiac', 'tail']
+const CHART_KEYS: ChartKey[] = ['trend', 'zones', 'deviation', 'zodiac', 'tail']
 const instances: Partial<Record<ChartKey, ECharts>> = {}
 let echartsModule: typeof import('echarts') | null = null
 let resizeObserver: ResizeObserver | null = null
@@ -178,52 +177,6 @@ function trendOption(): EChartsOption {
         const index = params?.[0]?.dataIndex ?? 0
         const row = rows[index]
         return row ? `第 ${row.period} 期<br/>开奖日期：${row.draw_date}<br/>特码：<b>${String(row.special_number).padStart(2, '0')}</b>` : ''
-      },
-    },
-  }
-}
-
-function omissionColor(value: number): string {
-  if (value > 80) return '#24a8ff'
-  if (value < 7) return '#fb365f'
-  if (value >= 20 && value <= 35) return '#475569'
-  return '#20d9c2'
-}
-
-function omissionOption(): EChartsOption {
-  const rows = market.value?.numbers ?? []
-  return {
-    ...baseOption(),
-    grid: { left: 38, right: 8, top: 22, bottom: 38 },
-    xAxis: {
-      type: 'category',
-      data: rows.map(row => String(row.number).padStart(2, '0')),
-      ...axisStyle,
-      splitLine: { show: false },
-      axisLabel: { color: '#64748b', fontSize: 8, interval: 3 },
-    },
-    yAxis: { type: 'value', min: 0, name: '期', nameTextStyle: { color: '#64748b' }, ...axisStyle },
-    series: [{
-      name: '当前遗漏',
-      type: 'bar',
-      data: rows.map(row => row.current_omission),
-      barMaxWidth: 10,
-      itemStyle: {
-        borderRadius: [3, 3, 0, 0],
-        color: (params: any) => omissionColor(Number(params.value)),
-      },
-      emphasis: { itemStyle: { shadowBlur: 12, shadowColor: 'rgba(45,212,191,.45)' } },
-    }],
-    tooltip: {
-      ...baseOption().tooltip,
-      trigger: 'axis',
-      axisPointer: { type: 'shadow' },
-      formatter: (params: any) => {
-        const index = params?.[0]?.dataIndex ?? 0
-        const row = rows[index]
-        if (!row) return ''
-        const omission = row.seen ? `${row.current_omission} 期` : `≥ ${row.current_omission} 期（样本内未出）`
-        return `号码 <b>${String(row.number).padStart(2, '0')}</b><br/>当前遗漏：${omission}<br/>样本开出：${row.appearances} 次`
       },
     },
   }
@@ -448,7 +401,6 @@ function tailOption(): EChartsOption {
 
 const optionBuilders: Record<ChartKey, () => EChartsOption> = {
   trend: trendOption,
-  omission: omissionOption,
   zones: zonesOption,
   deviation: deviationOption,
   zodiac: zodiacOption,
@@ -458,7 +410,6 @@ const optionBuilders: Record<ChartKey, () => EChartsOption> = {
 function elementFor(key: ChartKey): HTMLDivElement | null {
   return {
     trend: trendEl.value,
-    omission: omissionEl.value,
     zones: zonesEl.value,
     deviation: deviationEl.value,
     zodiac: zodiacEl.value,
@@ -608,26 +559,8 @@ onBeforeUnmount(() => {
         <div class="market-side">
           <section class="chart-card">
             <div class="chart-heading">
-              <div><span class="chart-index">02 / OMISSION</span><h3>遗漏天数热力柱</h3></div>
-              <span class="chart-unit">单位：期</span>
-            </div>
-            <div ref="omissionEl" class="side-chart" role="img" aria-label="01到49号码当前遗漏柱状图" />
-            <div class="chart-foot justify-between">
-              <span><i class="bg-[#fb365f]" />&lt;7 极热</span>
-              <span><i class="bg-[#475569]" />20–35 死温</span>
-              <span><i class="bg-[#24a8ff]" />&gt;80 极寒</span>
-            </div>
-          </section>
-
-          <section class="chart-card">
-            <div class="chart-heading">
-              <div><span class="chart-index">03 / SECTOR</span><h3>区间支撑与压力</h3></div>
-              <span class="chart-unit">近30期</span>
-            </div>
-            <div ref="zonesEl" class="side-chart" role="img" aria-label="四个号码区间近30期频次柱状图" />
-            <div class="chart-foot flex-col items-start gap-0.5">
-              <span class="text-rose-300">压力：{{ pressureZones }}</span>
-              <span class="text-emerald-300">支撑：{{ supportZones }}</span>
+              <div><span class="chart-index">02 / STREAK</span><h3>区间连开与下期倾向</h3></div>
+              <span class="chart-unit">289 期回测</span>
             </div>
 
             <!-- 连开提示：按上期开奖号所在区给一条明确动作 -->
@@ -670,6 +603,18 @@ onBeforeUnmount(() => {
                 289 期（70–358）回测；4 区 × 2 类检验存在多重比较，25-36 仅 4 次连开。
                 只作单挑时的区间偏好，不改票面、不加注。
               </p>
+            </div>
+          </section>
+
+          <section class="chart-card">
+            <div class="chart-heading">
+              <div><span class="chart-index">03 / SECTOR</span><h3>区间支撑与压力</h3></div>
+              <span class="chart-unit">近30期</span>
+            </div>
+            <div ref="zonesEl" class="side-chart" role="img" aria-label="四个号码区间近30期频次柱状图" />
+            <div class="chart-foot flex-col items-start gap-0.5">
+              <span class="text-rose-300">压力：{{ pressureZones }}</span>
+              <span class="text-emerald-300">支撑：{{ supportZones }}</span>
             </div>
           </section>
 

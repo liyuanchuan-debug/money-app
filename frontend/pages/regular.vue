@@ -103,6 +103,7 @@ async function submit() {
       errorMessage.value = `${summary.errors.length} 行未入库，请按提示修正后重新提交（只提交出错行即可）`
     } else {
       infoMessage.value = `已入库 ${summary.imported} 期平码`
+        + (summary.date_fixes.length ? `，并按文本校准了 ${summary.date_fixes.length} 期日期` : '')
       text.value = ''
     }
     await refresh()
@@ -140,8 +141,9 @@ async function removeRecord(row: RegularDrawItem) {
       <p class="mt-2 text-[12px] leading-relaxed text-slate-400">
         一行一期，格式：<code class="text-aqua-200">358期 2026-12-24: 23,47,46,20,02,44 + 11</code>。
         分隔符支持逗号 / 顿号 / 空格，<code class="text-aqua-200">+</code> 后面是特码。
-        日期与特码都可以省略（省略时自动取特码表的值）；写了就会与特码表交叉校验，不一致的行不会入库。
-        同一期重复提交默认覆盖该期平码。
+        日期与特码都可以省略（省略时自动取特码表的值）。
+        <b class="text-slate-200">特码不一致、期号不存在会拦截；日期不一致不再拦截</b>——特码一致时以文本日期为准自动校准特码表，
+        改动会在下方「日期校准」里逐期列出。同一期重复提交默认覆盖该期平码。
       </p>
 
       <div class="mt-3 flex flex-wrap items-center gap-2">
@@ -199,7 +201,16 @@ async function removeRecord(row: RegularDrawItem) {
           入库 <b class="num text-emerald-300">{{ result.imported }}</b> 期 ·
           跳过 <b class="num">{{ result.skipped }}</b> 期 ·
           失败 <b class="num text-rose-300">{{ result.errors.length }}</b> 行
+          <template v-if="result.date_fixes.length">
+            · 日期校准 <b class="num text-amber-200">{{ result.date_fixes.length }}</b> 期
+          </template>
         </div>
+        <ul v-if="result.date_fixes.length" class="mt-1.5 space-y-0.5 text-amber-200/90">
+          <li v-for="fix in result.date_fixes" :key="`fix-${fix.period}`">
+            第 {{ fix.period }} 期日期：<span class="num">{{ fix.old_date }}</span>
+            → <span class="num">{{ fix.new_date }}</span>（特码未改）
+          </li>
+        </ul>
         <ul v-if="result.errors.length" class="mt-1.5 space-y-1">
           <li v-for="err in result.errors" :key="`${err.line}-${err.text}`" class="text-rose-300">
             第 {{ err.line }} 行：{{ err.message }}

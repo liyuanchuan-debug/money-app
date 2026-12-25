@@ -8,7 +8,7 @@
  *
  * 必须登录（再按角色）：
  *   /settings（USER+）
- *   /recommend、/stats/pnl、/stats/backtest（VIP+）
+ *   /recommend、/chain、/stats/pnl、/stats/backtest（VIP+）
  *   /draws、/entry、/admin/*（ADMIN）
  *
  * 与后端 `AUTH_ENFORCED` 解耦：

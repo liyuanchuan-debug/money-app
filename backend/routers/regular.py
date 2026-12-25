@@ -1,7 +1,8 @@
 """平码（正码）补录 API：批量粘贴导入 + 只读列表 + 单条删除。
 
 与 ``routers.draws`` 的分工：draws 只存特码，本模块只存每期 6 个平码，
-两张表用 ``period`` 关联；特码 / 日期一律以 draws 为准并做交叉校验。
+两张表用 ``period`` 关联。特码必须一致；日期不一致时以文本为准自动回写
+``draws.draw_date``（回执 ``date_fixes`` 可见），导入不被打断。
 
 权限：``GET`` 匿名只读；导入 / 删除仅 ADMIN。
 """
@@ -41,23 +42,61 @@ class RegularImportErrorOut(BaseModel):
     message: str
 
 
+class RegularDateFixOut(BaseModel):
+    """日期自动校准回执：期号 + 改前 / 改后日期（特码不动）。"""
+
+    period: int
+    old_date: date
+    new_date: date
+
+
 class RegularImportResult(BaseModel):
     imported: int
     skipped: int
     errors: list[RegularImportErrorOut] = Field(default_factory=list)
+    date_fixes: list[RegularDateFixOut] = Field(default_factory=list)
     saved: list[RegularDrawOut] = Field(default_factory=list)
 
 
 @router.post("/import", response_model=RegularImportResult)
 async def import_regular_draws(payload: RegularImportIn, _admin=Depends(require_admin)):
-    """批量补录平码：逐行解析，单行失败不中断整批，合法行照常入库。"""
+    """批量补录平码：逐行解析，单行失败不中断整批，合法行照常入库。
+
+    日期与特码表不一致时**不再拦截**：特码一致就以文本日期为准，
+    先回写 ``draws.draw_date`` 再入库平码，并在 ``date_fixes`` 里如实列出改动。
+    期号不存在、特码不一致、目标日期被未涉及的期号占用，仍然拦截。
+    """
     store = await get_store()
     plan = parse_regular_lines(payload.text)
 
     draws = await store.list_draws()
     draws_by_period = {int(draw["period"]): draw for draw in draws}
-    records, resolve_errors = resolve_regular_records(plan.records, draws_by_period)
+    records, resolve_errors, date_fixes = resolve_regular_records(
+        plan.records, draws_by_period, auto_fix_date=True
+    )
 
+    # 期号倒序回写日期：连续的「整体 +1 天」场景下目标日期会被下一行让出来
+    fix_by_period = {int(fix["period"]): fix for fix in date_fixes}
+    apply_errors: list[RegularImportErrorOut] = []
+    applied_fixes: list[dict] = []
+    blocked_periods: set[int] = set()
+    for record in sorted(plan.records, key=lambda item: -item.period):
+        fix = fix_by_period.get(record.period)
+        if fix is None:
+            continue
+        try:
+            await store.update_draw_date(record.period, fix["new_date"])
+            draws_by_period[record.period]["draw_date"] = fix["new_date"]
+            applied_fixes.append(fix)
+        except ValueError as exc:
+            blocked_periods.add(record.period)
+            apply_errors.append(
+                RegularImportErrorOut(
+                    line=record.line, text=record.text, message=str(exc)
+                )
+            )
+
+    records = [row for row in records if int(row["period"]) not in blocked_periods]
     summary = await store.import_regular_draws(
         records, replace_existing=payload.replace_existing
     )
@@ -72,7 +111,9 @@ async def import_regular_draws(payload: RegularImportIn, _admin=Depends(require_
         "errors": [
             {"line": item.line, "text": item.text, "message": item.message}
             for item in [*plan.errors, *resolve_errors]
-        ],
+        ]
+        + [item.model_dump() for item in apply_errors],
+        "date_fixes": sorted(applied_fixes, key=lambda fix: fix["period"]),
         "saved": saved,
     }
 

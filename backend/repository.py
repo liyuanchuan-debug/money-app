@@ -376,6 +376,14 @@ class Store(ABC):
     async def delete_regular_draw(self, record_id: int) -> int: ...
 
     @abstractmethod
+    async def update_draw_date(self, period: int, draw_date: date) -> None:
+        """平码补录时的日期校准：只改日期，不动期号与特码。
+
+        目标日期被其他期号占用时抛 ``ValueError``（draw_date 有唯一约束）。
+        """
+        ...
+
+    @abstractmethod
     async def suggest_next_period(self) -> int:
         """建议的下一期期号：max(period) + 1，表为空时返回 1。"""
         ...
@@ -952,6 +960,21 @@ class PostgresStore(Store):
                 "DELETE FROM regular_draws WHERE id = $1", record_id
             )
         return int(result.split()[-1])
+
+    async def update_draw_date(self, period: int, draw_date: date) -> None:
+        async with self._pool.acquire() as conn:
+            occupied = await conn.fetchval(
+                "SELECT period FROM draws WHERE draw_date = $1", draw_date
+            )
+            if occupied is not None and int(occupied) != int(period):
+                raise ValueError(f"日期 {draw_date} 已被第 {int(occupied)} 期占用")
+            result = await conn.execute(
+                "UPDATE draws SET draw_date = $1 WHERE period = $2",
+                draw_date,
+                int(period),
+            )
+            if result == "UPDATE 0":
+                raise ValueError(f"第 {int(period)} 期不存在")
 
     async def get_draw(self, draw_id: int) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn:
@@ -1696,6 +1719,24 @@ class MemoryStore(Store):
             row for row in self._regular_draws if row["id"] != record_id
         ]
         return before - len(self._regular_draws)
+
+    async def update_draw_date(self, period: int, draw_date: date) -> None:
+        draw = next(
+            (row for row in self._draws if row["period"] == int(period)), None
+        )
+        if draw is None:
+            raise ValueError(f"第 {int(period)} 期不存在")
+        occupied = next(
+            (
+                row
+                for row in self._draws
+                if row["draw_date"] == draw_date and row["period"] != int(period)
+            ),
+            None,
+        )
+        if occupied is not None:
+            raise ValueError(f"日期 {draw_date} 已被第 {occupied['period']} 期占用")
+        draw["draw_date"] = draw_date
 
     async def get_draw(self, draw_id: int) -> dict[str, Any] | None:
         draw = next((d for d in self._draws if d["id"] == draw_id), None)

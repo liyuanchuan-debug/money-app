@@ -46,6 +46,7 @@ interface NavLink {
 const desktopLinks: NavLink[] = [
   { to: '/', label: '首页' },
   { to: '/recommend', label: '两极猎庄', hint: '需 VIP', role: 'VIP', accent: true },
+  { to: '/chain', label: '连肖票面', hint: '4 / 5 连肖 · 独立模拟结算', role: 'VIP' },
   { to: '/zodiac', label: '生肖表' },
   { to: '/history', label: '历史' },
   { to: '/stats/pnl', label: '模拟收益', hint: '模拟买入 / 模拟盈亏', role: 'VIP' },
@@ -65,6 +66,7 @@ const desktopLinks: NavLink[] = [
  */
 const mobileTabs: NavLink[] = [
   { to: '/recommend', label: '两极猎庄', role: 'VIP', accent: true },
+  { to: '/chain', label: '连肖', role: 'VIP' },
   { to: '/', label: '首页' },
   { to: '/stats/pnl', label: '模拟收益', role: 'VIP' },
 ]

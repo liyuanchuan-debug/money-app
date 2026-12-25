@@ -34,6 +34,7 @@ from services.mark_six import (
     parse_draw_lines,
     resolve_draws,
 )
+from services.regular_draws import validate_regular_numbers
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +60,10 @@ class DrawQuickIn(BaseModel):
     )
     draw_date: date | None = Field(
         default=None, description="开奖日期；留空取今天（UTC+8）"
+    )
+    regular_numbers: list[int] | None = Field(
+        default=None,
+        description="可选：同期 6 个平码，与特码一起入库（写 regular_draws）",
     )
 
 
@@ -123,6 +128,8 @@ class DrawQuickOut(DrawOut):
 
     lattice_band: LatticeBandHitStatsOut | None = None
     auto_recommend: AutoRecommendOut
+    # 同批入库的平码（未填则为 None）
+    regular_numbers: list[int] | None = None
 
 
 class DrawCorrectOut(BaseModel):
@@ -296,6 +303,13 @@ async def quick_add_draw(
     显式纠正已有期请优先用 ``POST /api/draws/{id}/correct``（带新旧号回执与审计）。
     """
     store = await get_store()
+    # 平码先校验再写库：避免特码已落库、平码却因格式错误没进去
+    if payload.regular_numbers is not None:
+        invalid = validate_regular_numbers(
+            payload.regular_numbers, payload.special_number
+        )
+        if invalid:
+            raise HTTPException(status_code=400, detail=invalid)
     try:
         draw = await store.add_draw(
             special_number=payload.special_number,
@@ -304,6 +318,17 @@ async def quick_add_draw(
         )
     except ValueError as exc:  # 特码越界 / 期号或日期冲突
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if payload.regular_numbers is not None:
+        await store.import_regular_draws(
+            [
+                {
+                    "period": int(draw["period"]),
+                    "draw_date": draw["draw_date"],
+                    "numbers": payload.regular_numbers,
+                    "special_number": int(draw["special_number"]),
+                }
+            ]
+        )
     decorated = decorate_draw(draw)
     lattice_band = await _lattice_band_after_write(
         store,
@@ -323,6 +348,7 @@ async def quick_add_draw(
     background_tasks.add_task(refresh_precision, base_period=base_period)
     return {
         **decorated,
+        "regular_numbers": payload.regular_numbers,
         "lattice_band": lattice_band,
         "auto_recommend": {
             "status": "queued",

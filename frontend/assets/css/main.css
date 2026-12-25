@@ -956,6 +956,33 @@ html.motion-off {
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7), 0 -1px 0 rgba(8, 51, 68, 0.25);
 }
 
+/* 平码小球：与特码大球同族（高光球体），亮白冰蓝配色 + 轻发光，在深底上足够显眼 */
+.regular-ball {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  border: 1px solid rgba(224, 242, 254, 0.9);
+  background: radial-gradient(
+    circle at 32% 26%,
+    #ffffff 0%,
+    #f0f9ff 30%,
+    #bae6fd 62%,
+    #7dd3fc 100%
+  );
+  box-shadow:
+    inset 0 1px 4px rgba(255, 255, 255, 0.85),
+    inset 0 -5px 9px rgba(56, 189, 248, 0.22),
+    0 0 12px rgba(125, 211, 252, 0.35);
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1;
+  color: #0c4a6e;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
 .latest-flash {
   position: absolute;
   inset: 0;
