@@ -34,6 +34,30 @@ const supportZones = computed(() =>
   (market.value?.zones ?? []).filter(row => row.is_support).map(row => row.label).join('、') || '—',
 )
 
+/**
+ * 区间连开统计（289 期 70–358 回测，指标为「上期该区开出 → 下期同区再开」）：
+ *   01-12 26.67% / 13-24 35.37%(z+2.29) / 25-36 7.14%(z-3.02) / 37-49 21.33%
+ * 25-36 开出后下期有 71.4% 落到 01-12 或 37-49 两端。仅作单挑偏好，不进票面。
+ */
+type ZoneKey = 'A' | 'B' | 'C' | 'D'
+const ZONE_HINTS: Array<{ key: ZoneKey, label: string, keep: string, top: string, verdict: string }> = [
+  { key: 'A', label: '01-12', keep: '26.7%', top: '持平（26.7%）', verdict: '均分' },
+  { key: 'B', label: '13-24', keep: '35.4%', top: '续 13-24（35.4%）', verdict: '顺·可续' },
+  { key: 'C', label: '25-36', keep: '7.1%', top: '37-49（39.3%）', verdict: '断·押两端' },
+  { key: 'D', label: '37-49', keep: '21.3%', top: '13-24（29.3%）', verdict: '弱' },
+]
+function zoneKeyOf(n: number): ZoneKey {
+  if (n <= 12) return 'A'
+  if (n <= 24) return 'B'
+  if (n <= 36) return 'C'
+  return 'D'
+}
+const lastZoneRow = computed(() => {
+  const n = market.value?.trend.at(-1)?.special_number
+  if (typeof n !== 'number' || !Number.isFinite(n)) return null
+  return ZONE_HINTS.find(row => row.key === zoneKeyOf(n)) ?? null
+})
+
 const axisStyle = {
   axisLine: { lineStyle: { color: 'rgba(148,163,184,.22)' } },
   axisTick: { show: false },
@@ -604,6 +628,48 @@ onBeforeUnmount(() => {
             <div class="chart-foot flex-col items-start gap-0.5">
               <span class="text-rose-300">压力：{{ pressureZones }}</span>
               <span class="text-emerald-300">支撑：{{ supportZones }}</span>
+            </div>
+
+            <!-- 连开提示：按上期开奖号所在区给一条明确动作 -->
+            <div
+              v-if="lastZoneRow"
+              class="mx-3.5 mb-2 rounded-lg border px-2.5 py-2 text-[11px] leading-relaxed"
+              :class="lastZoneRow.key === 'C'
+                ? 'border-rose-400/40 bg-rose-500/10 text-rose-100'
+                : lastZoneRow.key === 'B'
+                  ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-100'
+                  : 'border-white/10 bg-white/[0.04] text-slate-400'"
+            >
+              <span class="font-black">上期开在 {{ lastZoneRow.label }}</span>
+              <span class="ml-1.5">连开率 {{ lastZoneRow.keep }} → 下期最高 {{ lastZoneRow.top }}</span>
+              <span v-if="lastZoneRow.key === 'C'" class="ml-1.5 font-black">断：71.4% 落 01-12 / 37-49 两端，别续 25-36</span>
+              <span v-else-if="lastZoneRow.key === 'B'" class="ml-1.5 font-black">顺：可续 13-24（基准 24.5%）</span>
+              <span v-else class="ml-1.5">均分，无区间偏好</span>
+            </div>
+
+            <!-- 连开概率 / 下期概率小表（只读） -->
+            <div class="mx-3.5 mb-3.5 overflow-hidden rounded-lg border border-white/10">
+              <div class="grid grid-cols-[52px_52px_1fr_60px] gap-x-1 bg-white/[0.05] px-2 py-1 text-[10px] font-black text-slate-400">
+                <span>上期区</span><span>连开率</span><span>下期最高</span><span>判定</span>
+              </div>
+              <div
+                v-for="row in ZONE_HINTS"
+                :key="row.key"
+                class="grid grid-cols-[52px_52px_1fr_60px] items-center gap-x-1 border-t border-white/5 px-2 py-1 text-[10px]"
+                :class="[
+                  row.key === lastZoneRow?.key ? 'bg-white/[0.06]' : '',
+                  row.key === 'C' ? 'text-rose-200' : row.key === 'B' ? 'text-emerald-200' : 'text-slate-400',
+                ]"
+              >
+                <span class="num font-black">{{ row.label }}</span>
+                <span class="num">{{ row.keep }}</span>
+                <span class="truncate">{{ row.top }}</span>
+                <span class="font-black">{{ row.verdict }}</span>
+              </div>
+              <p class="border-t border-white/5 px-2 py-1 text-[9px] leading-relaxed text-slate-500">
+                289 期（70–358）回测；4 区 × 2 类检验存在多重比较，25-36 仅 4 次连开。
+                只作单挑时的区间偏好，不改票面、不加注。
+              </p>
             </div>
           </section>
 
