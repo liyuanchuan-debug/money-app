@@ -174,37 +174,56 @@ onBeforeUnmount(() => {
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="mr-1 text-[10px] text-slate-500">实际集合</span>
-              <span v-for="zodiac in report.latest.actual_zodiacs" :key="zodiac" class="rounded-md border border-white/10 bg-white/[0.05] px-2 py-1 text-[12px] text-slate-200">
-                {{ zodiac }}
+              <span v-for="item in report.latest.actual_zodiac_counts" :key="item.zodiac" class="rounded-md border border-white/10 bg-white/[0.05] px-2 py-1 text-[12px] text-slate-200">
+                {{ item.zodiac }}<span v-if="item.count > 1" class="ml-0.5 text-fuchsia-200">×{{ item.count }}</span>
               </span>
             </div>
           </div>
         </div>
 
-        <!-- 两票独立门禁；近 10 期均值和近 3 期特码仅作辅助参考 -->
+        <!-- 三同肖密度总闸优先；未触发时再执行两票独立门禁 -->
         <div class="px-4 pb-4 sm:px-6 sm:pb-5">
           <div
             class="rounded-2xl border p-4"
-            :class="activeTicketCount > 0
-              ? 'border-emerald-300/30 bg-emerald-300/[0.08]'
-              : 'border-amber-300/30 bg-amber-300/[0.07]'"
+            :class="report.triple_density.blocked
+              ? 'border-rose-300/30 bg-rose-300/[0.07]'
+              : activeTicketCount > 0
+                ? 'border-emerald-300/30 bg-emerald-300/[0.08]'
+                : 'border-amber-300/30 bg-amber-300/[0.07]'"
           >
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div class="text-[10px] font-bold tracking-[0.2em]" :class="activeTicketCount > 0 ? 'text-emerald-300' : 'text-amber-300'">
-                  本期独立门禁
+                  三同肖总闸 + 独立门禁
                 </div>
                 <div class="mt-1 text-2xl font-black tracking-wide" :class="activeTicketCount > 0 ? 'text-emerald-200' : 'text-amber-200'">
                   {{ activeTicketCount }} / {{ report.tickets.length }} 票出手
                 </div>
-                <p class="mt-1 text-[12px] text-slate-300">4 连肖避开三连开；5 连肖要求组合热度达标。两票互不覆盖。</p>
+                <p class="mt-1 text-[12px] text-slate-300">近 10 期三同肖达到 2 期则双票跳过；否则 4 连避开三连开、5 连检查组合热度。</p>
               </div>
               <div class="text-right">
-                <div class="num text-2xl font-black text-white">
-                  {{ report.signal.average_zodiac_count?.toFixed(1) ?? '—' }}
+                <div class="num text-2xl font-black" :class="report.triple_density.blocked ? 'text-rose-200' : 'text-white'">
+                  {{ report.triple_density.count }} / {{ report.triple_density.threshold }}
                 </div>
-                <div class="text-[10px] text-slate-400">辅助旧线 {{ report.signal.threshold.toFixed(1) }}</div>
+                <div class="text-[10px] text-slate-400">近 10 期三同肖 / 总闸期数</div>
               </div>
+            </div>
+
+            <div
+              class="mt-3 flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2"
+              :class="report.triple_density.blocked ? 'border-rose-300/20 bg-rose-300/[0.05]' : 'border-white/10 bg-white/[0.025]'"
+            >
+              <span class="text-[11px] font-bold" :class="report.triple_density.blocked ? 'text-rose-200' : 'text-slate-300'">
+                {{ report.triple_density.label }}
+              </span>
+              <span class="text-[11px] text-slate-400">{{ report.triple_density.reason }}</span>
+              <span
+                v-for="event in report.triple_density.events"
+                :key="event.period"
+                class="rounded-md border border-rose-300/20 bg-rose-300/[0.06] px-2 py-0.5 text-[10px] text-rose-100"
+              >
+                {{ event.period }} 期 · {{ event.zodiacs.join(' / ') }}
+              </span>
             </div>
 
             <div class="mt-3 grid gap-2 sm:grid-cols-2">
@@ -280,8 +299,8 @@ onBeforeUnmount(() => {
         <div class="p-4">
           <div class="grid gap-2" :class="ticket.chain_size === 4 ? 'grid-cols-4' : 'grid-cols-5'">
             <div
-              v-for="zodiac in ticket.zodiacs"
-              :key="zodiac"
+              v-for="(zodiac, zodiacIndex) in ticket.zodiacs"
+              :key="`${zodiacIndex}-${zodiac}`"
               class="relative flex aspect-square min-h-[58px] items-center justify-center rounded-2xl border text-2xl font-black shadow-inner"
               :class="ticket.anchor_zodiac === zodiac
                 ? 'border-amber-200/60 bg-amber-300/[0.13] text-amber-100 shadow-amber-300/10'
@@ -341,7 +360,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <p class="mt-2 text-[10px] leading-relaxed text-slate-500">
-            全程 = 每期都模拟打 10 元；触发期 = 只在本票独立门禁通过时计投入与盈亏，跳过期不增加连黑。
+            全程 = 每期都模拟打 10 元；触发期 = 三同肖总闸未触发且本票独立门禁通过时才计投入与盈亏，跳过期不增加连黑。
           </p>
         </div>
       </GlassPanel>
@@ -368,7 +387,9 @@ onBeforeUnmount(() => {
             </div>
             <div class="flex flex-wrap items-center gap-1">
               <span class="mr-1 text-[10px] text-slate-500">实开集合</span>
-              <span v-for="zodiac in result.actual_zodiacs" :key="zodiac" class="rounded bg-white/[0.05] px-1.5 py-0.5 text-[11px] text-slate-300">{{ zodiac }}</span>
+              <span v-for="item in result.actual_zodiac_counts" :key="item.zodiac" class="rounded bg-white/[0.05] px-1.5 py-0.5 text-[11px] text-slate-300">
+                {{ item.zodiac }}<span v-if="item.count > 1" class="ml-0.5 text-fuchsia-200">×{{ item.count }}</span>
+              </span>
             </div>
           </div>
 

@@ -1677,7 +1677,7 @@ export interface ChainStats {
 }
 
 export interface ChainTicketSignal {
-  kind: 'no_streak3' | 'heat8_total'
+  kind: 'no_streak3' | 'heat8_total' | 'triple_density'
   active: boolean
   label: string
   value: number
@@ -1732,13 +1732,30 @@ export interface ChainSettledBet {
   theoretical_profit: number
 }
 
+export interface ChainZodiacCount {
+  zodiac: string
+  count: number
+}
+
 export interface ChainSettledResult {
   period: number
   draw_date: string
   regular_numbers: number[]
   special_number: number
   actual_zodiacs: string[]
+  actual_zodiac_counts: ChainZodiacCount[]
   bets: ChainSettledBet[]
+}
+
+export interface ChainTripleDensity {
+  window: number
+  threshold: number
+  count: number
+  blocked: boolean
+  sample_periods: number
+  events: Array<{ period: number; zodiacs: string[] }>
+  label: string
+  reason: string
 }
 
 export interface ChainReport {
@@ -1749,9 +1766,11 @@ export interface ChainReport {
     regular_numbers: number[]
     special_number: number
     actual_zodiacs: string[]
+    actual_zodiac_counts: ChainZodiacCount[]
   } | null
   stake: number
   signal: ChainSignal
+  triple_density: ChainTripleDensity
   tickets: ChainTicket[]
   recent_results: ChainSettledResult[]
   sample: {

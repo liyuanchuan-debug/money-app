@@ -2,6 +2,8 @@
 
 连肖只使用每期 6 个平码 + 特码共 7 个号码的生肖集合，与特码 8 码票面完全独立。
 4 连肖采用重炮落组条件组合，未触发时以 decay5 补足；5 连肖采用热度与转移融合排名。
+近 10 期至少两期出现单期三同肖时，双票共同跳过；否则再执行各自独立门禁。
+命中口径：票内同一生肖重复只算一个，实开覆盖去重后的生肖集合即命中。
 """
 
 from __future__ import annotations
@@ -21,6 +23,8 @@ MIN_HISTORY = 30
 ANCHOR_MIN_HISTORY = 120
 SIGNAL_THRESHOLD = 5.8
 FIVE_HEAT_THRESHOLD = 23
+TRIPLE_DENSITY_WINDOW = 10
+TRIPLE_DENSITY_LIMIT = 2
 RECENT_RESULT_LIMIT = 16
 FOUR_FIXED = ("虎", "马", "猴", "鸡")
 
@@ -38,6 +42,14 @@ def _zodiac(number: int, draw_date: date) -> str | None:
 
 def _ordered(values: set[str]) -> list[str]:
     return [zodiac for zodiac in ZODIAC_ORDER if zodiac in values]
+
+
+def _ordered_counts(counts: Mapping[str, int]) -> list[dict[str, Any]]:
+    return [
+        {"zodiac": zodiac, "count": counts.get(zodiac, 0)}
+        for zodiac in ZODIAC_ORDER
+        if counts.get(zodiac, 0)
+    ]
 
 
 def five_heat_ranking(history: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -192,10 +204,66 @@ def signal_state(history: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
+def triple_density_state(history: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """近 10 期至少两期出现单期三同肖时，双票共同停手。"""
+    recent = history[-TRIPLE_DENSITY_WINDOW:]
+    events = []
+    complete_periods = 0
+    for row in recent:
+        regular = [int(number) for number in row.get("regular_numbers") or []]
+        if len(regular) != 6 or row.get("special_number") is None:
+            continue
+        complete_periods += 1
+        draw_date = _as_date(row["draw_date"])
+        counts = Counter(
+            zodiac
+            for number in [*regular, int(row["special_number"])]
+            if (zodiac := _zodiac(number, draw_date)) is not None
+        )
+        triples = [zodiac for zodiac in ZODIAC_ORDER if counts[zodiac] >= 3]
+        if triples:
+            events.append({"period": int(row["period"]), "zodiacs": triples})
+    blocked = len(events) >= TRIPLE_DENSITY_LIMIT
+    return {
+        "window": TRIPLE_DENSITY_WINDOW,
+        "threshold": TRIPLE_DENSITY_LIMIT,
+        "count": len(events),
+        "blocked": blocked,
+        "sample_periods": complete_periods,
+        "events": events,
+        "label": "总闸触发 · 双票跳过" if blocked else "密度正常",
+        "reason": (
+            f"近 {TRIPLE_DENSITY_WINDOW} 期已有 {len(events)} 期三同肖，"
+            f"达到 {TRIPLE_DENSITY_LIMIT} 期总闸"
+            if blocked
+            else f"近 {TRIPLE_DENSITY_WINDOW} 期三同肖 {len(events)} 期，低于 {TRIPLE_DENSITY_LIMIT} 期总闸"
+        ),
+    }
+
+
 def ticket_signal(
-    chain_size: int, zodiacs: Sequence[str], history: Sequence[Mapping[str, Any]]
+    chain_size: int,
+    zodiacs: Sequence[str],
+    history: Sequence[Mapping[str, Any]],
+    density: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """两票独立门禁：4 连避开三连开，5 连要求近 8 期组合热度合计至少 23。"""
+    """三同肖密度总闸优先；未触发时再执行两票各自独立门禁。"""
+    density = density or triple_density_state(history)
+    if density["blocked"]:
+        detail = "、".join(
+            f"{event['period']}期{'/'.join(event['zodiacs'])}"
+            for event in density["events"]
+        )
+        return {
+            "kind": "triple_density",
+            "active": False,
+            "label": "总闸跳过",
+            "value": density["count"],
+            "threshold": density["threshold"],
+            "unit": "期",
+            "rule": "近 10 期三同肖期数 < 2 才允许出手",
+            "reason": f"{density['reason']}（{detail}），本期双票跳过",
+        }
     if chain_size == 4:
         blocked = []
         for zodiac in zodiacs:
@@ -252,18 +320,19 @@ def _period(
     draw_date = _as_date(draw["draw_date"])
     special = int(draw["special_number"])
     numbers = [int(number) for number in regular_numbers]
-    zodiac_set = {
+    zodiac_counts = Counter(
         zodiac
         for number in [*numbers, special]
         if (zodiac := _zodiac(number, draw_date)) is not None
-    }
+    )
     special_zodiac = _zodiac(special, draw_date)
     return {
         "period": int(draw["period"]),
         "draw_date": draw_date,
         "regular_numbers": numbers,
         "special_number": special,
-        "zodiac_set": zodiac_set,
+        "zodiac_set": set(zodiac_counts),
+        "zodiac_counts": zodiac_counts,
         "special_zodiac": special_zodiac,
     }
 
@@ -273,6 +342,7 @@ def _settled_bet(
 ) -> dict[str, Any]:
     zodiacs = list(ticket["zodiacs"])
     chain_size = int(ticket["chain_size"])
+    # 连肖口径：同一生肖重复只算一个，实开覆盖去重后的生肖集合即命中。
     hit = set(zodiacs) <= actual
     odds = odds_for(chain_size, zodiacs)
     stake = STAKE if active else 0
@@ -360,6 +430,7 @@ def _ticket_view(
         if chain_size == 4
         else "原热度排名 + 2 × 生肖转移排名（α=10）"
     )
+    chain_label = "四连" if chain_size == 4 else "五连"
     return {
         "chain_size": chain_size,
         "title": f"{chain_size} 连肖",
@@ -374,10 +445,7 @@ def _ticket_view(
         "stake": STAKE,
         "potential_payout": STAKE * odds,
         "potential_profit": STAKE * odds - STAKE,
-        "copy_text": (
-            f"{chain_size}连肖：{'-'.join(zodiacs)}｜{STAKE}元｜{odds}倍"
-            f"{'（含马）' if contains_horse else ''}"
-        ),
+        "copy_text": f"{'-'.join(zodiacs)}：{chain_label}，{STAKE}元",
         "stats_all": _summarize(results, chain_size, signal_only=False),
         "stats_signal": _summarize(results, chain_size, signal_only=True),
     }
@@ -391,6 +459,7 @@ def _result_view(row: Mapping[str, Any]) -> dict[str, Any]:
         "regular_numbers": current["regular_numbers"],
         "special_number": current["special_number"],
         "actual_zodiacs": _ordered(current["zodiac_set"]),
+        "actual_zodiac_counts": _ordered_counts(current["zodiac_counts"]),
         "bets": row["bets"],
     }
 
@@ -420,6 +489,7 @@ def build_chain_report(draws_key: DrawKey, regular_key: RegularKey) -> dict[str,
             if (draw["draw_date"], int(draw["period"])) < current_key
         ]
         bets = []
+        density = triple_density_state(history)
         try:
             four = conditional_four(
                 all_history, history, int(current["period"]), current["draw_date"]
@@ -427,26 +497,28 @@ def build_chain_report(draws_key: DrawKey, regular_key: RegularKey) -> dict[str,
         except Exception:
             four = None
         if four is not None:
-            signal = ticket_signal(4, four["zodiacs"], history)
+            signal = ticket_signal(4, four["zodiacs"], history, density)
             bets.append(_settled_bet(four, current["zodiac_set"], signal["active"]))
         five = {"chain_size": 5, "zodiacs": five_zodiacs(history)}
-        signal = ticket_signal(5, five["zodiacs"], history)
+        signal = ticket_signal(5, five["zodiacs"], history, density)
         bets.append(_settled_bet(five, current["zodiac_set"], signal["active"]))
         results.append({"current": current, "bets": bets})
 
     target_period = max((int(draw["period"]) for draw in draws), default=0) + 1
     current_tickets: list[dict[str, Any]] = []
+    current_density = triple_density_state(periods)
     if periods:
         reference_date = periods[-1]["draw_date"]
+        density = current_density
         try:
             four = conditional_four(draws, periods, target_period, reference_date)
         except Exception:
             four = None
         if four is not None:
-            signal = ticket_signal(4, four["zodiacs"], periods)
+            signal = ticket_signal(4, four["zodiacs"], periods, density)
             current_tickets.append(_ticket_view(four, results, signal))
         five = {"chain_size": 5, "zodiacs": five_zodiacs(periods)}
-        signal = ticket_signal(5, five["zodiacs"], periods)
+        signal = ticket_signal(5, five["zodiacs"], periods, density)
         current_tickets.append(_ticket_view(five, results, signal))
 
     latest = periods[-1] if periods else None
@@ -459,12 +531,14 @@ def build_chain_report(draws_key: DrawKey, regular_key: RegularKey) -> dict[str,
                 "regular_numbers": latest["regular_numbers"],
                 "special_number": latest["special_number"],
                 "actual_zodiacs": _ordered(latest["zodiac_set"]),
+                "actual_zodiac_counts": _ordered_counts(latest["zodiac_counts"]),
             }
             if latest
             else None
         ),
         "stake": STAKE,
         "signal": signal_state(periods),
+        "triple_density": current_density,
         "tickets": current_tickets,
         "recent_results": [
             _result_view(row) for row in reversed(results[-RECENT_RESULT_LIMIT:])
@@ -479,7 +553,8 @@ def build_chain_report(draws_key: DrawKey, regular_key: RegularKey) -> dict[str,
         },
         "disclaimer": (
             "仅为本池历史样本内回测；样本较小且经过多方案比较，不代表未来收益。"
-            "两票按各自门禁独立出手与结算，旧集合均值仅作辅助参考。"
-            "连肖与现有特码 8 码票面、选号及金额规则完全独立。"
+            "近 10 期三同肖至少 2 期时双票共同跳过；未触发时再按各自门禁独立出手与结算。"
+            "4连重炮落入虎/马/猴/鸡时用固定组，否则锚定加 decay5 补足；命中按生肖集合判定，重复生肖只算一个。"
+            "旧集合均值仅作辅助参考。连肖与现有特码 8 码票面、选号及金额规则完全独立。"
         ),
     }

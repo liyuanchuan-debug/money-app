@@ -110,6 +110,51 @@ def test_five_gate_uses_ticket_total_over_latest_eight_sets():
     assert skipped["threshold"] == 23
 
 
+def _complete_history_row(period: int, regular, special: int):
+    return chain._period(
+        {"period": period, "draw_date": date(2026, 12, 24), "special_number": special},
+        regular,
+    )
+
+
+def test_triple_density_total_gate_overrides_both_independent_gates():
+    normal = [
+        _complete_history_row(100 + index, [1, 2, 3, 4, 5, 6], 7)
+        for index in range(8)
+    ]
+    triples = [
+        _complete_history_row(200 + index, [1, 13, 25, 2, 3, 4], 5)
+        for index in range(2)
+    ]
+    history = [*normal, *triples]
+    density = chain.triple_density_state(history)
+    assert density["count"] == 2
+    assert density["sample_periods"] == 10
+    assert density["blocked"] is True
+    assert [event["period"] for event in density["events"]] == [200, 201]
+
+    for chain_size, zodiacs in (
+        (4, ["虎", "马", "猴", "鸡"]),
+        (5, ["马", "蛇", "羊", "狗", "鸡"]),
+    ):
+        signal = chain.ticket_signal(chain_size, zodiacs, history, density)
+        assert signal["kind"] == "triple_density"
+        assert signal["active"] is False
+        assert signal["value"] == signal["threshold"] == 2
+        assert "双票跳过" in signal["reason"]
+
+
+def test_triple_density_rolls_old_events_out_of_ten_period_window():
+    triple = _complete_history_row(200, [1, 13, 25, 2, 3, 4], 5)
+    normal = [
+        _complete_history_row(201 + index, [1, 2, 3, 4, 5, 6], 7)
+        for index in range(9)
+    ]
+    density = chain.triple_density_state([triple, *normal])
+    assert density["count"] == 1
+    assert density["blocked"] is False
+
+
 def _keys(period_count: int, last_special_offset: int = 0):
     start = date(2025, 2, 1)
     draws = []
@@ -163,3 +208,33 @@ def test_contains_horse_odds_and_no_play_settlement():
     skipped = chain._settled_bet(ticket, {"虎", "马", "蛇", "羊"}, False)
     assert skipped["hit"] is True
     assert skipped["stake"] == skipped["payout"] == skipped["profit"] == 0
+
+
+def test_duplicate_zodiac_counts_as_one():
+    """连肖口径：票内重复生肖只算一个，实开覆盖去重集合即命中。"""
+    ticket = {"chain_size": 4, "zodiacs": ["虎", "虎", "马", "猴"]}
+    covered = chain._settled_bet(ticket, {"虎", "马", "猴"}, True)
+    assert covered["hit"] is True
+    assert covered["payout"] == 280  # 含马生肖赔率为 28 倍
+
+    missing = chain._settled_bet(ticket, {"虎", "马"}, True)
+    assert missing["hit"] is False
+    assert missing["payout"] == 0
+
+
+def test_copy_text_uses_compact_chinese_chain_format():
+    four_zodiacs = ["虎", "马", "猴", "鸡"]
+    four = chain._ticket_view(
+        {"chain_size": 4, "zodiacs": four_zodiacs},
+        [],
+        chain.ticket_signal(4, four_zodiacs, []),
+    )
+    assert four["copy_text"] == "虎-马-猴-鸡：四连，10元"
+
+    five_zodiacs = ["马", "蛇", "羊", "狗", "鸡"]
+    five = chain._ticket_view(
+        {"chain_size": 5, "zodiacs": five_zodiacs},
+        [],
+        chain.ticket_signal(5, five_zodiacs, []),
+    )
+    assert five["copy_text"] == "马-蛇-羊-狗-鸡：五连，10元"
