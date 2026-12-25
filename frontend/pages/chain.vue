@@ -377,31 +377,38 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="divide-y divide-white/[0.07]">
-        <article v-for="result in visibleResults" :key="result.period" class="px-4 py-3 sm:px-5">
-          <div class="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <div class="num text-[12px] font-bold text-white">{{ result.period }} 期 <span class="ml-1 font-normal text-slate-500">{{ result.draw_date }}</span></div>
-              <div class="num mt-1 text-[10px] text-slate-500">
-                平码 {{ result.regular_numbers.map(pad).join(' ') }} + 特 {{ pad(result.special_number) }}
-              </div>
-            </div>
-            <div class="flex flex-wrap items-center gap-1">
-              <span class="mr-1 text-[10px] text-slate-500">实开集合</span>
-              <span v-for="item in result.actual_zodiac_counts" :key="item.zodiac" class="rounded bg-white/[0.05] px-1.5 py-0.5 text-[11px] text-slate-300">
-                {{ item.zodiac }}<span v-if="item.count > 1" class="ml-0.5 text-fuchsia-200">×{{ item.count }}</span>
-              </span>
-            </div>
-          </div>
-
-          <div class="mt-2 grid gap-2 sm:grid-cols-2">
-            <div v-for="bet in result.bets" :key="bet.chain_size" class="rounded-xl border px-3 py-2" :class="resultClass(bet)">
-              <div class="flex items-center justify-between gap-2 text-[11px]">
-                <span class="font-bold">{{ bet.chain_size }} 连肖 · {{ bet.odds }} 倍</span>
-                <span class="num font-bold">{{ resultStatus(bet) }}</span>
-              </div>
-              <div class="mt-1 text-[11px] tracking-wide text-slate-300">{{ bet.zodiacs.join(' - ') }}</div>
-            </div>
-          </div>
+        <article
+          v-for="result in visibleResults"
+          :key="result.period"
+          class="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-1.5 text-[11px] sm:px-4"
+        >
+          <span class="num shrink-0 font-bold text-white">{{ result.period }} 期</span>
+          <span class="num shrink-0 text-[10px] text-slate-500">{{ result.draw_date }}</span>
+          <span class="num shrink-0 text-[10px] text-slate-500">
+            平 {{ result.regular_numbers.map(pad).join(' ') }} · 特 {{ pad(result.special_number) }}
+          </span>
+          <span class="flex flex-wrap items-center gap-0.5">
+            <span
+              v-for="item in result.actual_zodiac_counts"
+              :key="item.zodiac"
+              class="rounded bg-white/[0.05] px-1 text-[10px] leading-tight text-slate-300"
+            >
+              {{ item.zodiac }}<span v-if="item.count > 1" class="ml-0.5 text-fuchsia-200">×{{ item.count }}</span>
+            </span>
+          </span>
+          <span class="ml-auto flex flex-wrap items-center gap-1">
+            <span
+              v-for="bet in result.bets"
+              :key="bet.chain_size"
+              class="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] leading-tight"
+              :class="resultClass(bet)"
+            >
+              <b>{{ bet.chain_size }} 连</b>
+              <span class="num">{{ bet.odds }}×</span>
+              <span class="tracking-wide">{{ bet.zodiacs.join('-') }}</span>
+              <b>{{ resultStatus(bet) }}</b>
+            </span>
+          </span>
         </article>
       </div>
 
