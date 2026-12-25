@@ -54,6 +54,7 @@ DRAW_ACTION_CORRECT = "CORRECT"
 DRAW_ACTION_LABELS = {DRAW_ACTION_CORRECT: "纠正开奖"}
 
 DRAW_COLUMNS = "id, draw_date, period, special_number, created_at"
+REGULAR_DRAW_COLUMNS = "id, period, draw_date, numbers, special_number, created_at"
 
 RECOMMEND_ROUND_COLUMNS = (
     "id, user_id, period, base_period, draw_date, special_number, "
@@ -179,6 +180,24 @@ SCHEMA_STATEMENTS = (
     "CREATE INDEX IF NOT EXISTS idx_draws_draw_date ON draws (draw_date DESC)",
     # 期号也必须唯一：同一天录入下一期时不得「改名」覆盖旧期号
     "CREATE UNIQUE INDEX IF NOT EXISTS uq_draws_period ON draws (period)",
+    # ------------------------------------------------------------------ #
+    # 平码（正码）补录表：每期 6 个平码，期号唯一；特码仍以 draws 为准，
+    # 这里的 special_number 只是录入时的交叉校验快照。
+    # ------------------------------------------------------------------ #
+    """
+    CREATE TABLE IF NOT EXISTS regular_draws (
+        id             BIGSERIAL PRIMARY KEY,
+        period         INTEGER NOT NULL,
+        draw_date      DATE NOT NULL,
+        numbers        INTEGER[] NOT NULL,
+        special_number INTEGER NOT NULL CHECK (special_number BETWEEN 1 AND 49),
+        created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CONSTRAINT uq_regular_draws_period UNIQUE (period),
+        CONSTRAINT ck_regular_draws_numbers_len CHECK (array_length(numbers, 1) = 6)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_regular_draws_draw_date "
+    "ON regular_draws (draw_date DESC)",
     # 农历年生肖边界表（生肖随农历年轮转，01 号所属生肖每年不同）
     """
     CREATE TABLE IF NOT EXISTS zodiac_years (
@@ -337,6 +356,24 @@ class Store(ABC):
 
     @abstractmethod
     async def clear_draws(self) -> int: ...
+
+    # ----------------------------------------------------------------- #
+    # 平码（正码）补录：每期 6 个平码，与 draws 的特码拼成完整一期
+    # ----------------------------------------------------------------- #
+    @abstractmethod
+    async def import_regular_draws(
+        self, records: list[dict[str, Any]], replace_existing: bool = True
+    ) -> dict[str, Any]:
+        """按期号 upsert 平码记录；返回 imported / updated / skipped 计数。"""
+        ...
+
+    @abstractmethod
+    async def list_regular_draws(
+        self, limit: int | None = None, offset: int = 0
+    ) -> list[dict[str, Any]]: ...
+
+    @abstractmethod
+    async def delete_regular_draw(self, record_id: int) -> int: ...
 
     @abstractmethod
     async def suggest_next_period(self) -> int:
@@ -852,6 +889,69 @@ class PostgresStore(Store):
                 "ORDER BY draw_date DESC, id DESC LIMIT 1"
             )
         return dict(row) if row is not None else None
+
+    # ------------------------------------------------------------------ #
+    # 平码（正码）补录：期号唯一，重复提交 = 覆盖该期平码
+    # ------------------------------------------------------------------ #
+    async def import_regular_draws(
+        self, records: list[dict[str, Any]], replace_existing: bool = True
+    ) -> dict[str, Any]:
+        inserted = updated = skipped = 0
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                for record in records:
+                    existing = await conn.fetchrow(
+                        "SELECT id FROM regular_draws WHERE period = $1",
+                        int(record["period"]),
+                    )
+                    if existing is not None and not replace_existing:
+                        skipped += 1
+                        continue
+                    await conn.execute(
+                        "INSERT INTO regular_draws "
+                        "(period, draw_date, numbers, special_number) "
+                        "VALUES ($1, $2, $3, $4) "
+                        "ON CONFLICT (period) DO UPDATE SET "
+                        "draw_date = EXCLUDED.draw_date, "
+                        "numbers = EXCLUDED.numbers, "
+                        "special_number = EXCLUDED.special_number",
+                        int(record["period"]),
+                        record["draw_date"],
+                        [int(n) for n in record["numbers"]],
+                        int(record["special_number"]),
+                    )
+                    if existing is not None:
+                        updated += 1
+                    else:
+                        inserted += 1
+        return {"imported": inserted, "updated": updated, "skipped": skipped}
+
+    async def list_regular_draws(
+        self, limit: int | None = None, offset: int = 0
+    ) -> list[dict[str, Any]]:
+        sql = (
+            f"SELECT {REGULAR_DRAW_COLUMNS} FROM regular_draws "
+            "ORDER BY period DESC, id DESC"
+        )
+        args: list[Any] = []
+        if limit is not None:
+            sql += " LIMIT $1 OFFSET $2"
+            args = [limit, offset]
+        elif offset:
+            sql += " OFFSET $1"
+            args = [offset]
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(sql, *args)
+        return [
+            {**dict(row), "numbers": [int(n) for n in row["numbers"]]} for row in rows
+        ]
+
+    async def delete_regular_draw(self, record_id: int) -> int:
+        async with self._pool.acquire() as conn:
+            result = await conn.execute(
+                "DELETE FROM regular_draws WHERE id = $1", record_id
+            )
+        return int(result.split()[-1])
 
     async def get_draw(self, draw_id: int) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn:
@@ -1462,6 +1562,9 @@ class MemoryStore(Store):
         # 六合彩开奖记录（每期只有特码）—— 特码的唯一事实来源
         self._draws: list[dict[str, Any]] = []
         self._next_draw_id = 1
+        # 平码（正码）补录：期号唯一
+        self._regular_draws: list[dict[str, Any]] = []
+        self._next_regular_draw_id = 1
         # 财富密码采用快照
         self._recommend_rounds: list[dict[str, Any]] = []
         self._next_recommend_round_id = 1
@@ -1538,6 +1641,61 @@ class MemoryStore(Store):
     async def get_latest_draw(self) -> dict[str, Any] | None:
         ordered = self._ordered_draws()
         return dict(ordered[0]) if ordered else None
+
+    # ------------------------------------------------------------------ #
+    # 平码（正码）补录（语义与 PostgresStore 完全一致）
+    # ------------------------------------------------------------------ #
+    async def import_regular_draws(
+        self, records: list[dict[str, Any]], replace_existing: bool = True
+    ) -> dict[str, Any]:
+        inserted = updated = skipped = 0
+        for record in records:
+            existing = next(
+                (
+                    row
+                    for row in self._regular_draws
+                    if row["period"] == int(record["period"])
+                ),
+                None,
+            )
+            if existing is not None:
+                if not replace_existing:
+                    skipped += 1
+                    continue
+                existing["draw_date"] = record["draw_date"]
+                existing["numbers"] = [int(n) for n in record["numbers"]]
+                existing["special_number"] = int(record["special_number"])
+                updated += 1
+            else:
+                self._regular_draws.append(
+                    {
+                        "id": self._next_regular_draw_id,
+                        "period": int(record["period"]),
+                        "draw_date": record["draw_date"],
+                        "numbers": [int(n) for n in record["numbers"]],
+                        "special_number": int(record["special_number"]),
+                        "created_at": datetime.now(timezone.utc),
+                    }
+                )
+                self._next_regular_draw_id += 1
+                inserted += 1
+        return {"imported": inserted, "updated": updated, "skipped": skipped}
+
+    async def list_regular_draws(
+        self, limit: int | None = None, offset: int = 0
+    ) -> list[dict[str, Any]]:
+        ordered = sorted(
+            self._regular_draws, key=lambda row: (row["period"], row["id"]), reverse=True
+        )
+        window = ordered[offset:] if limit is None else ordered[offset : offset + limit]
+        return [dict(row) for row in window]
+
+    async def delete_regular_draw(self, record_id: int) -> int:
+        before = len(self._regular_draws)
+        self._regular_draws = [
+            row for row in self._regular_draws if row["id"] != record_id
+        ]
+        return before - len(self._regular_draws)
 
     async def get_draw(self, draw_id: int) -> dict[str, Any] | None:
         draw = next((d for d in self._draws if d["id"] == draw_id), None)

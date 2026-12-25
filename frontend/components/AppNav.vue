@@ -53,6 +53,7 @@ const desktopLinks: NavLink[] = [
   { to: '/settings', label: '设置', role: 'USER' },
   { to: '/draws', label: '开奖导入', hint: '仅管理员', role: 'ADMIN' },
   { to: '/entry', label: '开奖号录入', hint: '仅管理员', role: 'ADMIN' },
+  { to: '/regular', label: '平码补录', hint: '每期 6 个平码 · 仅管理员', role: 'ADMIN' },
   { to: '/admin/users', label: '用户管理', hint: '仅管理员', role: 'ADMIN' },
 ]
 

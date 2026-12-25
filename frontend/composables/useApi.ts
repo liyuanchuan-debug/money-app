@@ -1628,6 +1628,30 @@ export interface DrawImportResult {
 }
 
 /* ---------------------------------------------------------------------- */
+/* 平码（正码）补录：每期 6 个平码，特码 / 日期以 draws 为准                */
+/* ---------------------------------------------------------------------- */
+export interface RegularDrawItem {
+  id: number
+  period: number
+  draw_date: string
+  numbers: number[]
+  special_number: number
+}
+
+export interface RegularImportError {
+  line: number
+  text: string
+  message: string
+}
+
+export interface RegularImportResult {
+  imported: number
+  skipped: number
+  errors: RegularImportError[]
+  saved: RegularDrawItem[]
+}
+
+/* ---------------------------------------------------------------------- */
 /* 生肖表（农历年口径的 49 号码关联表，只读）                                */
 /* ---------------------------------------------------------------------- */
 export interface ZodiacGroup {
@@ -2008,6 +2032,22 @@ export function useApi() {
           ...(offset ? { offset } : {}),
         },
       }),
+
+    /**
+     * 平码（正码）补录：批量粘贴「358期 2026-12-24: 23,47,46,20,02,44 + 11」。
+     * 期号必须已存在于特码表；同期重复提交默认覆盖该期平码。
+     */
+    importRegular: (text: string, replaceExisting = true) =>
+      apiFetch<RegularImportResult>('/api/regular/import', {
+        method: 'POST',
+        body: { text, replace_existing: replaceExisting },
+      }),
+
+    listRegular: (limit = 100, offset = 0) =>
+      apiFetch<RegularDrawItem[]>('/api/regular', { query: { limit, offset } }),
+
+    deleteRegular: (id: number) =>
+      apiFetch<{ deleted: number }>(`/api/regular/${id}`, { method: 'DELETE' }),
 
     latestDraw: () => apiFetch<DrawItem | null>('/api/draws/latest'),
 

@@ -19,6 +19,7 @@ from routers import (
     draws_router,
     lottery_router,
     pick_router,
+    regular_router,
     stats_router,
     zodiac_router,
 )
@@ -170,6 +171,7 @@ app.include_router(admin_router)
 app.include_router(lottery_router)
 app.include_router(pick_router)
 app.include_router(draws_router)
+app.include_router(regular_router)
 app.include_router(zodiac_router)
 app.include_router(stats_router)
 

@@ -115,6 +115,22 @@ CREATE TABLE IF NOT EXISTS draws (
 CREATE INDEX IF NOT EXISTS idx_draws_draw_date ON draws (draw_date DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_draws_period ON draws (period);
 
+-- ---------------------------------------------------------------------------
+-- 平码（正码）补录：每期 6 个平码，期号唯一；特码仍以 draws 为准
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS regular_draws (
+    id             BIGSERIAL PRIMARY KEY,
+    period         INTEGER NOT NULL,
+    draw_date      DATE NOT NULL,
+    numbers        INTEGER[] NOT NULL,
+    special_number INTEGER NOT NULL CHECK (special_number BETWEEN 1 AND 49),
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_regular_draws_period UNIQUE (period),
+    CONSTRAINT ck_regular_draws_numbers_len CHECK (array_length(numbers, 1) = 6)
+);
+
+CREATE INDEX IF NOT EXISTS idx_regular_draws_draw_date ON regular_draws (draw_date DESC);
+
 -- 财富密码采用快照：每用户每目标期每种阵型一条；开奖后回填 hit / 兑付 / 盈亏
 -- stake_mode：SIMULATED（模拟买入，默认）| REAL（真实买入）| SKIPPED（未买）
 -- 后期可标记真实买入与逐期修正；当前收益均为模拟试算
