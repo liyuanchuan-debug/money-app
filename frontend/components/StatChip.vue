@@ -10,7 +10,7 @@ const props = withDefaults(
     /** 文案；也可以用默认插槽 */
     label?: string | number | null
     /** 色调 */
-    tone?: 'aqua' | 'nebula' | 'bloom' | 'emerald' | 'amber' | 'neutral'
+    tone?: 'aqua' | 'nebula' | 'bloom' | 'emerald' | 'amber' | 'neutral' | 'rose' | 'sky'
     /** 尺寸档位 */
     size?: 'xs' | 'sm' | 'md'
     /** 左侧是否显示色点 */
@@ -34,6 +34,9 @@ const TONE: Record<string, string> = {
   emerald: 'border-emerald-400/40 bg-emerald-400/10 text-emerald-200',
   amber: 'border-amber-400/40 bg-amber-400/10 text-amber-200',
   neutral: 'border-white/15 bg-white/5 text-slate-300',
+  /* 市场风格三段色：活跃 rose / 死区 amber / 极寒 sky */
+  rose: 'border-rose-400/40 bg-rose-400/10 text-rose-200',
+  sky: 'border-sky-400/40 bg-sky-400/10 text-sky-200',
 }
 
 const OUTLINE: Record<string, string> = {
@@ -43,6 +46,8 @@ const OUTLINE: Record<string, string> = {
   emerald: 'border-emerald-400/50 bg-transparent text-emerald-200',
   amber: 'border-amber-400/50 bg-transparent text-amber-200',
   neutral: 'border-white/20 bg-transparent text-slate-300',
+  rose: 'border-rose-400/50 bg-transparent text-rose-200',
+  sky: 'border-sky-400/50 bg-transparent text-sky-200',
 }
 
 const DOT: Record<string, string> = {
@@ -52,6 +57,8 @@ const DOT: Record<string, string> = {
   emerald: 'bg-emerald-400',
   amber: 'bg-amber-400',
   neutral: 'bg-slate-400',
+  rose: 'bg-rose-400',
+  sky: 'bg-sky-400',
 }
 
 const SIZE: Record<string, string> = {

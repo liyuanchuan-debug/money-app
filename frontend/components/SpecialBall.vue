@@ -19,8 +19,8 @@ const props = withDefaults(
     size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl'
     /** 滚动 / 生成中状态 */
     rolling?: boolean
-    /** 色调（影响外发光颜色） */
-    tone?: 'aqua' | 'nebula' | 'bloom'
+    /** 色调（影响球体折射色与外发光颜色） */
+    tone?: 'aqua' | 'nebula' | 'bloom' | 'amber' | 'slate' | 'rose' | 'sky'
     /** 补零位数，0 表示不补零 */
     pad?: number
     /** 球下方的说明文字 */
@@ -54,7 +54,31 @@ const GLOW: Record<string, string> = {
   aqua: 'rgba(34, 211, 238, 0.6)',
   nebula: 'rgba(124, 77, 255, 0.6)',
   bloom: 'rgba(251, 63, 110, 0.55)',
+  amber: 'rgba(251, 191, 36, 0.55)',
+  slate: 'rgba(148, 163, 184, 0.45)',
+  /* 市场风格三段色（rose / amber / sky），与 recommend 页分区同一色值 */
+  rose: 'rgba(251, 113, 133, 0.55)',
+  sky: 'rgba(56, 189, 248, 0.55)',
 }
+
+/** 球体右下折射色：让色调真正体现在球体上，而不只是外发光 */
+const TINT: Record<string, string> = {
+  aqua: 'rgba(34, 211, 238, 0.32)',
+  nebula: 'rgba(124, 77, 255, 0.34)',
+  bloom: 'rgba(251, 63, 110, 0.34)',
+  amber: 'rgba(251, 191, 36, 0.32)',
+  slate: 'rgba(148, 163, 184, 0.26)',
+  rose: 'rgba(251, 113, 133, 0.34)',
+  sky: 'rgba(56, 189, 248, 0.34)',
+}
+
+const ballStyle = computed(() => {
+  const style: Record<string, string> = {
+    '--glass-ball-tint': TINT[props.tone] ?? TINT.aqua!,
+  }
+  if (props.glow) style['--glass-ball-glow'] = GLOW[props.tone] ?? GLOW.aqua!
+  return style
+})
 
 const text = computed(() => {
   const value = props.number
@@ -70,7 +94,7 @@ const text = computed(() => {
     <span
       class="glass-ball shrink-0"
       :class="[SIZE[props.size], props.rolling ? 'animate-breathe' : '']"
-      :style="props.glow ? { '--glass-ball-glow': GLOW[props.tone] } : {}"
+      :style="ballStyle"
     >
       <span
         class="pointer-events-none absolute inset-0"

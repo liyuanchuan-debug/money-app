@@ -427,7 +427,7 @@
     border-radius: 999px;
     background-image:
       radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.06) 38%, transparent 58%),
-      radial-gradient(circle at 72% 80%, rgba(34, 211, 238, 0.32), transparent 62%),
+      radial-gradient(circle at 72% 80%, var(--glass-ball-tint, rgba(34, 211, 238, 0.32)), transparent 62%),
       linear-gradient(160deg, rgba(255, 255, 255, 0.16), rgba(6, 8, 20, 0.96));
     box-shadow:
       inset 0 1px 1px rgba(255, 255, 255, 0.7),

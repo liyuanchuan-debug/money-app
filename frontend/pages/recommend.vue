@@ -18,6 +18,7 @@ import {
 } from '~/composables/useApi'
 import { normalizeDraws, periodText, scopeLabel, zodiacText } from '~/composables/useDraws'
 import { STATS_SAMPLE_LIMIT_OPTIONS } from '~/composables/useStats'
+import { omissionPeriods, omissionZone } from '~/utils/specialOmission'
 import {
   formatBandHitRate,
   latticeBandHitStats,
@@ -141,6 +142,20 @@ const latestRegularNumbers = computed(() => {
   const latest = normalizeDraws(rawDraws.value)[0]
   if (!latest) return []
   return regularByPeriod.value.get(latest.period) ?? []
+})
+/**
+ * 最新特码开出时的遗漏分区：只用于给最新大球上色 + 标注区间，
+ * 不参与选号、不改金额、不影响任何统计口径。
+ */
+const latestSpecialOmission = computed(() => {
+  const list = normalizeDraws(rawDraws.value)
+  const latest = list[0]
+  if (!latest) return null
+  return omissionPeriods(list, latest.special_number)
+})
+const latestOmissionZone = computed(() => {
+  const value = latestSpecialOmission.value
+  return value == null ? null : omissionZone(value)
 })
 // 临场尖刀初值跟设置页已保存的 stake_top；缺省 / 非法回退产品默认 10
 if (settings.value?.stake_top === 10 || settings.value?.stake_top === 15 || settings.value?.stake_top === 20) {
@@ -4192,7 +4207,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   :key="result.latest"
                   :number="result.latest"
                   size="xl"
-                  tone="aqua"
+                  :tone="latestOmissionZone?.tone ?? 'aqua'"
                   label="最新一期"
                   :glow="true"
                   :live="true"
@@ -4201,6 +4216,12 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     <span class="block text-center leading-tight">
                       <span class="block text-[12px] font-semibold text-aqua-200/90">{{ latestPeriodLabel || '最新一期' }}</span>
                       <span v-if="latestDateLabel" class="mt-0.5 block text-[12px] text-slate-500">{{ latestDateLabel }}</span>
+                      <StatChip
+                        v-if="latestOmissionZone"
+                        :tone="latestOmissionZone.chipTone"
+                        size="xs"
+                        class="mt-1"
+                      >遗漏 {{ latestSpecialOmission }} 期 · {{ latestOmissionZone.label }}</StatChip>
                     </span>
                   </template>
                 </SpecialBall>

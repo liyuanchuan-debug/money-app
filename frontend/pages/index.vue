@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { DrawItem } from '~/composables/useApi'
 import { normalizeDraw, normalizeDraws, periodText, scopeLabel, zodiacText } from '~/composables/useDraws'
+import { omissionPeriods, omissionZone } from '~/utils/specialOmission'
 
 /**
  * 首页：
@@ -52,6 +53,17 @@ const scope = computed(() => scopeLabel(sampleSize.value))
 const latest = computed(
   () => normalizeDraw(latestRaw.value) ?? normalizeDraw(rawDraws.value?.[0]),
 )
+
+/** 最新特码开出时的遗漏分区：只给大球上色 + 标注，不参与任何统计 */
+const latestOmission = computed(() => {
+  const head = sample.value[0]
+  if (!head) return null
+  return omissionPeriods(sample.value, head.special_number)
+})
+const latestOmissionZone = computed(() => {
+  const value = latestOmission.value
+  return value == null ? null : omissionZone(value)
+})
 
 /** 走势：倒序取回的新→旧先翻成旧→新再画；滑动模式下一屏只显示最近 trendWindow 期 */
 const trend = computed(() => {
@@ -246,6 +258,14 @@ const canUseRecommend = computed(() => hasRole('VIP'))
                 <StatChip tone="nebula" size="md">
                   生肖 {{ zodiacText(latest) || '—' }}
                 </StatChip>
+                <StatChip
+                  v-if="latestOmissionZone"
+                  :tone="latestOmissionZone.chipTone"
+                  size="md"
+                  dot
+                >
+                  遗漏 {{ latestOmission }} 期 · {{ latestOmissionZone.label }}
+                </StatChip>
                 <StatChip tone="neutral" size="sm">{{ scope }}</StatChip>
               </div>
             </div>
@@ -254,7 +274,7 @@ const canUseRecommend = computed(() => hasRole('VIP'))
               <SpecialBall
                 :number="latest.special_number"
                 size="xl"
-                tone="aqua"
+                :tone="latestOmissionZone?.tone ?? 'aqua'"
                 label="最新一期"
                 :glow="true"
               />
