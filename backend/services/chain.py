@@ -1,7 +1,7 @@
 """连肖票面与无未来函数的回放结算。
 
 连肖只使用每期 6 个平码 + 特码共 7 个号码的生肖集合，与特码 8 码票面完全独立。
-4 连肖锚定生产引擎当期重炮号的生肖，再以 decay5 集合热度补足；5 连肖不锚定。
+4 连肖采用重炮落组条件组合，未触发时以 decay5 补足；5 连肖采用热度与转移融合排名。
 """
 
 from __future__ import annotations
@@ -20,7 +20,9 @@ STAKE = 10
 MIN_HISTORY = 30
 ANCHOR_MIN_HISTORY = 120
 SIGNAL_THRESHOLD = 5.8
+FIVE_HEAT_THRESHOLD = 23
 RECENT_RESULT_LIMIT = 16
+FOUR_FIXED = ("虎", "马", "猴", "鸡")
 
 DrawKey = tuple[tuple[int, str, int], ...]
 RegularKey = tuple[tuple[int, tuple[int, ...]], ...]
@@ -38,16 +40,56 @@ def _ordered(values: set[str]) -> list[str]:
     return [zodiac for zodiac in ZODIAC_ORDER if zodiac in values]
 
 
-def five_zodiacs(history: Sequence[Mapping[str, Any]]) -> list[str]:
-    """近 8 期集合热度 + 2 × 近 5 期特码生肖热度，同分按固定生肖序。"""
+def five_heat_ranking(history: Sequence[Mapping[str, Any]]) -> list[str]:
+    """原热度排名：近 8 期集合热度 + 2 × 近 5 期特码生肖热度。"""
     set_heat = Counter(
         zodiac for row in history[-8:] for zodiac in row["zodiac_set"]
     )
     special_heat = Counter(row["special_zodiac"] for row in history[-5:])
-    ranked = sorted(
+    return sorted(
         ZODIAC_ORDER,
         key=lambda zodiac: (
             -(set_heat[zodiac] + 2 * special_heat[zodiac]),
+            ZODIAC_ORDER.index(zodiac),
+        ),
+    )
+
+
+def five_transition_ranking(history: Sequence[Mapping[str, Any]]) -> list[str]:
+    """上期出现/未出现后，下期进入集合的条件频率；长期先验 α=20，条件收缩 α=10。"""
+    count = len(history)
+    mean = sum(len(row["zodiac_set"]) for row in history) / (12 * count)
+    totals = Counter(zodiac for row in history for zodiac in row["zodiac_set"])
+    prior = {
+        zodiac: (totals[zodiac] + 20 * mean) / (count + 20)
+        for zodiac in ZODIAC_ORDER
+    }
+    latest = history[-1]["zodiac_set"]
+    scores = {}
+    for zodiac in ZODIAC_ORDER:
+        wanted = zodiac in latest
+        samples = hits = 0
+        for index in range(count - 1):
+            if (zodiac in history[index]["zodiac_set"]) == wanted:
+                samples += 1
+                hits += int(zodiac in history[index + 1]["zodiac_set"])
+        scores[zodiac] = (hits + 10 * prior[zodiac]) / (samples + 10)
+    return sorted(
+        ZODIAC_ORDER,
+        key=lambda zodiac: (-scores[zodiac], ZODIAC_ORDER.index(zodiac)),
+    )
+
+
+def five_zodiacs(history: Sequence[Mapping[str, Any]]) -> list[str]:
+    """融合 B：原热度排名位置 + 2 × 生肖转移排名位置，取前 5。"""
+    heat = five_heat_ranking(history)
+    transition = five_transition_ranking(history)
+    heat_position = {zodiac: index for index, zodiac in enumerate(heat)}
+    transition_position = {zodiac: index for index, zodiac in enumerate(transition)}
+    ranked = sorted(
+        ZODIAC_ORDER,
+        key=lambda zodiac: (
+            heat_position[zodiac] + 2 * transition_position[zodiac],
             ZODIAC_ORDER.index(zodiac),
         ),
     )
@@ -97,6 +139,24 @@ def anchor_four(
     }
 
 
+def conditional_four(
+    all_history: Sequence[Mapping[str, Any]],
+    history: Sequence[Mapping[str, Any]],
+    target_period: int,
+    reference_date: date,
+) -> dict[str, Any] | None:
+    """条件组合 B：重炮落入虎/马/猴/鸡时用固定组，否则沿用原锚定票。"""
+    base = anchor_four(all_history, history, target_period, reference_date)
+    if base is None:
+        return None
+    triggered = base["anchor_zodiac"] in FOUR_FIXED
+    return {
+        **base,
+        "zodiacs": list(FOUR_FIXED) if triggered else base["zodiacs"],
+        "condition_triggered": triggered,
+    }
+
+
 def odds_for(chain_size: int, zodiacs: Sequence[str]) -> int:
     normal, contains_horse = CHAIN_ODDS[chain_size]
     return contains_horse if "马" in zodiacs else normal
@@ -114,14 +174,14 @@ def signal_state(history: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     special3_distinct = len(history) >= 3 and len(set(special_zodiacs)) == 3
     active = bool(available and average is not None and average >= SIGNAL_THRESHOLD)
     if active:
-        reason = f"近 10 期平均生肖集合 {average:.1f}，达到 {SIGNAL_THRESHOLD:.1f}，本期可打"
+        reason = f"近 10 期平均生肖集合 {average:.1f}，达到旧参考线 {SIGNAL_THRESHOLD:.1f}；不控制出手"
     elif available:
-        reason = f"近 10 期平均生肖集合 {average:.1f}，低于 {SIGNAL_THRESHOLD:.1f}，本期观望"
+        reason = f"近 10 期平均生肖集合 {average:.1f}，低于旧参考线 {SIGNAL_THRESHOLD:.1f}；不控制出手"
     else:
-        reason = "完整生肖集合不足 10 期，本期观望"
+        reason = "完整生肖集合不足 10 期，仅展示已有辅助数据"
     return {
         "active": active,
-        "label": "本期可打" if active else "本期观望",
+        "label": "辅助偏高" if active else "辅助偏低",
         "average_zodiac_count": average,
         "threshold": SIGNAL_THRESHOLD,
         "recent_set_sizes": [len(row["zodiac_set"]) for row in recent],
@@ -130,6 +190,60 @@ def signal_state(history: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "auxiliary_label": "近 3 期特码生肖全不同" if special3_distinct else "近 3 期特码生肖有重复，辅助信号偏弱",
         "reason": reason,
     }
+
+
+def ticket_signal(
+    chain_size: int, zodiacs: Sequence[str], history: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """两票独立门禁：4 连避开三连开，5 连要求近 8 期组合热度合计至少 23。"""
+    if chain_size == 4:
+        blocked = []
+        for zodiac in zodiacs:
+            streak = 0
+            for row in reversed(history):
+                if zodiac not in row["zodiac_set"]:
+                    break
+                streak += 1
+            if streak >= 3:
+                blocked.append(zodiac)
+        active = not blocked
+        reason = (
+            "票内无连续 3 期进入集合的生肖，门禁通过"
+            if active
+            else f"{'、'.join(blocked)}已连续至少 3 期进入集合，本期跳过"
+        )
+        return {
+            "kind": "no_streak3",
+            "active": active,
+            "label": "本期出手" if active else "本期跳过",
+            "value": len(blocked),
+            "threshold": 0,
+            "unit": "个",
+            "rule": "票内三连开生肖数 = 0",
+            "reason": reason,
+        }
+    if chain_size == 5:
+        heat = Counter(
+            zodiac for row in history[-8:] for zodiac in row["zodiac_set"]
+        )
+        value = sum(heat[zodiac] for zodiac in zodiacs)
+        active = value >= FIVE_HEAT_THRESHOLD
+        reason = (
+            f"近 8 期票内生肖集合热度合计 {value}，达到 {FIVE_HEAT_THRESHOLD}，门禁通过"
+            if active
+            else f"近 8 期票内生肖集合热度合计 {value}，低于 {FIVE_HEAT_THRESHOLD}，本期跳过"
+        )
+        return {
+            "kind": "heat8_total",
+            "active": active,
+            "label": "本期出手" if active else "本期跳过",
+            "value": value,
+            "threshold": FIVE_HEAT_THRESHOLD,
+            "unit": "次",
+            "rule": "近 8 期组合集合热度合计 ≥ 23",
+            "reason": reason,
+        }
+    raise ValueError(f"不支持的连肖数：{chain_size}")
 
 
 def _period(
@@ -184,13 +298,14 @@ def _summarize(
 ) -> dict[str, Any]:
     selected: list[Mapping[str, Any]] = []
     for row in results:
-        if signal_only and not row["signal"]["active"]:
-            continue
         bet = next(
             (item for item in row["bets"] if item["chain_size"] == chain_size), None
         )
-        if bet is not None:
-            selected.append(bet)
+        if bet is None:
+            continue
+        if signal_only and not bet["signal_active"]:
+            continue
+        selected.append(bet)
 
     hits = 0
     equity = 0
@@ -232,16 +347,18 @@ def _summarize(
 
 
 def _ticket_view(
-    ticket: Mapping[str, Any], results: Sequence[Mapping[str, Any]]
+    ticket: Mapping[str, Any],
+    results: Sequence[Mapping[str, Any]],
+    signal: Mapping[str, Any],
 ) -> dict[str, Any]:
     chain_size = int(ticket["chain_size"])
     zodiacs = list(ticket["zodiacs"])
     odds = odds_for(chain_size, zodiacs)
     contains_horse = "马" in zodiacs
     strategy = (
-        "重炮生肖锚定 + decay5 衰减热度"
+        "重炮落入虎/马/猴/鸡则固定组合，否则重炮 + decay5"
         if chain_size == 4
-        else "近 8 期集合热度 + 2 × 近 5 期特码生肖热度"
+        else "原热度排名 + 2 × 生肖转移排名（α=10）"
     )
     return {
         "chain_size": chain_size,
@@ -250,6 +367,8 @@ def _ticket_view(
         "zodiacs": zodiacs,
         "anchor_number": ticket.get("anchor_number"),
         "anchor_zodiac": ticket.get("anchor_zodiac"),
+        "condition_triggered": ticket.get("condition_triggered"),
+        "signal": dict(signal),
         "contains_horse": contains_horse,
         "odds": odds,
         "stake": STAKE,
@@ -272,7 +391,6 @@ def _result_view(row: Mapping[str, Any]) -> dict[str, Any]:
         "regular_numbers": current["regular_numbers"],
         "special_number": current["special_number"],
         "actual_zodiacs": _ordered(current["zodiac_set"]),
-        "signal_active": row["signal"]["active"],
         "bets": row["bets"],
     }
 
@@ -301,32 +419,35 @@ def build_chain_report(draws_key: DrawKey, regular_key: RegularKey) -> dict[str,
             for draw in draws
             if (draw["draw_date"], int(draw["period"])) < current_key
         ]
-        signal = signal_state(history)
         bets = []
         try:
-            four = anchor_four(
+            four = conditional_four(
                 all_history, history, int(current["period"]), current["draw_date"]
             )
         except Exception:
             four = None
         if four is not None:
+            signal = ticket_signal(4, four["zodiacs"], history)
             bets.append(_settled_bet(four, current["zodiac_set"], signal["active"]))
         five = {"chain_size": 5, "zodiacs": five_zodiacs(history)}
+        signal = ticket_signal(5, five["zodiacs"], history)
         bets.append(_settled_bet(five, current["zodiac_set"], signal["active"]))
-        results.append({"current": current, "signal": signal, "bets": bets})
+        results.append({"current": current, "bets": bets})
 
     target_period = max((int(draw["period"]) for draw in draws), default=0) + 1
     current_tickets: list[dict[str, Any]] = []
     if periods:
         reference_date = periods[-1]["draw_date"]
         try:
-            four = anchor_four(draws, periods, target_period, reference_date)
+            four = conditional_four(draws, periods, target_period, reference_date)
         except Exception:
             four = None
         if four is not None:
-            current_tickets.append(_ticket_view(four, results))
+            signal = ticket_signal(4, four["zodiacs"], periods)
+            current_tickets.append(_ticket_view(four, results, signal))
         five = {"chain_size": 5, "zodiacs": five_zodiacs(periods)}
-        current_tickets.append(_ticket_view(five, results))
+        signal = ticket_signal(5, five["zodiacs"], periods)
+        current_tickets.append(_ticket_view(five, results, signal))
 
     latest = periods[-1] if periods else None
     return {
@@ -358,6 +479,7 @@ def build_chain_report(draws_key: DrawKey, regular_key: RegularKey) -> dict[str,
         },
         "disclaimer": (
             "仅为本池历史样本内回测；样本较小且经过多方案比较，不代表未来收益。"
+            "两票按各自门禁独立出手与结算，旧集合均值仅作辅助参考。"
             "连肖与现有特码 8 码票面、选号及金额规则完全独立。"
         ),
     }

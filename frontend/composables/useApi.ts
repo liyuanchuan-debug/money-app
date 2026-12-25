@@ -1676,6 +1676,17 @@ export interface ChainStats {
   max_drawdown: number
 }
 
+export interface ChainTicketSignal {
+  kind: 'no_streak3' | 'heat8_total'
+  active: boolean
+  label: string
+  value: number
+  threshold: number
+  unit: string
+  rule: string
+  reason: string
+}
+
 export interface ChainTicket {
   chain_size: 4 | 5
   title: string
@@ -1683,6 +1694,8 @@ export interface ChainTicket {
   zodiacs: string[]
   anchor_number: number | null
   anchor_zodiac: string | null
+  condition_triggered: boolean | null
+  signal: ChainTicketSignal
   contains_horse: boolean
   odds: number
   stake: number
@@ -1725,7 +1738,6 @@ export interface ChainSettledResult {
   regular_numbers: number[]
   special_number: number
   actual_zodiacs: string[]
-  signal_active: boolean
   bets: ChainSettledBet[]
 }
 

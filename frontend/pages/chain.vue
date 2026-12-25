@@ -19,6 +19,10 @@ const visibleResults = computed(() => {
   return showAllResults.value ? rows : rows.slice(0, 6)
 })
 
+const activeTicketCount = computed(
+  () => report.value?.tickets.filter(ticket => ticket.signal.active).length ?? 0,
+)
+
 function pad(value: number) {
   return String(value).padStart(2, '0')
 }
@@ -177,35 +181,53 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- 唯一主信号：近 10 期平均生肖集合；近 3 期特码生肖仅作辅助提示 -->
+        <!-- 两票独立门禁；近 10 期均值和近 3 期特码仅作辅助参考 -->
         <div class="px-4 pb-4 sm:px-6 sm:pb-5">
           <div
             class="rounded-2xl border p-4"
-            :class="report.signal.active
+            :class="activeTicketCount > 0
               ? 'border-emerald-300/30 bg-emerald-300/[0.08]'
               : 'border-amber-300/30 bg-amber-300/[0.07]'"
           >
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <div class="text-[10px] font-bold tracking-[0.2em]" :class="report.signal.active ? 'text-emerald-300' : 'text-amber-300'">
-                  本期执行信号
+                <div class="text-[10px] font-bold tracking-[0.2em]" :class="activeTicketCount > 0 ? 'text-emerald-300' : 'text-amber-300'">
+                  本期独立门禁
                 </div>
-                <div class="mt-1 text-2xl font-black tracking-wide" :class="report.signal.active ? 'text-emerald-200' : 'text-amber-200'">
-                  {{ report.signal.label }}
+                <div class="mt-1 text-2xl font-black tracking-wide" :class="activeTicketCount > 0 ? 'text-emerald-200' : 'text-amber-200'">
+                  {{ activeTicketCount }} / {{ report.tickets.length }} 票出手
                 </div>
-                <p class="mt-1 text-[12px] text-slate-300">{{ report.signal.reason }}</p>
+                <p class="mt-1 text-[12px] text-slate-300">4 连肖避开三连开；5 连肖要求组合热度达标。两票互不覆盖。</p>
               </div>
               <div class="text-right">
                 <div class="num text-2xl font-black text-white">
                   {{ report.signal.average_zodiac_count?.toFixed(1) ?? '—' }}
                 </div>
-                <div class="text-[10px] text-slate-400">触发线 {{ report.signal.threshold.toFixed(1) }}</div>
+                <div class="text-[10px] text-slate-400">辅助旧线 {{ report.signal.threshold.toFixed(1) }}</div>
+              </div>
+            </div>
+
+            <div class="mt-3 grid gap-2 sm:grid-cols-2">
+              <div
+                v-for="ticket in report.tickets"
+                :key="`signal-${ticket.chain_size}`"
+                class="rounded-xl border px-3 py-2.5"
+                :class="ticket.signal.active ? 'border-emerald-300/20 bg-emerald-300/[0.05]' : 'border-amber-300/20 bg-amber-300/[0.04]'"
+              >
+                <div class="flex items-center justify-between gap-2 text-[12px] font-bold">
+                  <span class="text-white">{{ ticket.title }}</span>
+                  <span :class="ticket.signal.active ? 'text-emerald-200' : 'text-amber-200'">{{ ticket.signal.label }}</span>
+                </div>
+                <p class="mt-1 text-[11px] leading-relaxed text-slate-300">{{ ticket.signal.reason }}</p>
+                <div class="num mt-1.5 text-[10px] text-slate-500">
+                  当前 {{ ticket.signal.value }} / 门槛 {{ ticket.signal.threshold }} {{ ticket.signal.unit }} · {{ ticket.signal.rule }}
+                </div>
               </div>
             </div>
 
             <div class="mt-3 grid gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
               <div>
-                <div class="text-[10px] text-slate-500">近 10 期生肖集合数（旧 → 新）</div>
+                <div class="text-[10px] text-slate-500">辅助旧信号 · 近 10 期生肖集合数（不控制出手）</div>
                 <div class="mt-1.5 flex flex-wrap gap-1">
                   <span
                     v-for="(size, index) in report.signal.recent_set_sizes"
@@ -218,7 +240,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
               <div>
-                <div class="text-[10px] text-slate-500">辅助信号（不覆盖主信号）</div>
+                <div class="text-[10px] text-slate-500">特码辅助（不控制出手）</div>
                 <div class="mt-1 text-[12px]" :class="report.signal.special3_distinct ? 'text-emerald-200' : 'text-amber-200'">
                   {{ report.signal.auxiliary_label }}
                 </div>
@@ -249,35 +271,36 @@ onBeforeUnmount(() => {
           </div>
           <span
             class="shrink-0 rounded-full px-2 py-1 text-[10px] font-bold"
-            :class="report.signal.active ? 'bg-emerald-300/15 text-emerald-200' : 'bg-amber-300/15 text-amber-200'"
+            :class="ticket.signal.active ? 'bg-emerald-300/15 text-emerald-200' : 'bg-amber-300/15 text-amber-200'"
           >
-            {{ report.signal.active ? '本期 10 元' : '参考票 · 建议不投' }}
+            {{ ticket.signal.active ? '本期 10 元' : '本期跳过 · 仅参考' }}
           </span>
         </div>
 
         <div class="p-4">
           <div class="grid gap-2" :class="ticket.chain_size === 4 ? 'grid-cols-4' : 'grid-cols-5'">
             <div
-              v-for="(zodiac, index) in ticket.zodiacs"
+              v-for="zodiac in ticket.zodiacs"
               :key="zodiac"
               class="relative flex aspect-square min-h-[58px] items-center justify-center rounded-2xl border text-2xl font-black shadow-inner"
-              :class="ticket.anchor_zodiac === zodiac && index === 0
+              :class="ticket.anchor_zodiac === zodiac
                 ? 'border-amber-200/60 bg-amber-300/[0.13] text-amber-100 shadow-amber-300/10'
                 : zodiac === '马'
                   ? 'border-fuchsia-300/35 bg-fuchsia-300/[0.09] text-fuchsia-100'
                   : 'border-aqua-300/25 bg-aqua-300/[0.07] text-white'"
             >
               {{ zodiac }}
-              <span v-if="ticket.anchor_zodiac === zodiac && index === 0" class="absolute right-1.5 top-1 text-[9px] font-medium tracking-wider text-amber-300">锚</span>
+              <span v-if="ticket.anchor_zodiac === zodiac" class="absolute right-1.5 top-1 text-[9px] font-medium tracking-wider text-amber-300">锚</span>
             </div>
           </div>
 
           <div v-if="ticket.anchor_number !== null" class="mt-2 rounded-lg border border-amber-200/15 bg-amber-200/[0.04] px-3 py-2 text-[11px] text-amber-100/90">
-            本期重炮 <span class="num font-black">{{ pad(ticket.anchor_number) }}</span> · {{ ticket.anchor_zodiac }}肖锚定；
-            其余 3 肖按 decay5 衰减热度补足。
+            本期重炮 <span class="num font-black">{{ pad(ticket.anchor_number) }}</span> · {{ ticket.anchor_zodiac }}；
+            <template v-if="ticket.condition_triggered">已落入固定组，本期切换为虎 / 马 / 猴 / 鸡。</template>
+            <template v-else>未落入固定组，沿用重炮锚定并由 decay5 补足其余 3 肖。</template>
           </div>
           <div v-else class="mt-2 rounded-lg border border-white/10 bg-white/[0.025] px-3 py-2 text-[11px] text-slate-400">
-            不锚定重炮；集合热度与特码生肖热度合成后取前 5，同分按固定生肖序。
+            不锚定重炮；综合排名分 = 原热度排名 + 2 × 生肖转移排名，取前 5；转移条件频率按 α=10 收缩。
           </div>
 
           <div class="mt-3 grid grid-cols-3 divide-x divide-white/10 rounded-xl border border-white/10 bg-black/10 py-2.5 text-center">
@@ -300,7 +323,7 @@ onBeforeUnmount(() => {
           </GlassButton>
           <p v-if="copyError" class="mt-1.5 text-center text-[11px] text-rose-300">{{ copyError }}</p>
 
-          <!-- 两种口径并排，绝不混用未锚定规则的触发期收益 -->
+          <!-- 全程与触发期均使用当前替换后的规则独立结算 -->
           <div class="mt-4 overflow-hidden rounded-xl border border-white/10">
             <div class="grid grid-cols-[.9fr_1fr_1fr] bg-white/[0.04] px-3 py-2 text-[10px] text-slate-400">
               <span>历史指标</span>
@@ -318,7 +341,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <p class="mt-2 text-[10px] leading-relaxed text-slate-500">
-            全程 = 每期都模拟打 10 元；触发期 = 只在主信号可打时计投入与盈亏，跳过期不增加连黑。
+            全程 = 每期都模拟打 10 元；触发期 = 只在本票独立门禁通过时计投入与盈亏，跳过期不增加连黑。
           </p>
         </div>
       </GlassPanel>
