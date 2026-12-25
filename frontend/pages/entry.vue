@@ -23,7 +23,7 @@ function latticeBandFeedback(stats: LatticeBandHitStatsPayload | null | undefine
 definePageMeta({ role: 'ADMIN' })
 
 /**
- * 开奖号录入（单号）—— 独立页面，不再挂在首页。
+ * 开奖号录入 —— 新增支持 6 个平码与特码同盘选号，纠正模式只改特码。
  *
  * 两种模式：
  *   - 新增：POST /api/draws/quick（期号/日期可留空自动补）
@@ -101,14 +101,19 @@ const periodTouched = ref(false)
 const drawDate = ref('')
 const dateTouched = ref(false)
 const specialNumber = ref('')
-/** 同期平码（可选，仅「新增开奖」模式发送）：文本输入，支持逗号/顿号/空格分隔 */
+const specialInput = ref<HTMLInputElement | null>(null)
+/** 同期平码（可选，仅「新增开奖」模式发送）：可手动输入，也可聚焦后从号码盘点选 */
 const regularNumbers = ref('')
+const regularInput = ref<HTMLInputElement | null>(null)
+const numberTarget = ref<'special' | 'regular'>('special')
 const savedRegular = ref<number[]>([])
 
 /** 平码文本 → 数字数组；空串 = 不录平码 */
 function parseRegularInput(raw: string): number[] {
   return (raw.match(/\d{1,2}/g) ?? []).map(Number)
 }
+
+const regularNumberList = computed(() => parseRegularInput(regularNumbers.value))
 
 watch(
   suggestedPeriod,
@@ -136,8 +141,75 @@ const hit = useHitPulse()
 
 const numbers = Array.from({ length: 49 }, (_, index) => index + 1)
 
+function setNumberTarget(target: 'special' | 'regular') {
+  numberTarget.value = entryMode.value === 'correct' ? 'special' : target
+}
+
+async function focusNumberTarget(target: 'special' | 'regular') {
+  setNumberTarget(target)
+  await nextTick()
+  const input = numberTarget.value === 'special' ? specialInput.value : regularInput.value
+  input?.focus()
+}
+
+function isSpecialSelected(value: number): boolean {
+  return Number(specialNumber.value) === value
+}
+
+function isRegularSelected(value: number): boolean {
+  return entryMode.value === 'create' && regularNumberList.value.includes(value)
+}
+
+function gridNumberClass(value: number): string {
+  const special = isSpecialSelected(value)
+  const regular = isRegularSelected(value)
+  if (special && regular) {
+    return 'border-rose-300 bg-rose-300/25 text-rose-100 ring-2 ring-rose-300/30'
+  }
+  if (special) {
+    return 'border-amber-200 bg-amber-300 text-amber-950 shadow-[0_0_18px_rgba(252,211,77,.24)]'
+  }
+  if (regular) {
+    return 'border-cyan-100 bg-cyan-200 text-slate-950 shadow-[0_0_18px_rgba(103,232,249,.2)]'
+  }
+  const zone = value <= 12
+    ? 'border-aqua-300/15 bg-aqua-300/[0.045]'
+    : value <= 24
+      ? 'border-violet-300/15 bg-violet-300/[0.045]'
+      : value <= 36
+        ? 'border-amber-300/15 bg-amber-300/[0.04]'
+        : 'border-rose-300/15 bg-rose-300/[0.04]'
+  const targetHint = numberTarget.value === 'special'
+    ? 'hover:border-amber-200/60 hover:bg-amber-200/10'
+    : 'hover:border-cyan-200/60 hover:bg-cyan-200/10'
+  return `${zone} ${targetHint} text-slate-200`
+}
+
 function pickNumber(value: number) {
+  if (numberTarget.value === 'regular' && entryMode.value === 'create') {
+    const list = [...regularNumberList.value]
+    if (list.includes(value)) {
+      regularNumbers.value = list.filter(number => number !== value).join(',')
+      errorMessage.value = ''
+      return
+    }
+    if (isSpecialSelected(value)) {
+      errorMessage.value = `${padNumber(value)} 已是特码，不能重复选为平码`
+      return
+    }
+    if (list.length >= 6) {
+      errorMessage.value = '平码最多 6 个；请先再次点击一个已选平码将其取消'
+      return
+    }
+    regularNumbers.value = [...list, value].join(',')
+    errorMessage.value = ''
+    return
+  }
+
   specialNumber.value = String(value)
+  if (entryMode.value === 'create' && regularNumberList.value.includes(value)) {
+    regularNumbers.value = regularNumberList.value.filter(number => number !== value).join(',')
+  }
   errorMessage.value = ''
 }
 
@@ -320,6 +392,7 @@ async function submit() {
     }
     specialNumber.value = ''
     regularNumbers.value = ''
+    numberTarget.value = 'special'
   } catch (err) {
     errorMessage.value = describeError(err)
   } finally {
@@ -329,6 +402,7 @@ async function submit() {
 
 function switchMode(mode: 'create' | 'correct') {
   entryMode.value = mode
+  numberTarget.value = 'special'
   errorMessage.value = ''
   infoMessage.value = ''
   if (mode === 'correct' && latest.value?.period != null) {
@@ -352,7 +426,7 @@ function switchMode(mode: 'create' | 'correct') {
             开奖号录入
           </h1>
           <p class="max-w-xl text-sm text-slate-400">
-            单号录入或纠正：新增时期号 / 日期可留空自动顺延；纠正模式会覆盖已保存特码并重算该期盈亏。
+            新增可同选 6 个平码与特码，期号 / 日期可留空自动顺延；纠正模式只覆盖特码并重算该期盈亏。
           </p>
           <!-- 如实告知：权限系统尚未落地，此处没有做任何假校验 -->
           <StatChip tone="bloom" size="sm" dot>ADMIN 专属功能 · 鉴权待接入</StatChip>
@@ -447,11 +521,18 @@ function switchMode(mode: 'create' | 'correct') {
                   <label for="entry-number" class="block text-sm font-medium text-slate-200">
                     特码
                   </label>
-                  <span class="num text-xs text-slate-500">1 - 49</span>
+                  <div class="flex items-center gap-2">
+                    <span v-if="numberTarget === 'special'" class="rounded bg-amber-300/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">选号目标</span>
+                    <span class="num text-xs text-slate-500">1 - 49</span>
+                  </div>
                 </div>
-                <div class="relative inline-flex w-full rounded-xl sm:w-32">
+                <div
+                  class="relative inline-flex w-full rounded-xl transition-shadow sm:w-32"
+                  :class="numberTarget === 'special' ? 'bg-amber-300/[0.06] ring-2 ring-amber-300/30' : 'ring-1 ring-white/10'"
+                >
                   <input
                     id="entry-number"
+                    ref="specialInput"
                     v-model="specialNumber"
                     type="text"
                     inputmode="numeric"
@@ -459,11 +540,12 @@ function switchMode(mode: 'create' | 'correct') {
                     autocomplete="off"
                     placeholder="01"
                     class="glass-input num h-14 w-full px-4 text-center text-2xl font-semibold text-white"
+                    @focus="setNumberTarget('special')"
                     @keyup.enter="submit"
                   />
                   <PulseRing :trigger="hit.key" tone="aqua" :rings="2" />
                 </div>
-                <p class="text-[11px] text-slate-500">也可以直接点下方号码格选择。</p>
+                <p class="text-[11px] text-slate-500">聚焦此框后，号码盘只更新特码；新特码若已在平码中会自动移除。</p>
               </div>
 
               <!-- 平码（可选）：与特码同一期一起入库，字段与特码分开，避免混淆 -->
@@ -472,19 +554,25 @@ function switchMode(mode: 'create' | 'correct') {
                   <label for="entry-regular" class="block text-sm font-medium text-slate-200">
                     平码（6 个，可选）
                   </label>
-                  <span class="text-xs text-slate-500">不含特码 · 留空只录特码</span>
+                  <div class="flex items-center gap-2">
+                    <span v-if="numberTarget === 'regular'" class="rounded bg-cyan-300/15 px-1.5 py-0.5 text-[10px] font-bold text-cyan-200">选号目标</span>
+                    <span class="num text-xs text-slate-500">{{ regularNumberList.length }}/6 · 不含特码</span>
+                  </div>
                 </div>
                 <input
                   id="entry-regular"
+                  ref="regularInput"
                   v-model="regularNumbers"
                   type="text"
                   autocomplete="off"
                   placeholder="例如 23,47,46,20,02,44"
                   class="glass-input num h-12 w-full px-4 text-base text-white"
+                  :class="numberTarget === 'regular' ? 'border-cyan-200/60 bg-cyan-200/[0.06] ring-2 ring-cyan-200/20' : ''"
+                  @focus="setNumberTarget('regular')"
                 />
                 <p class="text-[11px] text-slate-500">
-                  逗号 / 顿号 / 空格分隔均可；与上方特码同一期保存，写进「平码补录」的同一张表。
-                  要批量补历史期，请到 <NuxtLink to="/regular" class="text-aqua-200">平码补录</NuxtLink>。
+                  聚焦此框后点选平码，再点已选号可取消；也支持逗号 / 顿号 / 空格手动输入。
+                  批量补历史期请到 <NuxtLink to="/regular" class="text-aqua-200">平码补录</NuxtLink>。
                 </p>
               </div>
               <p v-else class="text-[11px] text-slate-500">
@@ -492,28 +580,62 @@ function switchMode(mode: 'create' | 'correct') {
                 <NuxtLink to="/regular" class="text-aqua-200">平码补录</NuxtLink> 单独修改。
               </p>
 
-              <!-- 触屏友好的 01-49 号码格（7 × 7） -->
-              <div class="space-y-2">
-                <p class="text-xs font-medium text-slate-400">快速点选</p>
-                <div
-                  class="grid grid-cols-7 gap-1"
-                  role="group"
-                  aria-label="特码快速选择（1-49）"
-                >
+              <!-- 同一号码盘按输入框焦点分流；琥珀=特码，冰蓝=平码 -->
+              <div
+                class="space-y-3 rounded-2xl border p-3 transition-colors"
+                :class="numberTarget === 'special'
+                  ? 'border-amber-300/25 bg-amber-300/[0.035]'
+                  : 'border-cyan-300/25 bg-cyan-300/[0.035]'"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p class="text-xs font-medium text-slate-300">01–49 选号盘</p>
+                    <p class="mt-0.5 text-[10px]" :class="numberTarget === 'special' ? 'text-amber-200' : 'text-cyan-200'">
+                      当前填写：{{ numberTarget === 'special' ? '特码（单选）' : `平码（${regularNumberList.length}/6）` }}
+                    </p>
+                  </div>
+                  <div class="flex gap-1 rounded-lg border border-white/10 bg-black/10 p-1" role="group" aria-label="选号目标">
+                    <button
+                      type="button"
+                      class="min-h-8 rounded-md px-3 text-[11px] font-bold"
+                      :class="numberTarget === 'special' ? 'bg-amber-300 text-amber-950' : 'text-slate-400'"
+                      :aria-pressed="numberTarget === 'special'"
+                      @click="focusNumberTarget('special')"
+                    >特码</button>
+                    <button
+                      type="button"
+                      class="min-h-8 rounded-md px-3 text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-30"
+                      :class="numberTarget === 'regular' && entryMode === 'create' ? 'bg-cyan-200 text-slate-950' : 'text-slate-400'"
+                      :disabled="entryMode === 'correct'"
+                      :aria-pressed="numberTarget === 'regular' && entryMode === 'create'"
+                      @click="focusNumberTarget('regular')"
+                    >平码</button>
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-500">
+                  <span><i class="mr-1 inline-block h-2.5 w-2.5 rounded-full bg-amber-300" />特码</span>
+                  <span><i class="mr-1 inline-block h-2.5 w-2.5 rounded-full bg-cyan-200" />平码（再点取消）</span>
+                  <span>淡色底纹按号码区间分组，仅用于定位</span>
+                </div>
+
+                <div class="grid grid-cols-7 gap-1" role="group" aria-label="按当前焦点选择特码或平码（1-49）">
                   <button
                     v-for="value in numbers"
                     :key="value"
                     type="button"
-                    class="num flex aspect-square items-center justify-center rounded-lg border text-xs font-semibold transition-colors duration-200 select-none active:scale-95 sm:text-sm"
-                    :class="Number(specialNumber) === value
-                      ? 'border-transparent bg-cta-aqua text-ink-950 shadow-glow-aqua'
-                      : 'border-white/10 bg-white/5 text-slate-200 active:bg-white/20'"
-                    :aria-pressed="Number(specialNumber) === value"
+                    class="num flex aspect-square items-center justify-center rounded-lg border text-xs font-semibold transition-all duration-200 select-none active:scale-95 sm:text-sm"
+                    :class="gridNumberClass(value)"
+                    :aria-pressed="numberTarget === 'special' ? isSpecialSelected(value) : isRegularSelected(value)"
+                    :aria-label="`${padNumber(value)}，选择为${numberTarget === 'special' ? '特码' : '平码'}`"
                     @click="pickNumber(value)"
                   >
                     {{ padNumber(value) }}
                   </button>
                 </div>
+                <p class="text-[10px] leading-relaxed text-slate-500">
+                  点击上方“特码 / 平码”或直接聚焦对应输入框即可切换；选号只更新当前目标。
+                </p>
               </div>
 
               <div class="space-y-3">
