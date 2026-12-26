@@ -1361,6 +1361,16 @@ function isThinSampleZodiac(row: { count30: number, count10: number }): boolean 
   return row.count10 === 0 && (row.count30 === 4 || row.count30 === 5)
 }
 
+/**
+ * 变盘观察带：生肖遗漏接近 10 期 / 接近 30 期时打不同颜色，只做提醒。
+ *   近 10：漏 8–13 期（amber）；近 30：漏 25–35 期（violet）。
+ */
+function nearGapBand(row: { gap: number }): 'near10' | 'near30' | null {
+  if (row.gap >= 8 && row.gap <= 13) return 'near10'
+  if (row.gap >= 25 && row.gap <= 35) return 'near30'
+  return null
+}
+
 const scope = computed(() => scopeLabel(sampleSize.value))
 const truncated = computed(() => sampleSize.value >= SAMPLE_LIMIT)
 
@@ -3739,25 +3749,34 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                               : (level === 0 ? 'ring-1 ring-emerald-300/70' : '')),
                         isOverheatedZodiac(item) ? 'border-dashed opacity-45' : '',
                         item.gap === 2 ? 'ring-1 ring-rose-400/70' : '',
+                        nearGapBand(item) === 'near10' ? 'border-t-2 border-t-amber-300/80' : '',
+                        nearGapBand(item) === 'near30' ? 'border-t-2 border-t-violet-300/80' : '',
                       ]"
-                      :title="`近30期第${item.rank30}名（${item.count30}次）· 近10期第${item.rank10}名（${item.count10}次）· 遗漏 ${item.gap} 期${item.gap === 2 ? '（漏2避：历史 0.42×）' : ''} · 点击查看该生肖号码`"
+                      :title="`近30期第${item.rank30}名（${item.count30}次）· 近10期第${item.rank10}名（${item.count10}次）· 遗漏 ${item.gap} 期${item.gap === 2 ? '（漏2避：历史 0.42×）' : ''}${nearGapBand(item) === 'near10' ? '（接近漏 10，变盘观察带）' : nearGapBand(item) === 'near30' ? '（接近漏 30，强变盘带）' : ''} · 点击查看该生肖号码`"
                       @click="toggleZodiac(item.label)"
                     >
                       <div class="text-[13px] font-black leading-tight">{{ item.label }}</div>
                       <div class="num text-[11px] leading-tight opacity-80">
                         {{ item.count30 }} / {{ item.count10 }}
                       </div>
-                      <div class="num text-[10px] leading-tight opacity-60">
+                      <div
+                        class="num text-[10px] leading-tight"
+                        :class="nearGapBand(item) === 'near10'
+                          ? 'font-black text-amber-300'
+                          : nearGapBand(item) === 'near30' ? 'font-black text-violet-300' : 'opacity-60'"
+                      >
                         漏{{ item.gap }}
                         <span v-if="item.gap === 2" class="ml-0.5 font-black text-rose-300">避</span>
                         <span v-else-if="isWatchZodiac(item)" class="ml-0.5 font-black text-sky-300">观</span>
                         <span v-else-if="isThinSampleZodiac(item)" class="ml-0.5 text-slate-400">样本少</span>
+                        <span v-else-if="nearGapBand(item) === 'near10'" class="ml-0.5">近10</span>
+                        <span v-else-if="nearGapBand(item) === 'near30'" class="ml-0.5">近30</span>
                       </div>
                     </button>
                   </div>
                 </div>
                 <p class="mt-1 text-center text-[11px] leading-snug text-slate-500">
-                  金圈 = 重炮生肖（次期再现 24/168 = 14.3%，基准 8.5%，只作关注）· 红圈+避 = 遗漏 2 期（上上期开过、上期断档，次期命中仅 0.42×，避）· 虚化 = 4/2 过热（0.34×，避）· 观 = 1/0 淡出（10.78%，lift 1.31，仅小额）· 样本少 = 4/0、5/0（29 / 7 次，方向对但不可据此下注）· 点砖块 = 联动上方「生肖」筛选
+                  金圈 = 重炮生肖（次期再现 24/168 = 14.3%，基准 8.5%，只作关注）· 红圈+避 = 遗漏 2 期（上上期开过、上期断档，次期命中仅 0.42×，避）· 顶部琥珀线+近10 = 漏 8–13 期（接近 10 期，变盘观察带）· 顶部紫线+近30 = 漏 25–35 期（接近 30 期，强变盘带）· 虚化 = 4/2 过热（0.34×，避）· 观 = 1/0 淡出（10.78%，lift 1.31，仅小额）· 样本少 = 4/0、5/0（29 / 7 次，方向对但不可据此下注）· 点砖块 = 联动上方「生肖」筛选
                 </p>
 
                 <!-- 回抽号码明细（绿底 = 已在票内） -->
