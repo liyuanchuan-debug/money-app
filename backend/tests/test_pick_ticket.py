@@ -838,3 +838,54 @@ def test_pick_ticket_endpoint_reports_no_ticket_when_budget_below_one_unit(
                 "amount_unit": before["amount_unit"],
             },
         )
+
+# --------------------------------------------------------------------------- #
+# 同肖加权（金额重排）：总投入不变、唯一肖压到 5 元、重肖按权重接收
+# --------------------------------------------------------------------------- #
+def test_same_zodiac_weight_moves_stake_to_duplicated_zodiac() -> None:
+    from services.rule_engine import _apply_same_zodiac_weight
+
+    zodiac_map = {1: "鼠", 2: "鼠", 3: "牛", 4: "牛", 5: "虎"}
+    picks = [
+        {"number": 1, "base_amount": 5, "add_amount": 10, "amount": 15, "role": "heavy"},
+        {"number": 2, "base_amount": 5, "add_amount": 0, "amount": 5, "role": "main"},
+        {"number": 3, "base_amount": 5, "add_amount": 0, "amount": 5, "role": "main"},
+        {"number": 4, "base_amount": 3, "add_amount": 0, "amount": 3, "role": "main"},
+        {"number": 5, "base_amount": 5, "add_amount": 9, "amount": 14, "role": "main"},
+    ]
+    before = sum(p["amount"] for p in picks)
+    _apply_same_zodiac_weight(picks, zodiac_map)
+    assert sum(p["amount"] for p in picks) == before  # 总投入不变
+    assert picks[4]["amount"] == 5                   # 唯一肖（虎）压到下限
+    assert picks[0]["amount"] > 15                   # 重炮所在重肖接收差额
+    assert all(p["amount"] >= p["base_amount"] for p in picks)
+
+
+def test_same_zodiac_weight_noop_without_duplicates() -> None:
+    from services.rule_engine import _apply_same_zodiac_weight
+
+    zodiac_map = {number: f"肖{number}" for number in range(1, 6)}
+    picks = [
+        {"number": number, "base_amount": 5, "add_amount": 0, "amount": 5, "role": "main"}
+        for number in range(1, 6)
+    ]
+    _apply_same_zodiac_weight(picks, zodiac_map)
+    assert [p["amount"] for p in picks] == [5] * 5
+
+
+def test_same_zodiac_weight_skips_after_add_positions() -> None:
+    from services.rule_engine import _apply_same_zodiac_weight
+
+    zodiac_map = {1: "鼠", 2: "鼠", 3: "虎"}
+    picks = [
+        {"number": 1, "base_amount": 5, "add_amount": 0, "amount": 5, "role": "main"},
+        {"number": 2, "base_amount": 5, "add_amount": 0, "amount": 5, "role": "main"},
+        {"number": 3, "base_amount": 5, "add_amount": 9, "amount": 14, "role": "main"},
+        {"number": 4, "base_amount": 0, "add_amount": 6, "amount": 6, "role": "after_add"},
+    ]
+    before = sum(p["amount"] for p in picks)
+    _apply_same_zodiac_weight(
+        picks, {**zodiac_map, 4: "虎"}
+    )
+    assert sum(p["amount"] for p in picks) == before
+    assert picks[3]["amount"] == 6  # 追加位不参与重排

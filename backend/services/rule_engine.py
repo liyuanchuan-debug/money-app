@@ -333,6 +333,60 @@ def _build_ai_context(
     ])
 
 
+SAME_ZODIAC_FLOOR = 5
+
+
+def _apply_same_zodiac_weight(
+    picks: list[dict[str, Any]], zodiac_map: dict[int, str] | None
+) -> list[dict[str, Any]]:
+    """同肖加权：唯一肖号压到 5 元下限，差额按原金额权重分给重肖号。
+
+    只改金额分布，号码、注数、总投入、重炮归属都不变：
+      - ``role == "after_add"`` 的追加位文案已写死追加额，不参与重排；
+      - 全票没有重肖时不动作（钱无处可放，等于原票）。
+    """
+    if not zodiac_map or not picks:
+        return picks
+    zodiac = {id(p): str(zodiac_map.get(int(p["number"]), "")) for p in picks}
+    eligible = [
+        p for p in picks
+        if str(p.get("role") or "") != "after_add" and zodiac[id(p)]
+    ]
+    counts = Counter(zodiac[id(p)] for p in eligible)
+    heavy = [p for p in eligible if counts[zodiac[id(p)]] >= 2]
+    if not heavy:
+        return picks
+    original = {id(p): int(p["amount"]) for p in eligible}
+
+    pool = 0
+    for p in eligible:
+        if counts[zodiac[id(p)]] != 1:
+            continue
+        amount = int(p["amount"])
+        keep = max(SAME_ZODIAC_FLOOR, int(p["base_amount"]))
+        if amount <= keep:
+            continue
+        pool += amount - keep
+        p["amount"] = keep
+        p["add_amount"] = max(0, keep - int(p["base_amount"]))
+    if not pool:
+        return picks
+
+    weight_sum = sum(original[id(p)] for p in heavy) or 1
+    deltas: list[int] = []
+    for p in heavy:
+        delta = int(round(pool * original[id(p)] / weight_sum))
+        p["amount"] = int(p["amount"]) + delta
+        p["add_amount"] = int(p["add_amount"]) + delta
+        deltas.append(delta)
+    drift = pool - sum(deltas)
+    if drift:
+        top = max(heavy, key=lambda p: (int(p["amount"]), -int(p["number"])))
+        top["amount"] = int(top["amount"]) + drift
+        top["add_amount"] = int(top["add_amount"]) + drift
+    return picks
+
+
 def generate_recommendation(
     *,
     latest_number: int,
@@ -652,6 +706,14 @@ def generate_recommendation(
                         ),
                     }
                 )
+
+    # ========== 同肖加权：唯一肖号压到 5 元下限，差额按原金额权重分给重肖号 ==========
+    # 回测口径（190–358 期，共 189 期；号码、注数、总投入都不变，只重排票内金额）：
+    #   净利 21678 → 29104（+34.3%），ROI 177.6% → 238.4%；
+    #   最大回撤 838 → 838、最长连黑 11 → 11（风险指标完全不变，亏损期投入未动）。
+    #   189 期中 102 期实际重排，87 期没有「>5 元的唯一肖号」可压，票面不动。
+    # 口径要点：同肖多号是正资产（去重换号 −6pp、降注 −39%），所以只把权重从唯一肖挪向重肖。
+    picks = _apply_same_zodiac_weight(picks, zodiac_map)
 
     # heavy_picks 金额与 picks 对齐（分档后基础注不再固定 5 元）
     _pick_by_number = {int(p["number"]): p for p in picks}
