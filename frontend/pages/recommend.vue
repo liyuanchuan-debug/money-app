@@ -822,6 +822,40 @@ const currentOmissions = computed(() => {
  * 死区连开≥2 期后原票反而更好），所以纯展示，不参与选号、不改金额。
  */
 const MARKET_STYLE_WINDOW = 10
+/** 时间轴可回看的期数范围（滑块）：默认 10 期，最多 60 期 */
+const STYLE_TIMELINE_MIN = 10
+const STYLE_TIMELINE_MAX = 60
+const styleTimelineWindow = ref(MARKET_STYLE_WINDOW)
+
+/**
+ * 逐期「被开出时」的遗漏天数（键 = rows 下标）。
+ * 锚点是**上一期开奖日**（与后端 omissions 同口径），按整段历史算，
+ * 所以放大/缩小时间轴窗口都不影响已算出期的遗漏值。
+ */
+function specialGapDays(
+  rows: Array<{ special_number: number | string, draw_date?: string | null }>,
+): Map<number, number> {
+  const gaps = new Map<number, number>()
+  const seen = new Map<number, number>()
+  const oldest = rows.length ? parseDrawDayUtc(rows[rows.length - 1]!.draw_date ?? '') : null
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const num = Number(rows[i]!.special_number)
+    const ms = parseDrawDayUtc(rows[i]!.draw_date ?? '')
+    if (!Number.isFinite(num) || ms == null) continue
+    const anchor = i + 1 < rows.length ? parseDrawDayUtc(rows[i + 1]!.draw_date ?? '') : null
+    if (anchor != null) {
+      const prev = seen.get(num)
+      if (prev != null) {
+        gaps.set(i, Math.max(0, Math.round((anchor - prev) / 86_400_000)))
+      } else if (oldest != null) {
+        // 从未开出过：从最早一期起算（与后端「未开出 = 起算日 + 1」同口径）
+        gaps.set(i, Math.max(0, Math.round((anchor - oldest) / 86_400_000)) + 1)
+      }
+    }
+    seen.set(num, ms)
+  }
+  return gaps
+}
 /** 长期基准（本池 283 期实测）：活跃 37.5% / 死区 42.8% / 极寒 19.8% */
 const MARKET_STYLE_BASE: Record<string, number> = { active: 0.375, dead: 0.428, cold: 0.198 }
 const marketStyle = computed(() => {
@@ -850,27 +884,8 @@ const marketStyle = computed(() => {
   }
   if (window.length < 3) return empty
 
-  // 每期开奖号「被开出前」的遗漏：锚点是**上一期开奖日**（与后端 omissions 同口径），
-  // 不能用本期开奖日，否则系统性地多算一期间隔，段位与回测对不上。
-  const gapByIndex = new Map<number, number>()
-  const seen = new Map<number, number>()
-  const oldest = rows.length ? parseDrawDayUtc(rows[rows.length - 1].draw_date ?? '') : null
-  for (let i = rows.length - 1; i >= 0; i -= 1) {
-    const num = Number(rows[i].special_number)
-    const ms = parseDrawDayUtc(rows[i].draw_date ?? '')
-    if (!Number.isFinite(num) || ms == null) continue
-    const anchor = i + 1 < rows.length ? parseDrawDayUtc(rows[i + 1].draw_date ?? '') : null
-    if (anchor != null) {
-      const prev = seen.get(num)
-      if (prev != null) {
-        gapByIndex.set(i, Math.max(0, Math.round((anchor - prev) / 86_400_000)))
-      } else if (oldest != null) {
-        // 从未开出过：从最早一期起算（与后端「未开出 = 起算日 + 1」同口径）
-        gapByIndex.set(i, Math.max(0, Math.round((anchor - oldest) / 86_400_000)) + 1)
-      }
-    }
-    seen.set(num, ms)
-  }
+  // 每期开奖号「被开出前」的遗漏天数（口径见 specialGapDays）
+  const gapByIndex = specialGapDays(rows)
 
   const buckets: Record<string, number> = { active: 0, dead: 0, cold: 0 }
   const recent: Array<{ period: number, number: number, gap: number | null, band: string, bandLabel: string }> = []
@@ -1011,6 +1026,22 @@ const marketStyle = computed(() => {
     counts,
     recent,
   }
+})
+
+/**
+ * 市场风格时间轴：左起最新、右侧更早，块内上排开奖号、下排「被开出时」的遗漏天数。
+ * 期数由 styleTimelineWindow 滑块控制（默认 10 期），只影响展示，不参与统计与选号。
+ */
+const styleTimeline = computed(() => {
+  const rows = normalizeDraws(rawDraws.value)
+  const window = rows.slice(0, Math.max(STYLE_TIMELINE_MIN, styleTimelineWindow.value))
+  const gaps = specialGapDays(rows)
+  return window.map((row, index) => {
+    const gap = gaps.get(index) ?? null
+    const band = gap == null ? 'unknown' : gap <= 20 ? 'active' : gap <= 69 ? 'dead' : 'cold'
+    const bandLabel = band === 'active' ? '活跃' : band === 'dead' ? '死区' : band === 'cold' ? '极寒' : '首次出现'
+    return { period: Number(row.period), number: Number(row.special_number), gap, band, bandLabel }
+  })
 })/**
  * 三段号码筛选：按当前遗漏把 1–49 分成 活跃 0–20 / 死区 21–69 / 极寒 ≥70。
  * 与票面同源口径；只用于快速查看，不参与选号。
@@ -3519,12 +3550,25 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 </div>
               </div>
 
-              <!-- 时间轴：最新在左，块高随遗漏热度变化 -->
-              <div class="mt-2 flex items-end gap-1">
+              <!-- 时间轴：最新在左、右侧更早；滑块决定展开多少期（默认 10 期） -->
+              <div class="mt-2 flex items-center gap-2">
+                <span class="shrink-0 text-[10px] font-bold text-slate-400">时间轴</span>
+                <input
+                  v-model.number="styleTimelineWindow"
+                  type="range"
+                  :min="STYLE_TIMELINE_MIN"
+                  :max="STYLE_TIMELINE_MAX"
+                  step="5"
+                  class="h-1 min-w-0 flex-1 accent-rose-400"
+                  aria-label="时间轴展开期数"
+                />
+                <span class="num w-12 shrink-0 text-right text-[10px] font-black text-slate-300">近 {{ styleTimelineWindow }} 期</span>
+              </div>
+              <div class="mt-1 flex items-end gap-1 overflow-x-auto pb-1">
                 <div
-                  v-for="row in marketStyle.recent"
+                  v-for="row in styleTimeline"
                   :key="row.period"
-                  class="flex flex-1 flex-col items-center gap-0.5"
+                  class="flex w-[26px] shrink-0 flex-col items-center gap-0.5"
                 >
                   <div
                     class="flex w-full flex-col items-center justify-center rounded-md border py-1"
@@ -3553,7 +3597,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 </div>
               </div>
               <p class="mt-1 text-[10px] text-slate-500">
-                左起最新 → 右侧更早；块内上排是开奖号，下排是它被开出时的遗漏天数。
+                左起最新 → 右侧更早；块内上排是开奖号，下排是它被开出时的遗漏天数。上方滑块可左右滑动查看更多期（默认 10 期）。
               </p>
 
               <!-- 号码筛选：快速看某一段现在有哪些号 -->
