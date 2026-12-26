@@ -7,7 +7,8 @@ import { omissionZone } from '~/utils/specialOmission'
  *   - 该号生肖的近 10 期特码出现 ≥3 次 → 下期再开 1.5%（1/68，0.18×）
  *   - 该号近 10 期特码已开 2 次 → 下期 0/177
  *   - 上期特码 ±1 邻号 / 同尾号 → 1.5%（随机 2.04%，0.75×）
- *   - 择时：上期极寒 37.3%、上期 A 区 35.4%、上期死区连开 1 期 15.1%
+ *   - 择时档位（189 期走步）：极寒连开 ≥2 命中 62.5%（5× 档 66.7%）、极寒单发 30.3%、
+ *     死区连开 ≥2 34.3%、死区单发 16.3%、活跃 29.0%
  *
  * 只提示，不改选号、不改金额、不影响倍数与执行建议。
  */
@@ -30,15 +31,6 @@ function pad(number: number): string {
   return String(number).padStart(2, '0')
 }
 
-const BAND_LABELS = ['A 区 01–12', 'B 区 13–24', 'C 区 25–36', 'D 区 37–49']
-
-function bandOf(number: number): string {
-  if (number <= 12) return BAND_LABELS[0]!
-  if (number <= 24) return BAND_LABELS[1]!
-  if (number <= 36) return BAND_LABELS[2]!
-  return BAND_LABELS[3]!
-}
-
 function sameTail(a: number, b: number): boolean {
   return a % 10 === b % 10
 }
@@ -47,6 +39,8 @@ export function buildTicketCheck(input: {
   numbers: number[]
   draws: Array<{ special_number: number }>
   zodiacOf?: (number: number) => string | null
+  /** 本期建议加注倍数（0 = 空仓、1.5 = 加注、5 = 极加注）；缺省按全部档口径 */
+  multiplier?: number
 }): TicketCheckItem[] {
   const numbers = Array.from(new Set(input.numbers)).filter(n => Number.isFinite(n))
   const draws = input.draws
@@ -178,35 +172,127 @@ export function buildTicketCheck(input: {
     },
   ]
 
-  // 择时：上期特码的分区（遗漏三档）+ 区间，只给命中率参考
+  // 择时档位：上期特码的分区 + 已连开几期，命中率按「本期倍数档」取
   const omissionSeries = buildOmissionSeries(draws)
   const omission = omissionSeries[0]
-  if (omission !== undefined) {
-    const zone = omissionZone(omission)
-    let streak = 0
-    for (const value of omissionSeries) {
-      if (omissionZone(value).key !== 'dead') break
-      streak += 1
-    }
-    const deadThin = zone.key === 'dead' && streak <= 1
-    const rate = zone.key === 'cold' ? '37.3%' : deadThin ? '15.1%' : '28.6%'
+  const zones = specialZoneSeries(draws)
+  const zoneKey = zones[0]
+  if (omission !== undefined && zoneKey) {
+    let streak = 1
+    while (streak < zones.length && zones[streak] === zoneKey) streak += 1
+    const tier = stateTier(zoneKey, streak >= 2, input.multiplier)
     items.push({
       key: 'timing',
-      label: '择时',
+      label: '择时档位',
       strength: '参考',
       numbers: [prevSpecial],
-      value: `上期${zone.label}${streak > 1 ? ` ×${streak}` : ''} · ${rate}`,
-      tone: deadThin ? 'amber' : 'neutral',
-      detail: `上期特码 ${prevSpecial} 位于${bandOf(prevSpecial)}、遗漏 ${omission} 期（${zone.label}）。`
-        + ' 229 期回测：上期极寒命中 37.3%、上期 A 区 35.4%、上期死区且刚进 1 期仅 15.1%（基础注）。',
+      value: `${tier.label}${streak >= 2 ? ` ×${streak}` : ''} · ${tier.tierName}档 ${tier.rate}`,
+      tone: tier.tone,
+      detail: `上期特码 ${prevSpecial} 开出时遗漏 ${omission} 期（${omissionZone(omission).label}），该档已连开 ${streak} 期。`
+        + ` 189 期走步回测：${tier.label}在${tier.tierName}档命中 ${tier.rate}（全部档 ${tier.allRate}）。`
+        + `${tier.note}只给下注节奏参考，不改注码、不改选号。`,
     })
   }
 
   return items
 }
 
-/** 生肖前 3：次数降序 → 最近出现更近 → 字符序（与生肖雷达同口径） */
-function topZodiacs(counts: Map<string, number>, last: Map<string, number>): Set<string> {
+/** 189 期走步回测：按「上期分区 × 连开 × 本期倍数档」统计的票面命中率 */
+const STATE_RATES = {
+  cold: {
+    streak: {
+      label: '极寒连开',
+      rates: { '5×': '69.2%', '1.5×': '62.5%', '基础': '62.5%' },
+      all: '62.5%',
+      note: '极寒档 1.5×/基础 只有 3 期样本，数值作参考。',
+    },
+    single: {
+      label: '极寒单发',
+      rates: { '5×': '30.0%', '1.5×': '30.3%', '基础': '30.3%' },
+      all: '30.3%',
+      note: '极寒档 1.5×/基础 只有 3 期样本，数值作参考。',
+    },
+  },
+  dead: {
+    streak: {
+      label: '死区连开',
+      rates: { '5×': '34.3%', '1.5×': '34.4%', '基础': '34.4%' },
+      all: '34.3%',
+      note: '死区档历史上没有 5× 样本，5× 数值等同全部档。',
+    },
+    single: {
+      label: '死区单发',
+      rates: { '5×': '16.3%', '1.5×': '18.4%', '基础': '18.4%' },
+      all: '16.3%',
+      note: '死区档历史上没有 5× 样本，5× 数值等同全部档。',
+    },
+  },
+  active: {
+    streak: {
+      label: '活跃连开',
+      rates: { '5×': '29.0%', '1.5×': '29.4%', '基础': '29.4%' },
+      all: '29.0%',
+      note: '活跃档历史上没有 5× 样本，5× 数值等同全部档。',
+    },
+    single: {
+      label: '活跃',
+      rates: { '5×': '29.0%', '1.5×': '29.4%', '基础': '29.4%' },
+      all: '29.0%',
+      note: '活跃档历史上没有 5× 样本，5× 数值等同全部档。',
+    },
+  },
+} as const
+
+type TierName = '5×' | '1.5×' | '基础'
+
+/** 建议加注倍数 → 档位名（与线上 1.4 / 4.5 两道阈值同口径） */
+function tierNameOf(multiplier?: number): TierName {
+  if (multiplier === undefined || !Number.isFinite(multiplier) || multiplier < 1.4) return '基础'
+  return multiplier >= 4.5 ? '5×' : '1.5×'
+}
+
+function stateTier(
+  zone: 'active' | 'dead' | 'cold',
+  isStreak: boolean,
+  multiplier?: number,
+): { label: string; tierName: TierName; rate: string; allRate: string; note: string; tone: TicketCheckTone } {
+  const info = STATE_RATES[zone][isStreak ? 'streak' : 'single']
+  const tierName = tierNameOf(multiplier)
+  const tone: TicketCheckTone = zone === 'cold' && isStreak
+    ? 'aqua'
+    : zone === 'dead' && !isStreak ? 'amber' : 'neutral'
+  return {
+    label: info.label,
+    tierName,
+    rate: info.rates[tierName],
+    allRate: info.all,
+    note: info.note,
+    tone,
+  }
+}
+
+/**
+ * 每期特码「开出时」的遗漏分区（新 → 旧）。
+ *
+ * draws 为新 → 旧，同号上一次出现在更旧的期（更大下标），所以从旧往新扫，
+ * 才能拿到「开出时的遗漏」而不是「到现在为止的遗漏」。
+ */
+function specialZoneSeries(
+  draws: Array<{ special_number: number }>,
+): Array<'active' | 'dead' | 'cold'> {
+  const lastSeen = new Map<number, number>()
+  const zones = new Array<'active' | 'dead' | 'cold'>(draws.length)
+  for (let index = draws.length - 1; index >= 0; index -= 1) {
+    const number = draws[index]!.special_number
+    const previous = lastSeen.get(number)
+    const omission = previous === undefined ? 999 : previous - index - 1
+    zones[index] = omissionZone(omission).key
+    lastSeen.set(number, index)
+  }
+  return zones
+}
+
+/** 生肖前 3：次数降序 → 最近出现更近 → 字符序（与生肖雷达同口径） */function topZodiacs(counts: Map<string, number>, last: Map<string, number>): Set<string> {
   return new Set(
     [...counts.keys()]
       .sort((a, b) => {

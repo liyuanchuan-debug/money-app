@@ -1441,6 +1441,7 @@ const ticketCheckItems = computed(() =>
     numbers: (result.value?.picks ?? []).map(pick => pick.number),
     draws: normalizeDraws(rawDraws.value).map(item => ({ special_number: item.special_number })),
     zodiacOf: zodiacLabelOfNumber.value,
+    multiplier: result.value?.multiplier,
   }),
 )
 
@@ -3085,7 +3086,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 <span class="text-amber-200/70">（只提示，票面与金额不动）</span>
               </p>
               <p class="mt-1.5 text-[10px] leading-relaxed text-slate-500">
-                口径：229 期走步回测。硬排除 = 肖热（生肖近 10 期 ≥3 次）、连开号（近 10 期已开 2 次）、4/2 虚化（雷达虚化：近 30 期 4 次且近 10 期 2 次，0.33×）；弱排除 = 共振追高（0.74×）、上期特码 ±1 邻号 / 同尾（1.5% vs 随机 2.04%）；择时只给命中率参考。
+                口径：229 期走步回测。硬排除 = 肖热（生肖近 10 期 ≥3 次）、连开号（近 10 期已开 2 次）、4/2 虚化（雷达虚化：近 30 期 4 次且近 10 期 2 次，0.33×）；弱排除 = 共振追高（0.74×）、上期特码 ±1 邻号 / 同尾（1.5% vs 随机 2.04%）；择时档位按上期特码的分区 + 连开数 + 本期倍数档取命中率（极寒连开 ≥2：5× 69.2% / 全部 62.5%；极寒单发 30.0%；死区连开 ≥2 34.4%；死区单发 18.4%；活跃 29.4%），不改注码。
               </p>
             </div>
 
