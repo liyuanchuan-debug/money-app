@@ -1444,6 +1444,44 @@ const ticketCheckItems = computed(() =>
   }),
 )
 
+/** 待剔号清单：把命中的号码与原因拼成一行，光看标签数不出来是哪个号 */
+const ticketCheckPending = computed(() =>
+  ticketCheckItems.value
+    .filter(item => item.strength !== '参考' && item.numbers.length)
+    .map(item => ({
+      key: item.key,
+      text: `${item.numbers.map(n => String(n).padStart(2, '0')).join('、')}（${item.label}·${item.strength}）`,
+    })),
+)
+
+/**
+ * 票面徽标：把体检命中的号码直接标在票面卡片上（硬排除红 / 弱排除琥珀）。
+ * 只加标记，不改号码、不改金额。
+ */
+const ticketCheckFlags = computed(() => {
+  const map = new Map<number, Array<{ key: string; label: string; strong: boolean }>>()
+  for (const item of ticketCheckItems.value) {
+    if (item.strength === '参考') continue
+    const label = item.key === 'hot-zodiac'
+      ? '肖热'
+      : item.key === 'repeat-number'
+        ? '连开2次'
+        : item.key === 'overheat-zodiac'
+          ? '4/2虚化'
+          : item.key === 'resonance-zodiac' ? '共振追高' : '邻号同尾'
+    for (const number of item.numbers) {
+      const list = map.get(number) ?? []
+      list.push({ key: item.key, label, strong: item.strength === '硬排除' })
+      map.set(number, list)
+    }
+  }
+  return map
+})
+
+function checkFlagsOf(number: number) {
+  return ticketCheckFlags.value.get(number) ?? []
+}
+
 /** 本期预测号里落在预测带外的（点阵 / 热力勾选时用 bloom 红，与改造前一致） */
 const heatPickOutBandNumbers = computed(() =>
   (result.value?.picks ?? [])
@@ -3035,11 +3073,19 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   size="xs"
                   :title="item.detail"
                 >
-                  {{ item.label }} · {{ item.value }}
+                  {{ item.label }}·{{ item.strength }}
+                  <b class="num">{{ item.value }}</b>
                 </StatChip>
               </div>
+              <p
+                v-if="ticketCheckPending.length"
+                class="mt-1.5 rounded-lg border border-amber-400/25 bg-amber-400/10 px-2 py-1 text-[10px] font-medium leading-relaxed text-amber-100"
+              >
+                待剔：{{ ticketCheckPending.map(item => item.text).join('；') }}
+                <span class="text-amber-200/70">（只提示，票面与金额不动）</span>
+              </p>
               <p class="mt-1.5 text-[10px] leading-relaxed text-slate-500">
-                口径：229 期走步回测。肖热（≥3 次）与连开号（近 10 期 2 次）属硬排除，邻号同尾为弱排除；择时只给命中率参考，均不参与选号。
+                口径：229 期走步回测。硬排除 = 肖热（生肖近 10 期 ≥3 次）、连开号（近 10 期已开 2 次）、4/2 虚化（雷达虚化：近 30 期 4 次且近 10 期 2 次，0.33×）；弱排除 = 共振追高（0.74×）、上期特码 ±1 邻号 / 同尾（1.5% vs 随机 2.04%）；择时只给命中率参考。
               </p>
             </div>
 
@@ -5091,6 +5137,12 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                             <span class="text-slate-400">差值 {{ pick.diff }}</span>
                             <span v-if="pick.heavy_label" class="ml-1 rounded bg-amber-500/20 px-1 py-[1px] text-[11px] font-bold text-amber-200">{{ pick.heavy_label }}</span>
                             <span v-if="streakOf(pick.number) >= 2" class="rounded bg-violet-500/25 px-1 py-[1px] text-[10px] font-black text-violet-200">连推{{ streakOf(pick.number) }}期</span>
+                            <span
+                              v-for="flag in checkFlagsOf(pick.number)"
+                              :key="flag.key"
+                              class="rounded px-1 py-[1px] text-[10px] font-black"
+                              :class="flag.strong ? 'bg-rose-500/25 text-rose-200' : 'bg-amber-500/20 text-amber-200'"
+                            >{{ flag.label }}</span>
                           </div>
                           <p v-if="pick.reason" class="mt-1 text-[12px] leading-tight text-slate-300" :title="pick.reason">{{ pick.reason }}</p>
                         </div>
@@ -5130,6 +5182,12 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                           <span>{{ pickZodiac(pick) || '—' }}</span>
                           <span v-if="pick.heavy_label" class="rounded bg-sky-500/20 px-1 py-[1px] text-[8px] font-bold text-sky-200">{{ pick.heavy_label }}</span>
                           <span v-if="streakOf(pick.number) >= 2" class="rounded bg-violet-500/25 px-1 py-[1px] text-[9px] font-black text-violet-200">连推{{ streakOf(pick.number) }}</span>
+                          <span
+                            v-for="flag in checkFlagsOf(pick.number)"
+                            :key="flag.key"
+                            class="rounded px-1 py-[1px] text-[9px] font-black"
+                            :class="flag.strong ? 'bg-rose-500/25 text-rose-200' : 'bg-amber-500/20 text-amber-200'"
+                          >{{ flag.label }}</span>
                         </div>
                         <p v-if="pick.reason" class="mt-0.5 text-[12px] leading-tight text-slate-300" :title="pick.reason">{{ pick.reason }}</p>
                       </div>
@@ -5177,6 +5235,12 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                             <span class="font-bold text-emerald-100">{{ pickZodiac(pick) || '—' }}</span>
                             <span v-if="pick.heavy_label" class="rounded border border-amber-400/50 bg-amber-500/10 px-1 py-[1px] text-[11px] font-black text-amber-300">{{ pick.heavy_label }}</span>
                             <span v-if="streakOf(pick.number) >= 2" class="rounded bg-violet-500/25 px-1 py-[1px] text-[10px] font-black text-violet-200">连推{{ streakOf(pick.number) }}期</span>
+                            <span
+                              v-for="flag in checkFlagsOf(pick.number)"
+                              :key="flag.key"
+                              class="rounded px-1 py-[1px] text-[10px] font-black"
+                              :class="flag.strong ? 'bg-rose-500/25 text-rose-200' : 'bg-amber-500/20 text-amber-200'"
+                            >{{ flag.label }}</span>
                             <span v-if="pick.heavy_label" class="text-[12px] font-bold text-amber-400">+{{ pick.add_amount }}元</span>
                           </div>
                           <div class="mt-0.5 text-[12px] font-medium leading-snug text-emerald-300/70">
@@ -5229,6 +5293,12 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                         <div class="flex items-center gap-1 text-[12px] font-black tracking-wide text-amber-200">
                           <span>{{ pick.heavy_label }}</span>
                           <span v-if="streakOf(pick.number) >= 2" class="rounded bg-violet-500/25 px-1 py-[1px] text-[10px] font-black text-violet-200">连推{{ streakOf(pick.number) }}期</span>
+                          <span
+                            v-for="flag in checkFlagsOf(pick.number)"
+                            :key="flag.key"
+                            class="rounded px-1 py-[1px] text-[10px] font-black"
+                            :class="flag.strong ? 'bg-rose-500/25 text-rose-200' : 'bg-amber-500/20 text-amber-200'"
+                          >{{ flag.label }}</span>
                         </div>
                         <p class="mt-0.5 truncate text-[12px] text-slate-400">{{ pick.heavy_reason }}</p>
                       </div>
