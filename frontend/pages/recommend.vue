@@ -19,6 +19,7 @@ import {
 import { normalizeDraws, periodText, scopeLabel, zodiacText } from '~/composables/useDraws'
 import { STATS_SAMPLE_LIMIT_OPTIONS } from '~/composables/useStats'
 import { omissionPeriods, omissionZone } from '~/utils/specialOmission'
+import { buildTicketCheck } from '~/utils/ticketCheck'
 import {
   formatBandHitRate,
   latticeBandHitStats,
@@ -1423,6 +1424,24 @@ const heatCells = computed(() => {
 /** 本期推荐号码（热度网格角标「预」；与 result.picks 一致，约 bet_count 注） */
 const heatPickMarkedNumbers = computed(() =>
   (result.value?.picks ?? []).map(pick => pad(pick.number)),
+)
+
+/** 号码 → 生肖（农历年口径）：体检标签按这个映射判断「肖热」 */
+const zodiacLabelOfNumber = computed(() => {
+  const map = new Map<number, string>()
+  for (const row of heatZodiacTable.value?.numbers ?? []) {
+    if (row.zodiac_label) map.set(row.number, row.zodiac_label)
+  }
+  return (number: number) => map.get(number) ?? null
+})
+
+/** 票面体检：只读标签，不改选号、不改金额 */
+const ticketCheckItems = computed(() =>
+  buildTicketCheck({
+    numbers: (result.value?.picks ?? []).map(pick => pick.number),
+    draws: normalizeDraws(rawDraws.value).map(item => ({ special_number: item.special_number })),
+    zodiacOf: zodiacLabelOfNumber.value,
+  }),
 )
 
 /** 本期预测号里落在预测带外的（点阵 / 热力勾选时用 bloom 红，与改造前一致） */
@@ -2997,6 +3016,31 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   最好 <span class="num text-emerald-300">{{ signedYuan(bestNet) }}</span>
                 </p>
               </div>
+            </div>
+
+            <!-- === 票面体检：排除清单只读标签（不改选号 / 不改金额） === -->
+            <div
+              v-if="ticketCheckItems.length"
+              class="relative overflow-hidden rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5"
+            >
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[12px] font-black tracking-[0.18em] text-slate-500">票面体检</span>
+                <span class="text-[10px] text-slate-600">只提示 · 不改票面</span>
+              </div>
+              <div class="mt-1.5 flex flex-wrap gap-1">
+                <StatChip
+                  v-for="item in ticketCheckItems"
+                  :key="item.key"
+                  :tone="item.tone"
+                  size="xs"
+                  :title="item.detail"
+                >
+                  {{ item.label }} · {{ item.value }}
+                </StatChip>
+              </div>
+              <p class="mt-1.5 text-[10px] leading-relaxed text-slate-500">
+                口径：229 期走步回测。肖热（≥3 次）与连开号（近 10 期 2 次）属硬排除，邻号同尾为弱排除；择时只给命中率参考，均不参与选号。
+              </p>
             </div>
 
             <!-- === 单挑号（手动摇）：三路信号收敛打分，只作人工参考 === -->
