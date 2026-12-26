@@ -3147,6 +3147,12 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="text-[12px] font-black tracking-[0.18em] text-slate-500">票面体检</span>
                 <span class="text-[10px] text-slate-600">只提示 · 不改票面</span>
+                <NuxtLink
+                  to="/ticket-check"
+                  class="ml-auto rounded-lg border border-white/12 bg-white/5 px-2 py-0.5 text-[10px] font-bold text-slate-300 transition-colors hover:bg-white/10"
+                >
+                  手改票面？去分区体检 →
+                </NuxtLink>
               </div>
               <div class="mt-1.5 flex flex-wrap gap-1">
                 <StatChip
