@@ -111,6 +111,7 @@ interface NavCard {
 
 const navCards: NavCard[] = [
   { to: '/zodiac', title: '生肖表', desc: '农历年口径的 49 号码归表', edge: 'mixed' },
+  { to: '/ticket-check', title: '票面分区体检', desc: '粘贴票面，统计活跃 / 死区 / 极寒的号码数与金额', edge: 'aqua' },
   { to: '/history', title: '历史记录', desc: '本池已导入的全部开奖记录', edge: 'mixed' },
   { to: '/stats/trend', title: '特码走势', desc: '本池样本内特码走势与波动分布', edge: 'aqua' },
   { to: '/stats/frequency', title: '冷热统计', desc: '样本内出现次数与偏差（不做热号结论）', edge: 'mixed' },
