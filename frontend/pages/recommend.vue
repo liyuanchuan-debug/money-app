@@ -1483,8 +1483,49 @@ const ticketCheckItems = computed(() =>
     draws: normalizeDraws(rawDraws.value).map(item => ({ special_number: item.special_number })),
     zodiacOf: zodiacLabelOfNumber.value,
     multiplier: result.value?.multiplier,
+    prevHeavyNumber: prevHeavyNumber.value,
+    currentHeavyNumber: currentHeavyNumber.value,
   }),
 )
+
+/** 本期票面重炮（金额最大号）：用于追肖标签的「下期重炮仍是该肖」加分项 */
+const currentHeavyNumber = computed(() => {
+  const picks = result.value?.picks ?? []
+  if (!picks.length) return null
+  return picks.reduce((best, pick) =>
+    (pick.amount ?? 0) > (best.amount ?? 0)
+      || ((pick.amount ?? 0) === (best.amount ?? 0) && Number(pick.number) < Number(best.number))
+      ? pick
+      : best).number
+})
+
+/** 上期票面重炮（最新已开奖那一期的 POLAR_HUNTER_8 金额最大号）：追肖的目标生肖 */
+const prevHeavyNumber = computed(() => {
+  const latestPeriod = normalizeDraws(rawDraws.value)[0]?.period ?? null
+  if (latestPeriod == null) return null
+  const records = ledgerRecords.value?.records ?? []
+  const latest = [...records]
+    .filter(record => record.period === latestPeriod)
+    .find(record => (record.strategies ?? []).some(entry => entry.strategy === 'POLAR_HUNTER_8'))
+  if (!latest) return null
+  const entry = (latest.strategies ?? []).find(item => item.strategy === 'POLAR_HUNTER_8')
+  const picks = entry?.picks ?? []
+  if (!picks.length) return null
+  const amounts = entry?.amounts ?? []
+  let best = Number(picks[0])
+  let bestAmount = Number(amounts[0] ?? 0)
+  picks.forEach((pick, index) => {
+    const amount = Number(amounts[index] ?? 0)
+    if (amount > bestAmount || (amount === bestAmount && Number(pick) < best)) {
+      best = Number(pick)
+      bestAmount = amount
+    }
+  })
+  return best
+})
+
+/** 追肖标签单独取出来，在体检卡里用整块高亮展示 */
+const chaseCheck = computed(() => ticketCheckItems.value.find(item => item.key === 'chase') ?? null)
 
 /** 待剔号清单：把命中的号码与原因拼成一行，光看标签数不出来是哪个号 */
 const ticketCheckPending = computed(() =>
@@ -3119,6 +3160,21 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   <b class="num">{{ item.value }}</b>
                 </StatChip>
               </div>
+              <div
+                v-if="chaseCheck"
+                class="mt-1.5 rounded-lg border px-2 py-1.5"
+                :class="chaseCheck.tone === 'aqua'
+                  ? 'border-emerald-400/40 bg-emerald-400/10'
+                  : 'border-rose-400/40 bg-rose-400/10'"
+              >
+                <p
+                  class="text-[11px] font-black"
+                  :class="chaseCheck.tone === 'aqua' ? 'text-emerald-100' : 'text-rose-100'"
+                >
+                  第 8 条 · 追肖：{{ chaseCheck.value }}
+                </p>
+                <p class="mt-1 whitespace-pre-line text-[10px] leading-relaxed text-slate-300">{{ chaseCheck.detail }}</p>
+              </div>
               <p
                 v-if="ticketCheckPending.length"
                 class="mt-1.5 rounded-lg border border-amber-400/25 bg-amber-400/10 px-2 py-1 text-[10px] font-medium leading-relaxed text-amber-100"
@@ -3127,7 +3183,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 <span class="text-amber-200/70">（只提示，票面与金额不动）</span>
               </p>
               <p class="mt-1.5 text-[10px] leading-relaxed text-slate-500">
-                口径：229 期走步回测。硬排除 = 肖热（生肖近 10 期 ≥3 次）、连开号（近 10 期已开 2 次）、4/2 虚化（雷达虚化：近 30 期 4 次且近 10 期 2 次，0.33×）；弱排除 = 共振追高（0.74×）、上期特码 ±1 邻号 / 同尾（1.5% vs 随机 2.04%）；择时档位按上期特码的分区 + 连开数 + 本期倍数档取命中率（极寒连开 ≥2：5× 69.2% / 全部 62.5%；极寒单发 30.0%；死区连开 ≥2 34.4%；死区单发 18.4%；活跃 29.4%），不改注码。
+                口径：229 期走步回测。硬排除 = 肖热（生肖近 10 期 ≥3 次）、连开号（近 10 期已开 2 次）、4/2 虚化（雷达虚化：近 30 期 4 次且近 10 期 2 次，0.33×）；弱排除 = 共振追高（0.74×）、上期特码 ±1 邻号 / 同尾（1.5% vs 随机 2.04%）；择时档位按上期特码的分区 + 连开数 + 本期倍数档取命中率（极寒连开 ≥2：5× 69.2% / 全部 62.5%；极寒单发 30.0%；死区连开 ≥2 34.4%；死区单发 18.4%；活跃 29.4%），不改注码。追肖 = 上期重炮生肖在这期没开时是否再追一期（特码口径）：无条件追 10.6% 无优势；只在「非马 + 上期未开 + 该肖漏 ≥10」且加分项（下期重炮同肖 / 近10期该肖 ≤1 次）至少 2 条时才追，最佳组合 8/40 = 20.0%；否决项为马、漏 0–4、近10期≥2 次、上期已开（连追）。
               </p>
             </div>
 
