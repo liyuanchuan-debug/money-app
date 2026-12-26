@@ -11,11 +11,28 @@ import { omissionZone } from '~/utils/specialOmission'
  *     死区连开 ≥2 34.3%、死区单发 16.3%、活跃 29.0%
  *   - 追肖（189 期走步）：上期重炮生肖未开时追一期，无条件 10.6% 无优势；
  *     非马 + 上期未开 + 漏 ≥10 的组合 8/40 = 20.0%（2.45×）
+ *   - 距离带（290 对转移）：上期 10–24 时下期 |Δ|≤5 占 33.3%（1.49×）；
+ *     上期在 1–9 / 41–49 边界时 ±5 仅 12.7% / 17.6%、远跳 ≥21 占 50.8% / 54.9%
  *
  * 只提示，不改选号、不改金额、不影响倍数与执行建议。
  */
 
 export type TicketCheckTone = 'aqua' | 'rose' | 'amber' | 'sky' | 'neutral'
+
+/** 面板关键数字（大字展示，2–3 格） */
+export interface TicketCheckMetric {
+  label: string
+  value: string
+  /** 次要说明（期望值 / 倍数），小字 */
+  hint?: string
+}
+
+/** 面板条件清单：pass = 条件是否满足；must = 硬条件（不过就是否决） */
+export interface TicketCheckCondition {
+  text: string
+  pass: boolean
+  must?: boolean
+}
 
 export interface TicketCheckItem {
   key: string
@@ -27,6 +44,18 @@ export interface TicketCheckItem {
   value: string
   tone: TicketCheckTone
   detail: string
+  /** 面板副标题（数据来源一行） */
+  subtitle?: string
+  /** 面板大结论（第 8/9 条用）：主信息，最大的那行字 */
+  verdict?: string
+  /** 结论方向：good 绿 / bad 红 / warn 琥珀 / neutral 灰 */
+  verdictTone?: 'good' | 'bad' | 'warn' | 'neutral'
+  /** 面板关键数字 */
+  metrics?: TicketCheckMetric[]
+  /** 面板条件清单（✓ / ✗） */
+  conditions?: TicketCheckCondition[]
+  /** 面板一句话说明（次要，小字） */
+  advice?: string
 }
 
 function pad(number: number): string {
@@ -208,7 +237,125 @@ export function buildTicketCheck(input: {
   })
   if (chase) items.push(chase)
 
+  items.push(distanceBandCheck(numbers, prevSpecial))
+
   return items
+}
+
+/**
+ * 距离带覆盖（第 9 条）：上期特码「所在位置」决定下期 |Δ| 的分布，用它检查票面的距离覆盖偏向。
+ *
+ * 290 对转移样本（走步，每期只用该期之前的开奖），字段为该段内下期 |Δ| 的占比：
+ *   上期 1–9   n=63  |Δ|≤5 12.7%（理论 20.4% → 0.62×）  |Δ|≥21 50.8%
+ *   上期 10–24 n=96  |Δ|≤5 33.3%（理论 22.4% → 1.48×）  |Δ|≥21 25.0%
+ *   上期 25–40 n=80  |Δ|≤5 18.8%（理论 22.4% → 0.84×）  |Δ|≥21 33.8%
+ *   上期 41–49 n=51  |Δ|≤5 17.6%（理论 20.4% → 0.86×）  |Δ|≥21 54.9%
+ *   全样本     n=290 |Δ|≤5 22.1%（理论 20.4%）          |Δ|≥21 38.3%（理论 33.3%）
+ *
+ * 两条可用结论：
+ *   1) 上期落在 10–24：下期有 1/3 落在 ±5 内，是基准的 1.48×（每号 ≈3.03% vs 2.04%），
+ *      票面近带号越少越吃亏，近带空窗是硬伤。
+ *   2) 上期落在边界（1–9 / 41–49）：±5 内只有 12.7% / 17.6%（0.62× / 0.86×），
+ *      而 |Δ|≥21 远跳占 50.8% / 54.9% —— 堆近带等于把钱放低概率带，同时要检查远跳覆盖。
+ *
+ * 只提示覆盖偏向，不改选号、不改金额、不加注。
+ */
+function distanceBandCheck(numbers: number[], prevSpecial: number): TicketCheckItem {
+  const segment = DIST_SEGMENTS.find(item => prevSpecial <= item.max) ?? DIST_SEGMENTS[3]
+  const slots = bandSlots(prevSpecial)
+  const theoreticalNear = (slots.near / 49) * 100
+  const lift = segment.near / theoreticalNear
+  const expectedNear = (numbers.length * slots.near) / 49
+  const expectedFar = (numbers.length * slots.far) / 49
+
+  const nearNumbers = numbers.filter(number => {
+    const distance = Math.abs(number - prevSpecial)
+    return distance >= 1 && distance <= 5
+  })
+  const farNumbers = numbers.filter(number => Math.abs(number - prevSpecial) >= 21)
+  const nearCount = nearNumbers.length
+  const farCount = farNumbers.length
+
+  const isHotBand = lift >= 1.2
+  let verdict: string
+  let tone: TicketCheckTone
+  let advice: string
+  if (isHotBand) {
+    if (nearCount <= 1) {
+      verdict = '近带空窗'
+      tone = 'amber'
+      advice = `该段 1/3 的号都落在上期 ±5 内，票面近带只有 ${nearCount} 个（随机期望 ≈${expectedNear.toFixed(1)} 个），等于主动放弃这一段。`
+    } else if (nearCount >= 4) {
+      verdict = '近带到位'
+      tone = 'aqua'
+      advice = `近带 ${nearCount} 个已覆盖，该段 ±5 是 ${lift.toFixed(2)}× 的高概率带，别为了"分散"把号挪去远带。`
+    } else {
+      verdict = '近带常规'
+      tone = 'neutral'
+      advice = `近带 ${nearCount} 个，接近随机期望 ≈${expectedNear.toFixed(1)} 个；该段 ±5 是 ${lift.toFixed(2)}× 高概率带，还能再往近带偏一点。`
+    }
+  } else if (nearCount >= 4) {
+    verdict = '近带过密'
+    tone = 'amber'
+    advice = `该段 ±5 只有 ${segment.near}%（${lift.toFixed(2)}×，低于基准），票面却放了 ${nearCount} 个近带号，等于把钱压在低概率带上。`
+  } else if (segment.far >= 45 && farCount <= 2) {
+    verdict = '远跳缺口'
+    tone = 'amber'
+    advice = `该段 |Δ|≥21 占了 ${segment.far}%，票面远跳只有 ${farCount} 个（随机期望 ≈${expectedFar.toFixed(1)} 个），远跳是这一段的主线。`
+  } else if (nearCount <= 2) {
+    verdict = '避开低概率带'
+    tone = 'aqua'
+    advice = `该段 ±5 只有 ${segment.near}%（${lift.toFixed(2)}×），票面近带 ${nearCount} 个、远跳 ${farCount} 个，距离结构没压反。`
+  } else {
+    verdict = '常规'
+    tone = 'neutral'
+    advice = `该段 ±5 为 ${segment.near}%（${lift.toFixed(2)}×）、|Δ|≥21 为 ${segment.far}%，票面近带 ${nearCount} 个、远跳 ${farCount} 个，无明显偏向。`
+  }
+
+  return {
+    key: 'distance-band',
+    label: '距离带',
+    strength: '参考',
+    numbers: nearNumbers,
+    value: `近带${nearCount} 远跳${farCount} · ${verdict}`,
+    tone,
+    subtitle: `上期 ${pad(prevSpecial)} · ${segment.label} · n=${segment.n}`,
+    verdict,
+    verdictTone: tone === 'aqua' ? 'good' : tone === 'amber' ? 'warn' : 'neutral',
+    metrics: [
+      { label: '近带 ±5', value: `${nearCount} 个`, hint: `期望 ${expectedNear.toFixed(1)}` },
+      { label: '远跳 ≥21', value: `${farCount} 个`, hint: `期望 ${expectedFar.toFixed(1)}` },
+      { label: '该段近带概率', value: `${segment.near}%`, hint: `${lift.toFixed(2)}× 基准` },
+    ],
+    advice,
+    detail: `上期特码 ${pad(prevSpecial)} 落在 ${segment.label}（该段 n=${segment.n}）。`
+      + `\n该段下期 |Δ|≤5 占 ${segment.near}%（理论 ${theoreticalNear.toFixed(1)}%，${lift.toFixed(2)}×；每号 ≈${((segment.near / slots.near)).toFixed(2)}% vs 基准 2.04%），|Δ|≥21 占 ${segment.far}%。`
+      + `\n票内：近带（±5）${nearCount} 个${nearNumbers.length ? `（${nearNumbers.map(pad).join('、')}）` : ''}、远跳（≥21）${farCount} 个；随机 ${numbers.length} 码期望 近带 ≈${expectedNear.toFixed(1)}、远跳 ≈${expectedFar.toFixed(1)}。`
+      + `\n结论：${advice}`
+      + '\n两条规则：① 上期 10–24 → ±5 为 1.48×，近带覆盖越多越好，近带 ≤1 个是硬伤；'
+      + '② 上期 1–9 / 41–49 → ±5 只有 0.62× / 0.86×、远跳 ≥21 占 50.8% / 54.9%，别堆近带，先看远跳覆盖。'
+      + '\n只提示覆盖偏向，不改选号、不改金额、不加注。',
+  }
+}
+
+/** 上期特码位置 → 下期 |Δ| 分布的四个段（290 对转移样本，走步回测） */
+const DIST_SEGMENTS = [
+  { max: 9, label: '下边界 1–9', near: 12.7, far: 50.8, n: 63 },
+  { max: 24, label: '中低 10–24', near: 33.3, far: 25.0, n: 96 },
+  { max: 40, label: '中高 25–40', near: 18.8, far: 33.8, n: 80 },
+  { max: 49, label: '上边界 41–49', near: 17.6, far: 54.9, n: 51 },
+] as const
+
+/** 上期特码 prev 的 ±5 / ≥21 两个带在 1–49 内各有多少个可用号 */
+function bandSlots(prev: number): { near: number; far: number } {
+  let near = 0
+  let far = 0
+  for (let number = 1; number <= 49; number += 1) {
+    const distance = Math.abs(number - prev)
+    if (distance <= 5) near += 1
+    if (distance >= 21) far += 1
+  }
+  return { near, far }
 }
 
 /**
@@ -276,6 +423,24 @@ function chaseZodiacCheck(input: {
     numbers: [],
     value: `${shouldChase ? '可追' : '不追'} · ${target} 漏${gapText} · 近10期${count10}次`,
     tone: shouldChase ? 'aqua' : 'rose',
+    subtitle: `上期重炮 ${pad(Number(prevHeavyNumber))} · ${target} · 漏 ${gapText} 期`,
+    verdict: shouldChase ? '可追' : '不追',
+    verdictTone: shouldChase ? 'good' : 'bad',
+    metrics: [
+      { label: '目标肖', value: target, hint: '追肖对象' },
+      { label: '该肖遗漏', value: gap === 999 ? '—' : `${gap} 期`, hint: gap >= 10 ? '≥10 达标' : '漏 0–4 否决' },
+      { label: '近 10 期', value: `${count10} 次`, hint: count10 <= 1 ? '≤1 达标' : '≥2 否决' },
+    ],
+    conditions: [
+      { text: '非马', pass: !isHorse, must: true },
+      { text: '上期未开该肖', pass: !prevOpened, must: true },
+      { text: `漏 ≥10（${gapText}）`, pass: gap >= 10 },
+      { text: `近10期 ≤1 次（${count10}）`, pass: count10 <= 1 },
+      { text: '下期重炮同肖', pass: sameHeavy },
+    ],
+    advice: shouldChase
+      ? `否决项全未触发、加分项 ${plusCount}/3：189 期走步回测该组合 8/40 = 20.0%（基准 8.2%）。只追一期，不连追。`
+      : `不满足追肖条件（${vetoes.length ? `触发 ${vetoes.length} 条否决项` : `加分项 ${plusCount}/3 < 2`}）：无条件追一期仅 10.6%，没有优势。`,
     detail: `目标：上期重炮 ${pad(Number(prevHeavyNumber))}（${target}）→ 追肖「${target}」`
       + `\n结论：${shouldChase ? '可追（三条否决项全未触发，加分项 ' + plusCount + '/3）' : '不追'}`
       + `\n否决项（命中任一即不追）：${vetoes.length ? vetoes.join('；') : '无'}`
