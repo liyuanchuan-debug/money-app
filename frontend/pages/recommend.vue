@@ -1202,18 +1202,39 @@ const zodiacMatrix = computed(() => {
     const idx = rows.findIndex(row => labelOf.get(Number(row.special_number)) === label)
     return idx === -1 ? rows.length : idx
   }
+  /**
+   * 下期窗口方向（确定性，不预测开奖）：
+   * 当前近 N 期窗口 = rows[0..N-1]（新→旧），下期开窗后滑出的是 rows[N-1]。
+   *   滑出期是本生肖 → 未开则次数 −1、开出则不变 ⇒ down「即将减少」（预警）
+   *   滑出期非本生肖 → 未开则不变、开出才 +1     ⇒ flat「持平」
+   * 「必定增加」在开出前无法成立，因此不标 ↑；两种方向的具体次数都写进 tooltip。
+   */
+  const slideOutLabel = (size: number) => {
+    const row = rows[size - 1]
+    return row ? labelOf.get(Number(row.special_number)) ?? '' : ''
+  }
+  const out10 = slideOutLabel(10)
+  const out30 = slideOutLabel(30)
   return order30.map((label, index) => {
     const in30 = hot30.has(label)
     const in10 = hot10.has(label)
     const state = in30 && in10 ? 'resonance' : in30 ? 'pullback' : in10 ? 'surge' : 'neutral'
+    const c30 = count30.get(label) ?? 0
+    const c10 = count10.get(label) ?? 0
+    const drop10 = out10 === label
+    const drop30 = out30 === label
     return {
       label,
-      count30: count30.get(label) ?? 0,
-      count10: count10.get(label) ?? 0,
+      count30: c30,
+      count10: c10,
       rank30: index + 1,
       rank10: order10.indexOf(label) + 1,
       gap: gapOf(label),
       state,
+      dir10: drop10 ? 'down' as const : 'flat' as const,
+      dir30: drop30 ? 'down' as const : 'flat' as const,
+      tip10: `近10期 ${c10} 次：下期未开→${c10 - (drop10 ? 1 : 0)} 次，开出→${c10 + (drop10 ? 0 : 1)} 次（${drop10 ? '即将减少' : '持平，开出才 +1'}）`,
+      tip30: `近30期 ${c30} 次：下期未开→${c30 - (drop30 ? 1 : 0)} 次，开出→${c30 + (drop30 ? 0 : 1)} 次（${drop30 ? '即将减少' : '持平，开出才 +1'}）`,
     }
   })
 })
@@ -3756,6 +3777,12 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 </div>
 
                 <!-- 12 生肖三角砖塔：按中线次数排序，1·2·2·3·4 砖逐层加宽，塔尖=主线 -->
+                <p class="mt-1.5 text-[11px] leading-snug text-slate-400">
+                  数字旁箭头 = <b class="text-slate-200">下期该窗口的方向</b>（由「将滑出窗口的那期是否本生肖」决定，不预测开奖）：
+                  <b class="text-amber-300">↓ 即将减少</b>（下期不开就 −1 次，开出则不变）·
+                  <b class="text-slate-300">→ 持平</b>（下期不开则不变，开出才 +1）·
+                  悬停砖块看具体次数
+                </p>
                 <div class="mt-2 flex flex-col items-center gap-1">
                   <div
                     v-for="(row, level) in zodiacPyramid"
@@ -3779,12 +3806,14 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                         nearGapBand(item) === 'near10' ? 'border-t-2 border-t-amber-300/80' : '',
                         nearGapBand(item) === 'near30' ? 'border-t-2 border-t-violet-300/80' : '',
                       ]"
-                      :title="`近30期第${item.rank30}名（${item.count30}次）· 近10期第${item.rank10}名（${item.count10}次）· 遗漏 ${item.gap} 期${item.gap === 2 ? '（漏2避：历史 0.42×）' : ''}${nearGapBand(item) === 'near10' ? '（接近漏 10，变盘观察带）' : nearGapBand(item) === 'near30' ? '（接近漏 30，强变盘带）' : ''} · 点击查看该生肖号码`"
+                      :title="`近30期第${item.rank30}名（${item.count30}次）· 近10期第${item.rank10}名（${item.count10}次）· 遗漏 ${item.gap} 期${item.gap === 2 ? '（漏2避：历史 0.42×）' : ''}${nearGapBand(item) === 'near10' ? '（接近漏 10，变盘观察带）' : nearGapBand(item) === 'near30' ? '（接近漏 30，强变盘带）' : ''} · ${item.tip30} · ${item.tip10} · 点击查看该生肖号码`"
                       @click="toggleZodiac(item.label)"
                     >
                       <div class="text-[13px] font-black leading-tight">{{ item.label }}</div>
                       <div class="num text-[11px] leading-tight opacity-80">
-                        {{ item.count30 }} / {{ item.count10 }}
+                        <span :class="item.dir30 === 'down' ? 'font-black text-amber-300' : 'text-slate-400'">{{ item.count30 }}<b class="ml-px text-[12px]">{{ item.dir30 === 'down' ? '↓' : '→' }}</b></span>
+                        <span class="mx-0.5 text-slate-500">/</span>
+                        <span :class="item.dir10 === 'down' ? 'font-black text-amber-300' : 'text-slate-400'">{{ item.count10 }}<b class="ml-px text-[12px]">{{ item.dir10 === 'down' ? '↓' : '→' }}</b></span>
                       </div>
                       <div
                         class="num text-[10px] leading-tight"
