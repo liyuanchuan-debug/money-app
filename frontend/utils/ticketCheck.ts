@@ -9,8 +9,6 @@ import { omissionZone } from '~/utils/specialOmission'
  *   - 上期特码 ±1 邻号 / 同尾号 → 1.5%（随机 2.04%，0.75×）
  *   - 择时档位（189 期走步）：极寒连开 ≥2 命中 62.5%（5× 档 66.7%）、极寒单发 30.3%、
  *     死区连开 ≥2 34.3%、死区单发 16.3%、活跃 29.0%
- *   - 追肖（189 期走步）：上期重炮生肖未开时追一期，无条件 10.6% 无优势；
- *     非马 + 上期未开 + 漏 ≥10 的组合 8/40 = 20.0%（2.45×）
  *   - 距离带（290 对转移）：上期 10–24 时下期 |Δ|≤5 占 33.3%（1.49×）；
  *     上期在 1–9 / 41–49 边界时 ±5 仅 12.7% / 17.6%、远跳 ≥21 占 50.8% / 54.9%
  *
@@ -72,10 +70,6 @@ export function buildTicketCheck(input: {
   zodiacOf?: (number: number) => string | null
   /** 本期建议加注倍数（0 = 空仓、1.5 = 加注、5 = 极加注）；缺省按全部档口径 */
   multiplier?: number
-  /** 上期票面重炮号（追肖的目标生肖），缺省则不出追肖标签 */
-  prevHeavyNumber?: number | null
-  /** 本期票面重炮号（判断「下期重炮仍是同一肖」加分项） */
-  currentHeavyNumber?: number | null
 }): TicketCheckItem[] {
   const numbers = Array.from(new Set(input.numbers)).filter(n => Number.isFinite(n))
   const draws = input.draws
@@ -229,14 +223,6 @@ export function buildTicketCheck(input: {
     })
   }
 
-  const chase = chaseZodiacCheck({
-    draws,
-    zodiacOf: input.zodiacOf,
-    prevHeavyNumber: input.prevHeavyNumber,
-    currentHeavyNumber: input.currentHeavyNumber,
-  })
-  if (chase) items.push(chase)
-
   items.push(distanceBandCheck(numbers, prevSpecial))
   items.push(omissionBandCheck(numbers, draws))
 
@@ -244,7 +230,7 @@ export function buildTicketCheck(input: {
 }
 
 /**
- * 距离带覆盖（第 9 条）：上期特码「所在位置」决定下期 |Δ| 的分布，用它检查票面的距离覆盖偏向。
+ * 距离带覆盖（第 8 条）：上期特码「所在位置」决定下期 |Δ| 的分布，用它检查票面的距离覆盖偏向。
  *
  * 290 对转移样本（走步，每期只用该期之前的开奖），字段为该段内下期 |Δ| 的占比：
  *   上期 1–9   n=63  |Δ|≤5 12.7%（理论 20.4% → 0.62×）  |Δ|≥21 50.8%
@@ -340,7 +326,7 @@ function distanceBandCheck(numbers: number[], prevSpecial: number): TicketCheckI
 }
 
 /**
- * 遗漏低效段（第 10 条）：票面里有没有踩中「命中率明显低于随机」的遗漏段。
+ * 遗漏低效段（第 9 条）：票面里有没有踩中「命中率明显低于随机」的遗漏段。
  *
  * 231 期走步回测（每期只用该期之前开奖，赔率 47、每号 5 元，投入按实际号数折算）：
  *   - 极寒浅层 漏 70–89：约 5.1 号/期，命中 7.66%（17/222），随机期望 10.4% → 0.75×，
@@ -437,99 +423,6 @@ function bandSlots(prev: number): { near: number; far: number } {
     if (distance >= 21) far += 1
   }
   return { near, far }
-}
-
-/**
- * 追肖：上期票面重炮生肖这期没开，要不要「追多一期」同一生肖（只看特码）。
- *
- * 189 期走步回测结论：
- *   - 无条件追一期 20/189 = 10.6%（1.23×），没有优势；
- *   - 三条硬否决（命中任一就不追）：该肖是马（0.91×）、上期已开该肖（连追 2/27 = 7.4%）、
- *     该肖仅漏 0–4 期（1/33 = 3.0%）、近 10 期该肖已开 ≥2 次（0/43 = 0%）；
- *   - 三条加分项：下期重炮仍是该肖（17.5%，1.99×）、该肖漏 ≥10（18.6%，2.13×）、
- *     近 10 期该肖 ≤1 次（18.6%，2.18×）；
- *   - 最佳组合「非马 + 上期未开 + 漏 ≥10」：8/40 = 20.0%（2.45×，2.7σ，基准 8.2%）。
- */
-function chaseZodiacCheck(input: {
-  draws: Array<{ special_number: number }>
-  zodiacOf?: (number: number) => string | null
-  prevHeavyNumber?: number | null
-  currentHeavyNumber?: number | null
-}): TicketCheckItem | null {
-  const { draws, zodiacOf, prevHeavyNumber, currentHeavyNumber } = input
-  if (!zodiacOf || prevHeavyNumber == null || !draws.length) return null
-  const target = zodiacOf(prevHeavyNumber)
-  if (!target) return null
-
-  const series = draws.map(item => zodiacOf(item.special_number))
-  // 上期（draws[0]）是否开出该肖：开了就是「连追」，历史上不划算
-  const prevOpened = series[0] === target
-  // 该肖上次出现在几期前（draws 新 → 旧，下标差即期数差）
-  let gap = 999
-  for (let index = 1; index < series.length; index += 1) {
-    if (series[index] === target) {
-      gap = index
-      break
-    }
-  }
-  const count10 = series.slice(1, 11).filter(zodiac => zodiac === target).length
-  const isHorse = target === '马'
-  const currentZodiac = currentHeavyNumber == null ? null : zodiacOf(currentHeavyNumber)
-  const sameHeavy = currentZodiac === target
-
-  const vetoes: string[] = []
-  if (isHorse) vetoes.push('该肖是马（重炮马 0.91×）')
-  if (prevOpened) vetoes.push('上期已开该肖（连追 2/27 = 7.4%）')
-  if (gap <= 4) vetoes.push(`该肖仅漏 ${gap === 999 ? '—' : gap} 期（漏 0–4 = 1/33，3.0%）`)
-  if (count10 >= 2) vetoes.push(`近 10 期该肖已开 ${count10} 次（0/43，0%）`)
-
-  const plus = [
-    `下期重炮仍是该肖 ${sameHeavy ? '✓' : `✗（本期重炮 ${pad(Number(currentHeavyNumber))}→${currentZodiac ?? '—'}）`}`,
-    `该肖漏 ≥10 ${gap >= 10 ? `✓（${gap} 期）` : `✗（${gap} 期）`}`,
-    `近 10 期该肖 ≤1 次 ${count10 <= 1 ? `✓（${count10} 次）` : `✗（${count10} 次）`}`,
-  ]
-  const musts = [
-    `非马 ${isHorse ? '✗' : '✓'}`,
-    `上期未开 ${prevOpened ? '✗' : '✓'}`,
-    `不连追 ${prevOpened ? '✗' : '✓'}`,
-  ]
-  const plusCount = plus.filter(text => text.includes('✓')).length
-  const shouldChase = vetoes.length === 0 && plusCount >= 2
-  const gapText = gap === 999 ? '—' : String(gap)
-
-  return {
-    key: 'chase',
-    label: '追肖',
-    strength: '参考',
-    numbers: [],
-    value: `${shouldChase ? '可追' : '不追'} · ${target} 漏${gapText} · 近10期${count10}次`,
-    tone: shouldChase ? 'aqua' : 'rose',
-    subtitle: `上期重炮 ${pad(Number(prevHeavyNumber))} · ${target} · 漏 ${gapText} 期`,
-    verdict: shouldChase ? '可追' : '不追',
-    verdictTone: shouldChase ? 'good' : 'bad',
-    metrics: [
-      { label: '目标肖', value: target, hint: '追肖对象' },
-      { label: '该肖遗漏', value: gap === 999 ? '—' : `${gap} 期`, hint: gap >= 10 ? '≥10 达标' : '漏 0–4 否决' },
-      { label: '近 10 期', value: `${count10} 次`, hint: count10 <= 1 ? '≤1 达标' : '≥2 否决' },
-    ],
-    conditions: [
-      { text: '非马', pass: !isHorse, must: true },
-      { text: '上期未开该肖', pass: !prevOpened, must: true },
-      { text: `漏 ≥10（${gapText}）`, pass: gap >= 10 },
-      { text: `近10期 ≤1 次（${count10}）`, pass: count10 <= 1 },
-      { text: '下期重炮同肖', pass: sameHeavy },
-    ],
-    advice: shouldChase
-      ? `否决项全未触发、加分项 ${plusCount}/3：189 期走步回测该组合 8/40 = 20.0%（基准 8.2%）。只追一期，不连追。`
-      : `不满足追肖条件（${vetoes.length ? `触发 ${vetoes.length} 条否决项` : `加分项 ${plusCount}/3 < 2`}）：无条件追一期仅 10.6%，没有优势。`,
-    detail: `目标：上期重炮 ${pad(Number(prevHeavyNumber))}（${target}）→ 追肖「${target}」`
-      + `\n结论：${shouldChase ? '可追（三条否决项全未触发，加分项 ' + plusCount + '/3）' : '不追'}`
-      + `\n否决项（命中任一即不追）：${vetoes.length ? vetoes.join('；') : '无'}`
-      + `\n强制项：${musts.join(' / ')}`
-      + `\n加分项：${plus.join(' / ')}`
-      + '\n历史：无条件追一期 10.6%（1.23×）无优势；最佳组合「非马+上期未开+漏≥10」8/40 = 20.0%'
-      + '（2.45×，2.7σ，基准 8.2%）。单肖 4 码要 ≥5.0 倍赔率才保本，只追满足条件的期，不连追、不追马、不追刚开过的肖。',
-  }
 }
 
 /** 189 期走步回测：按「上期分区 × 连开 × 本期倍数档」统计的票面命中率 */

@@ -1007,53 +1007,6 @@ export interface TicketStreakResult {
   note: string
 }
 
-/** 单挑号（手动摇号）：一路收敛打分选出的唯一号码，只作人工参考 */
-export interface SinglePickCandidate {
-  number: number
-  score: number
-  sources: string[]
-  rules: string[]
-  omission: number | null
-}
-
-export interface SinglePickRecord {
-  period: number
-  number: number | null
-  score: number
-  sources: string[]
-  candidates: SinglePickCandidate[]
-  band: [number, number] | null
-  pullback: string[]
-  actual: number | null
-  settled: boolean
-  hit: boolean | null
-  frozen_at?: string
-  already?: boolean
-}
-
-export interface SinglePickResult {
-  next_period: number | null
-  picked: SinglePickRecord | null
-  preview: {
-    number: number | null
-    score: number
-    sources: string[]
-    candidates: SinglePickCandidate[]
-    band: [number, number] | null
-    pullback: string[]
-    step?: number
-    note?: string
-  } | null
-  stats: {
-    periods: number
-    hits: number
-    rate: number | null
-    baseline: number
-    pending: number
-  }
-  recent: SinglePickRecord[]
-}
-
 /** `POST /api/pick/freeze` 回执（append-only 冻结，冻结后不可改写） */
 export interface FreezeResult {
   ok: boolean
@@ -2071,13 +2024,6 @@ export function useApi() {
 
     /** 本期变化层：档位切换 / 票面换号 / 信号新增消失 / 连开链变化；只读 */
     ticketDelta: () => apiFetch<TicketDeltaResult>('/api/pick/delta'),
-
-    /** 单挑号：本期是否已摇定 + 未摇时的预览 + 前向命中统计；只读 */
-    singlePick: () => apiFetch<SinglePickResult>('/api/pick/single'),
-
-    /** 摇一次单挑号：每期只能摇一次，后端幂等（重复调用返回同一结果） */
-    shakeSinglePick: () =>
-      apiFetch<SinglePickRecord>('/api/pick/single/shake', { method: 'POST' }),
 
     /**
      * 把出票单冻结进前瞻验证账本（开奖前冻结、开奖后诚实计分）。
