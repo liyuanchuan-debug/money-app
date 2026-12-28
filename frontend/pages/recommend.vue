@@ -1307,6 +1307,77 @@ function nearGapBand(row: { gap: number }): 'rebound' | 'near10' | 'near30' | nu
   return null
 }
 
+/**
+ * 回补带独立高亮区：当前落在漏 20–25 的生肖及其全部号码。
+ * 与砖塔上的「回补」角标同源同口径，单独成块是因为砖塔有 12 块、主信号容易被淹没。
+ */
+const reboundBandZodiacs = computed(() => {
+  const rows = zodiacMatrix.value ?? []
+  if (!rows.length) return []
+  const labelOf = heatZodiacLabelByNumber.value
+  const omissions = currentOmissions.value
+  const ticket = new Set((result.value?.picks ?? []).map(pick => Number(pick.number)))
+  return rows
+    .filter(item => nearGapBand(item) === 'rebound')
+    .sort((a, b) => a.gap - b.gap)
+    .map(item => ({
+      label: item.label,
+      gap: item.gap,
+      count10: item.count10,
+      count30: item.count30,
+      numbers: [...labelOf.entries()]
+        .filter(([, label]) => label === item.label)
+        .sort((a, b) => a[0] - b[0])
+        .map(([number]) => ({
+          number,
+          days: omissions.get(number) ?? null,
+          inTicket: ticket.has(number),
+        })),
+    }))
+})
+
+/**
+ * 配对格：号码所在区间 × 该肖近 10 期次数（走步口径，只提示，不改选号与金额）。
+ *   深极寒号（漏≥90）+ 该肖近10=1 → 3.66%（1.79×，n=465，z +2.46）← 全场最强格
+ *   死区号（漏 21–40）  + 该肖近10=0 → 2.32%（1.14×，n=1292）
+ *   两者方向相反：极寒要「刚开过 1 次」的肖，死区要「没开过」的肖；
+ *   该肖近10=2 时两边都降（极寒 2.73%、死区 1.36%），近10≥3 基本归零。
+ */
+const pairCellRows = computed(() => {
+  const rows = zodiacMatrix.value ?? []
+  if (!rows.length) return { cold: [], dead: [] }
+  const labelOf = heatZodiacLabelByNumber.value
+  const omissions = currentOmissions.value
+  const ticket = new Set((result.value?.picks ?? []).map(pick => Number(pick.number)))
+  const numbersOf = (label: string) =>
+    [...labelOf.entries()]
+      .filter(([, value]) => value === label)
+      .map(([number]) => ({
+        number,
+        gap: omissions.get(number) ?? null,
+        inTicket: ticket.has(number),
+      }))
+  const cold = rows
+    .filter(row => row.count10 === 1)
+    .map(row => ({
+      label: row.label,
+      numbers: numbersOf(row.label)
+        .filter(item => (item.gap ?? 0) >= 90)
+        .sort((a, b) => (b.gap ?? 0) - (a.gap ?? 0)),
+    }))
+    .filter(row => row.numbers.length)
+  const dead = rows
+    .filter(row => row.count10 === 0)
+    .map(row => ({
+      label: row.label,
+      numbers: numbersOf(row.label)
+        .filter(item => (item.gap ?? 0) >= 21 && (item.gap ?? 0) <= 40)
+        .sort((a, b) => (a.gap ?? 0) - (b.gap ?? 0)),
+    }))
+    .filter(row => row.numbers.length)
+  return { cold, dead }
+})
+
 const scope = computed(() => scopeLabel(sampleSize.value))
 const truncated = computed(() => sampleSize.value >= SAMPLE_LIMIT)
 
@@ -3825,6 +3896,58 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   悬停砖块看具体次数 ·
                   回测：↓ 组下期开出率 8.78% ≈ 随机 8.42%，只作窗口提示
                 </p>
+                <!-- 回补带 · 漏 20–25：独立高亮区（唯一经回测验证的生肖轮转信号） -->
+                <div
+                  v-if="zodiacMatrix"
+                  class="mt-2 rounded-xl border-2 px-3 py-2.5"
+                  :class="reboundBandZodiacs.length
+                    ? 'border-amber-300/60 bg-gradient-to-br from-amber-300/[0.14] via-amber-300/[0.05] to-transparent'
+                    : 'border-slate-600/40 bg-white/[0.03]'"
+                >
+                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span class="text-[13px] font-black tracking-wider text-white">回补带 · 漏 20–25</span>
+                    <span class="rounded border border-amber-300/50 bg-amber-300/15 px-1.5 py-0.5 text-[10px] font-black text-amber-200">
+                      主信号 · 唯一验证过的生肖轮转
+                    </span>
+                    <span class="num text-[11px] text-slate-400">
+                      命中 16.2% / 基准 8.2% = <b class="text-amber-200">2.0×</b> · z +4.4 · 分半均成立
+                    </span>
+                  </div>
+
+                  <div v-if="reboundBandZodiacs.length" class="mt-2 flex flex-col gap-1.5">
+                    <div
+                      v-for="item in reboundBandZodiacs"
+                      :key="item.label"
+                      class="flex flex-wrap items-center gap-x-2 gap-y-1"
+                    >
+                      <span class="flex h-6 min-w-[52px] items-center justify-center rounded bg-amber-300 px-1.5 text-[13px] font-black text-amber-950">
+                        {{ item.label }}
+                      </span>
+                      <span class="num text-[12px] font-black text-amber-200">漏 {{ item.gap }}</span>
+                      <span class="text-[11px] text-slate-500">近30期 {{ item.count30 }} 次 / 近10期 {{ item.count10 }} 次</span>
+                      <span class="flex flex-wrap items-center gap-1">
+                        <b
+                          v-for="n in item.numbers"
+                          :key="n.number"
+                          class="num rounded px-1 py-0.5 text-[13px] font-black"
+                          :class="n.inTicket
+                            ? 'bg-emerald-400 text-emerald-950'
+                            : 'border border-amber-300/50 text-amber-100'"
+                          :title="`${n.inTicket ? '已在票内' : '不在票内'} · 遗漏 ${n.days ?? '—'} 期`"
+                        >{{ pad(n.number) }}</b>
+                      </span>
+                      <span v-if="!item.numbers.some(n => n.inTicket)" class="text-[10px] text-slate-500">全在票外</span>
+                    </div>
+                  </div>
+                  <p v-else class="mt-1.5 text-[12px] text-slate-400">
+                    本期<b class="text-slate-300">没有</b>生肖落在漏 20–25（约 41% 的期都如此，空仓是常态）
+                  </p>
+
+                  <p class="mt-1.5 text-[10px] leading-snug text-slate-500">
+                    口径：292 期走步——该生肖上期开出时遗漏 20–25 期，下期再开 35/216 = 16.2%（基准 8.2%）；按期聚合 35/262 = 13.4%，z +4.4；分半 15.0% / 17.2% 均成立。
+                    整肖买（4–5 号 × 5 元）约 17 元/期、命中返 235、EV ≈ +17 元。只提示，不加注、不改票面。
+                  </p>
+                </div>
                 <div class="mt-2 flex flex-col items-center gap-1">
                   <div
                     v-for="(row, level) in zodiacPyramid"
@@ -3875,8 +3998,73 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   </div>
                 </div>
                 <p class="mt-1 text-center text-[11px] leading-snug text-slate-500">
-                  金圈 = 重炮生肖（次期再现 24/168 = 14.3%，基准 8.5%，只作关注）· 红圈+避 = 遗漏 2 期（上上期开过、上期断档，次期命中仅 0.42×，避）· <b class="text-amber-300">顶部粗琥珀线+回补 = 漏 20–25 期 · 生肖回补带（主信号：262 期走步命中 16.2%，基准 8.2%，约 2 倍，z +4.4，分半均成立；约 41% 的期无信号，只提示不加注）</b>· 顶部紫线+近30 = 漏 26–35 期（lift 1.47，z +1.63，样本少，仅观察）· 灰字近10 = 漏 8–13 期（lift 1.10，无显著优势，已降级为仅记录位置）· 虚化 = 4/2 过热（0.34×，避）· 观 = 1/0 淡出（10.78%，lift 1.31，仅小额）· 样本少 = 4/0、5/0（29 / 7 次，方向对但不可据此下注）· 点砖块 = 联动上方「生肖」筛选
+                  金圈 = 重炮生肖（次期再现 24/168 = 14.3%，基准 8.5%，只作关注）· 红圈+避 = 遗漏 2 期（上上期开过、上期断档，次期命中仅 0.42×，避）· <b class="text-amber-300">顶部粗琥珀线+回补 = 漏 20–25 期 · 生肖回补带（主信号：262 期走步命中 16.2%，基准 8.2%，约 2 倍，z +4.4，分半均成立；约 41% 的期无信号，只提示不加注）</b>· 顶部紫线+近30 = 漏 26–35 期（lift 1.47，z +1.63，样本少，仅观察）· 灰字近10 = 漏 8–13 期（lift 1.10，无显著优势，已降级为仅记录位置）· 虚化 = 4/2 过热（0.34×，避）· 观 = 1/0 淡出（10.78%，lift 1.31，仅小额）· 样本少 = 4/0、5/0（29 / 7 次，方向对但不可据此下注）· 点砖块 = 联动上方「生肖」筛选 · 下方两格「配对格」= 区间 × 该肖近10次数的最优组合（<b class="text-sky-300">极寒配要近10=1</b>、<b class="text-amber-300">死区配要近10=0</b>，两者方向相反）
                 </p>
+
+                <!-- 配对格：区间 × 该肖近10次数（走步回测，只提示） -->
+                <div class="mt-2 grid gap-2 sm:grid-cols-2">
+                  <div class="rounded-lg border border-sky-300/45 bg-sky-300/[0.08] px-2.5 py-2">
+                    <div class="flex flex-wrap items-baseline justify-between gap-x-2">
+                      <span class="text-[12px] font-black text-sky-200">极寒配 · 该肖近10=1</span>
+                      <span class="num text-[13px] font-black text-sky-200">3.66%</span>
+                    </div>
+                    <p class="mt-0.5 text-[10px] leading-snug text-slate-400">
+                      深极寒号（漏≥90）命中 1.79× · n=465 · z+2.46，全场最强格
+                    </p>
+                    <div v-if="pairCellRows.cold.length" class="mt-1 flex flex-col gap-1">
+                      <div
+                        v-for="row in pairCellRows.cold"
+                        :key="`cold-${row.label}`"
+                        class="flex flex-wrap items-center gap-1"
+                      >
+                        <b class="rounded bg-sky-300 px-1 text-[11px] font-black text-sky-950">{{ row.label }}</b>
+                        <b
+                          v-for="n in row.numbers"
+                          :key="`cold-${n.number}`"
+                          class="num rounded px-1 text-[12px] font-black"
+                          :class="n.inTicket
+                            ? 'bg-emerald-400 text-emerald-950'
+                            : 'border border-sky-300/50 text-sky-100'"
+                          :title="`${n.inTicket ? '已在票内' : '不在票内'} · 遗漏 ${n.gap} 期`"
+                        >{{ pad(n.number) }}<span class="ml-0.5 text-[9px] opacity-70">{{ n.gap }}</span></b>
+                      </div>
+                    </div>
+                    <p v-else class="mt-1 text-[10px] text-slate-500">
+                      本期没有「近10=1 且含漏≥90 号」的生肖
+                    </p>
+                  </div>
+
+                  <div class="rounded-lg border border-amber-300/45 bg-amber-300/[0.08] px-2.5 py-2">
+                    <div class="flex flex-wrap items-baseline justify-between gap-x-2">
+                      <span class="text-[12px] font-black text-amber-200">死区配 · 该肖近10=0</span>
+                      <span class="num text-[13px] font-black text-amber-200">2.32%</span>
+                    </div>
+                    <p class="mt-0.5 text-[10px] leading-snug text-slate-400">
+                      死区号（漏 21–40）命中 1.14× · n=1292 · 该肖近10=2 时降到 1.36%
+                    </p>
+                    <div v-if="pairCellRows.dead.length" class="mt-1 flex flex-col gap-1">
+                      <div
+                        v-for="row in pairCellRows.dead"
+                        :key="`dead-${row.label}`"
+                        class="flex flex-wrap items-center gap-1"
+                      >
+                        <b class="rounded bg-amber-300 px-1 text-[11px] font-black text-amber-950">{{ row.label }}</b>
+                        <b
+                          v-for="n in row.numbers"
+                          :key="`dead-${n.number}`"
+                          class="num rounded px-1 text-[12px] font-black"
+                          :class="n.inTicket
+                            ? 'bg-emerald-400 text-emerald-950'
+                            : 'border border-amber-300/50 text-amber-100'"
+                          :title="`${n.inTicket ? '已在票内' : '不在票内'} · 遗漏 ${n.gap} 期`"
+                        >{{ pad(n.number) }}<span class="ml-0.5 text-[9px] opacity-70">{{ n.gap }}</span></b>
+                      </div>
+                    </div>
+                    <p v-else class="mt-1 text-[10px] text-slate-500">
+                      本期没有「近10=0 且含漏 21–40 号」的生肖
+                    </p>
+                  </div>
+                </div>
 
                 <!-- 回抽号码明细（绿底 = 已在票内） -->
                 <div class="mt-1.5 flex flex-col gap-1">
