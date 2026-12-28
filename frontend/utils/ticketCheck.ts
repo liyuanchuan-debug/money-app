@@ -238,6 +238,7 @@ export function buildTicketCheck(input: {
   if (chase) items.push(chase)
 
   items.push(distanceBandCheck(numbers, prevSpecial))
+  items.push(omissionBandCheck(numbers, draws))
 
   return items
 }
@@ -335,6 +336,86 @@ function distanceBandCheck(numbers: number[], prevSpecial: number): TicketCheckI
       + '\n两条规则：① 上期 10–24 → ±5 为 1.48×，近带覆盖越多越好，近带 ≤1 个是硬伤；'
       + '② 上期 1–9 / 41–49 → ±5 只有 0.62× / 0.86×、远跳 ≥21 占 50.8% / 54.9%，别堆近带，先看远跳覆盖。'
       + '\n只提示覆盖偏向，不改选号、不改金额、不加注。',
+  }
+}
+
+/**
+ * 遗漏低效段（第 10 条）：票面里有没有踩中「命中率明显低于随机」的遗漏段。
+ *
+ * 231 期走步回测（每期只用该期之前开奖，赔率 47、每号 5 元，投入按实际号数折算）：
+ *   - 极寒浅层 漏 70–89：约 5.1 号/期，命中 7.66%（17/222），随机期望 10.4% → 0.75×，
+ *     ROI −29.7%，最长连黑 42 期，最大回撤 −2080 —— 比整段极寒（+12.8%）差一大截；
+ *     而漏 ≥90 的深极寒是 1.57×（ROI +50.5%），说明「刚进极寒」这一段是陷阱。
+ *   - 死区深段 漏 51–60：约 3.5 号/期，命中 4.41%（10/227），随机期望 7.1% → 0.62×，
+ *     ROI −40.4%，最长连黑 48 期 —— 死区里只有 21–40 段值得买（+9.7%）。
+ *
+ * 只提示，不改选号、不改金额；弱排除（可人工取舍）。
+ */
+function omissionBandCheck(
+  numbers: number[],
+  draws: Array<{ special_number: number }>,
+): TicketCheckItem {
+  /** 每号当前遗漏 = 它在 draws（新 → 旧）里第一次出现的下标；样本内没开过则无值 */
+  const omission = new Map<number, number>()
+  draws.forEach((draw, index) => {
+    const value = Number(draw.special_number)
+    if (Number.isFinite(value) && !omission.has(value)) omission.set(value, index)
+  })
+
+  const shallowCold = numbers.filter((number) => {
+    const gap = omission.get(number)
+    return gap != null && gap >= 70 && gap <= 89
+  })
+  const deadDeep = numbers.filter((number) => {
+    const gap = omission.get(number)
+    return gap != null && gap >= 51 && gap <= 60
+  })
+  const flagged = [...shallowCold, ...deadDeep]
+  const total = flagged.length
+
+  const label = (list: number[]) => list.map(pad).join('、')
+  let verdict: string
+  let tone: TicketCheckTone
+  let advice: string
+  if (total === 0) {
+    verdict = '未踩低效段'
+    tone = 'aqua'
+    advice = '票内没有「极寒浅层 70–89」也没有「死区深段 51–60」的号，这两个段是回测里最差的两块，避开是对的。'
+  } else if (total === 1) {
+    verdict = '踩 1 个'
+    tone = 'amber'
+    advice = `票内只有 1 个号落在这两个低效段（${label(flagged)}），可以接受；若是为了覆盖结构，别为它加注。`
+  } else {
+    verdict = `踩 ${total} 个`
+    tone = 'amber'
+    advice = `票内有 ${total} 个号落在低效段（极寒浅层 ${shallowCold.length} 个${shallowCold.length ? `：${label(shallowCold)}` : ''}；`
+      + `死区深段 ${deadDeep.length} 个${deadDeep.length ? `：${label(deadDeep)}` : ''}），建议压到 ≤1 个。`
+  }
+
+  return {
+    key: 'omission-band',
+    label: '遗漏低效段',
+    strength: '弱排除',
+    numbers: flagged,
+    value: `浅层寒${shallowCold.length} 深死区${deadDeep.length} · ${verdict}`,
+    tone,
+    subtitle: '231 期走步 · 每号当前遗漏',
+    verdict,
+    verdictTone: total === 0 ? 'good' : 'warn',
+    metrics: [
+      { label: '极寒浅层 70–89', value: `${shallowCold.length} 个`, hint: '7.7%，0.75×' },
+      { label: '死区深段 51–60', value: `${deadDeep.length} 个`, hint: '4.4%，0.62×' },
+      { label: '合计', value: `${total}/${numbers.length}`, hint: '建议 ≤1' },
+    ],
+    advice,
+    detail: `口径：本池 231 期走步回测（每期只用该期之前开奖），赔率 47、每号 5 元。`
+      + `\n极寒浅层（漏 70–89）：约 5.1 号/期，命中 7.66%（17/222），随机期望 10.4% → 0.75×，ROI −29.7%，最长连黑 42 期。`
+      + `深极寒（漏 ≥90）反而是 1.57×（ROI +50.5%），所以「刚进极寒」这一段是断崖式低效。`
+      + `\n死区深段（漏 51–60）：约 3.5 号/期，命中 4.41%（10/227），随机期望 7.1% → 0.62×，ROI −40.4%，最长连黑 48 期；`
+      + `死区里只有漏 21–40 段是正期望（+9.7%）。`
+      + `\n票内：极寒浅层 ${shallowCold.length} 个${shallowCold.length ? `（${label(shallowCold)}）` : ''}；`
+      + `死区深段 ${deadDeep.length} 个${deadDeep.length ? `（${label(deadDeep)}）` : ''}。`
+      + '\n弱排除：只提示取舍，不改选号、不改金额、不加注。',
   }
 }
 

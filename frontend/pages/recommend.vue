@@ -1468,6 +1468,11 @@ const distanceCheck = computed(() =>
   ticketCheckItems.value.find(item => item.key === 'distance-band') ?? null,
 )
 
+/** 遗漏低效段（第 10 条）：极寒浅层 70–89 / 死区深段 51–60，弱排除，可人工取舍 */
+const omissionBandCheck = computed(() =>
+  ticketCheckItems.value.find(item => item.key === 'omission-band') ?? null,
+)
+
 /**
  * 相邻差值最热榜（滚动绝对值，与 /stats/trend 的差值口径一致）。
  * 近 10 / 近 30 期各取出现次数最多的前 3 个差值（次数相同取差值小的）。
@@ -3297,6 +3302,36 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 </div>
                 <p class="mt-1.5 text-[11px] leading-relaxed text-slate-400">{{ distanceCheck.advice }}</p>
               </div>
+              <!-- 第 10 条 · 遗漏低效段：弱排除 -->
+              <div
+                v-if="omissionBandCheck"
+                class="mt-2 rounded-xl border px-3 py-2.5"
+                :class="panelToneClass(omissionBandCheck.verdictTone)"
+              >
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span class="rounded bg-white/10 px-1.5 py-0.5 text-[11px] font-black tracking-[0.16em] text-slate-400">
+                    第 10 条
+                  </span>
+                  <span class="text-[14px] font-black text-white">遗漏低效段</span>
+                  <span class="text-[11px] text-slate-500">{{ omissionBandCheck.subtitle }}</span>
+                  <span
+                    class="ml-auto rounded-lg border px-3 py-1 text-lg font-black leading-none"
+                    :class="verdictClass(omissionBandCheck.verdictTone)"
+                  >{{ omissionBandCheck.verdict }}</span>
+                </div>
+                <div class="mt-2 grid grid-cols-3 gap-1.5">
+                  <div
+                    v-for="metric in omissionBandCheck.metrics ?? []"
+                    :key="`omission-m-${metric.label}`"
+                    class="rounded-lg bg-black/25 px-1 py-1.5 text-center"
+                  >
+                    <p class="text-[11px] text-slate-500">{{ metric.label }}</p>
+                    <p class="num mt-0.5 text-xl font-black leading-none text-white">{{ metric.value }}</p>
+                    <p v-if="metric.hint" class="mt-0.5 text-[10px] text-slate-500">{{ metric.hint }}</p>
+                  </div>
+                </div>
+                <p class="mt-1.5 text-[11px] leading-relaxed text-slate-400">{{ omissionBandCheck.advice }}</p>
+              </div>
               <p
                 v-if="ticketCheckPending.length"
                 class="mt-1.5 rounded-lg border border-amber-400/25 bg-amber-400/10 px-2 py-1.5 text-[12px] font-medium leading-relaxed text-amber-100"
@@ -3305,7 +3340,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 <span class="text-amber-200/70">（只提示，票面与金额不动）</span>
               </p>
               <p class="mt-1.5 text-[11px] leading-relaxed text-slate-500">
-                口径：229 期走步回测。硬排除 = 肖热（生肖近 10 期 ≥3 次）、连开号（近 10 期已开 2 次）、4/2 虚化（雷达虚化：近 30 期 4 次且近 10 期 2 次，0.33×）；弱排除 = 共振追高（0.74×）、上期特码 ±1 邻号 / 同尾（1.5% vs 随机 2.04%）；择时档位按上期特码的分区 + 连开数 + 本期倍数档取命中率（极寒连开 ≥2：5× 69.2% / 全部 62.5%；极寒单发 30.0%；死区连开 ≥2 34.4%；死区单发 18.4%；活跃 29.4%），不改注码。追肖 = 上期重炮生肖在这期没开时是否再追一期（特码口径）：无条件追 10.6% 无优势；只在「非马 + 上期未开 + 该肖漏 ≥10」且加分项（下期重炮同肖 / 近10期该肖 ≤1 次）至少 2 条时才追，最佳组合 8/40 = 20.0%；否决项为马、漏 0–4、近10期≥2 次、上期已开（连追）。距离带覆盖 = 上期特码所在位置决定下期 |Δ| 分布（290 对转移样本）：上期 10–24 时 ±5 占 33.3%（1.48×，每号 ≈3.03% vs 基准 2.04%），近带越空越吃亏；上期在 1–9 / 41–49 边界时 ±5 只有 12.7% / 17.6%（0.62× / 0.86×）、远跳 ≥21 占 50.8% / 54.9%，堆近带等于压低概率带。只提示覆盖偏向，不加注、不改选号与金额。
+                口径：229 期走步回测。硬排除 = 肖热（生肖近 10 期 ≥3 次）、连开号（近 10 期已开 2 次）、4/2 虚化（雷达虚化：近 30 期 4 次且近 10 期 2 次，0.33×）；弱排除 = 共振追高（0.74×）、上期特码 ±1 邻号 / 同尾（1.5% vs 随机 2.04%）；择时档位按上期特码的分区 + 连开数 + 本期倍数档取命中率（极寒连开 ≥2：5× 69.2% / 全部 62.5%；极寒单发 30.0%；死区连开 ≥2 34.4%；死区单发 18.4%；活跃 29.4%），不改注码。追肖 = 上期重炮生肖在这期没开时是否再追一期（特码口径）：无条件追 10.6% 无优势；只在「非马 + 上期未开 + 该肖漏 ≥10」且加分项（下期重炮同肖 / 近10期该肖 ≤1 次）至少 2 条时才追，最佳组合 8/40 = 20.0%；否决项为马、漏 0–4、近10期≥2 次、上期已开（连追）。距离带覆盖 = 上期特码所在位置决定下期 |Δ| 分布（290 对转移样本）：上期 10–24 时 ±5 占 33.3%（1.48×，每号 ≈3.03% vs 基准 2.04%），近带越空越吃亏；上期在 1–9 / 41–49 边界时 ±5 只有 12.7% / 17.6%（0.62× / 0.86×）、远跳 ≥21 占 50.8% / 54.9%，堆近带等于压低概率带。只提示覆盖偏向，不加注、不改选号与金额。遗漏低效段 = 每号当前遗漏落在两个负期望段时提示（231 期走步）：极寒浅层漏 70–89（约 5.1 号/期，命中 7.66% vs 期望 10.4%，0.75×，ROI −29.7%，连黑 42 期）与死区深段漏 51–60（约 3.5 号/期，4.41% vs 7.1%，0.62×，ROI −40.4%，连黑 48 期）；对照：深极寒漏 ≥90 为 1.57×（ROI +50.5%）、死区漏 21–40 为 +9.7%，所以「刚进极寒」和「死区深处」才是该避的两块。弱排除，建议票内合计 ≤1 个。
               </p>
             </div>
 
