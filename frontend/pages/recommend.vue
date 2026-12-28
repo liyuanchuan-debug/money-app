@@ -1345,7 +1345,7 @@ const reboundBandZodiacs = computed(() => {
  */
 const pairCellRows = computed(() => {
   const rows = zodiacMatrix.value ?? []
-  if (!rows.length) return { cold: [], dead: [] }
+  if (!rows.length) return { cold: [], dead: [], active: [] }
   const labelOf = heatZodiacLabelByNumber.value
   const omissions = currentOmissions.value
   const ticket = new Set((result.value?.picks ?? []).map(pick => Number(pick.number)))
@@ -1375,7 +1375,21 @@ const pairCellRows = computed(() => {
         .sort((a, b) => (a.gap ?? 0) - (b.gap ?? 0)),
     }))
     .filter(row => row.numbers.length)
-  return { cold, dead }
+  /**
+   * 活跃配：该肖近10=0 且该号漏 10–20（活跃区里唯一不亏的子带）
+   * 2.24%（1.10×，n=1071）；若同时落在 10–24 段 → 3.12%（n=192，样本薄）
+   * 只是「勉强打平」，活跃区整体 1.85%（0.91×）仍是负期望，仅作覆盖。
+   */
+  const active = rows
+    .filter(row => row.count10 === 0)
+    .map(row => ({
+      label: row.label,
+      numbers: numbersOf(row.label)
+        .filter(item => (item.gap ?? 0) >= 10 && (item.gap ?? 0) <= 20)
+        .sort((a, b) => (a.gap ?? 0) - (b.gap ?? 0)),
+    }))
+    .filter(row => row.numbers.length)
+  return { cold, dead, active }
 })
 
 const scope = computed(() => scopeLabel(sampleSize.value))
@@ -3998,11 +4012,11 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   </div>
                 </div>
                 <p class="mt-1 text-center text-[11px] leading-snug text-slate-500">
-                  金圈 = 重炮生肖（次期再现 24/168 = 14.3%，基准 8.5%，只作关注）· 红圈+避 = 遗漏 2 期（上上期开过、上期断档，次期命中仅 0.42×，避）· <b class="text-amber-300">顶部粗琥珀线+回补 = 漏 20–25 期 · 生肖回补带（主信号：262 期走步命中 16.2%，基准 8.2%，约 2 倍，z +4.4，分半均成立；约 41% 的期无信号，只提示不加注）</b>· 顶部紫线+近30 = 漏 26–35 期（lift 1.47，z +1.63，样本少，仅观察）· 灰字近10 = 漏 8–13 期（lift 1.10，无显著优势，已降级为仅记录位置）· 虚化 = 4/2 过热（0.34×，避）· 观 = 1/0 淡出（10.78%，lift 1.31，仅小额）· 样本少 = 4/0、5/0（29 / 7 次，方向对但不可据此下注）· 点砖块 = 联动上方「生肖」筛选 · 下方两格「配对格」= 区间 × 该肖近10次数的最优组合（<b class="text-sky-300">极寒配要近10=1</b>、<b class="text-amber-300">死区配要近10=0</b>，两者方向相反）
+                  金圈 = 重炮生肖（次期再现 24/168 = 14.3%，基准 8.5%，只作关注）· 红圈+避 = 遗漏 2 期（上上期开过、上期断档，次期命中仅 0.42×，避）· <b class="text-amber-300">顶部粗琥珀线+回补 = 漏 20–25 期 · 生肖回补带（主信号：262 期走步命中 16.2%，基准 8.2%，约 2 倍，z +4.4，分半均成立；约 41% 的期无信号，只提示不加注）</b>· 顶部紫线+近30 = 漏 26–35 期（lift 1.47，z +1.63，样本少，仅观察）· 灰字近10 = 漏 8–13 期（lift 1.10，无显著优势，已降级为仅记录位置）· 虚化 = 4/2 过热（0.34×，避）· 观 = 1/0 淡出（10.78%，lift 1.31，仅小额）· 样本少 = 4/0、5/0（29 / 7 次，方向对但不可据此下注）· 点砖块 = 联动上方「生肖」筛选 · 下方两格「配对格」= 区间 × 该肖近10次数的最优组合（<b class="text-sky-300">极寒配要近10=1</b>、<b class="text-amber-300">死区配要近10=0</b>、<b class="text-rose-300">活跃配要近10=0 且漏 10–20</b>，三者方向不同）
                 </p>
 
                 <!-- 配对格：区间 × 该肖近10次数（走步回测，只提示） -->
-                <div class="mt-2 grid gap-2 sm:grid-cols-2">
+                <div class="mt-2 grid gap-2 lg:grid-cols-3">
                   <div class="rounded-lg border border-sky-300/45 bg-sky-300/[0.08] px-2.5 py-2">
                     <div class="flex flex-wrap items-baseline justify-between gap-x-2">
                       <span class="text-[12px] font-black text-sky-200">极寒配 · 该肖近10=1</span>
@@ -4062,6 +4076,40 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     </div>
                     <p v-else class="mt-1 text-[10px] text-slate-500">
                       本期没有「近10=0 且含漏 21–40 号」的生肖
+                    </p>
+                  </div>
+
+                  <div class="rounded-lg border border-rose-300/45 bg-rose-300/[0.08] px-2.5 py-2">
+                    <div class="flex flex-wrap items-baseline justify-between gap-x-2">
+                      <span class="text-[12px] font-black text-rose-200">活跃配 · 该肖近10=0</span>
+                      <span class="num text-[13px] font-black text-rose-200">2.24%</span>
+                    </div>
+                    <p class="mt-0.5 text-[10px] leading-snug text-slate-400">
+                      活跃号（漏 10–20）命中 1.10× · n=1071 · 仅勉强过成本线
+                    </p>
+                    <div v-if="pairCellRows.active.length" class="mt-1 flex flex-col gap-1">
+                      <div
+                        v-for="row in pairCellRows.active"
+                        :key="`active-${row.label}`"
+                        class="flex flex-wrap items-center gap-1"
+                      >
+                        <b class="rounded bg-rose-300 px-1 text-[11px] font-black text-rose-950">{{ row.label }}</b>
+                        <b
+                          v-for="n in row.numbers"
+                          :key="`active-${n.number}`"
+                          class="num rounded px-1 text-[12px] font-black"
+                          :class="n.inTicket
+                            ? 'bg-emerald-400 text-emerald-950'
+                            : 'border border-rose-300/50 text-rose-100'"
+                          :title="`${n.inTicket ? '已在票内' : '不在票内'} · 遗漏 ${n.gap} 期`"
+                        >{{ pad(n.number) }}<span class="ml-0.5 text-[9px] opacity-70">{{ n.gap }}</span></b>
+                      </div>
+                      <p class="text-[10px] text-slate-500">
+                        落 10–24 段更好（3.12%，n=192 样本薄）；活跃区整体 1.85%（0.91×）仍负期望，只作覆盖
+                      </p>
+                    </div>
+                    <p v-else class="mt-1 text-[10px] text-slate-500">
+                      本期没有「近10=0 且含漏 10–20 号」的生肖
                     </p>
                   </div>
                 </div>
