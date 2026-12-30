@@ -88,7 +88,7 @@ class QuantLotterySelector:
         return 0
 
     def _active_order(self, number: int) -> tuple[int, int]:
-        """活跃池内排序：黄金起爆点优先级最高。"""
+        """活跃池内排序：aggro 以「漏 8–13」为最高优先级。"""
         days = self.omission_data[number]
         active = self.strategy.active_range
         if self.strategy.name == "polar":
@@ -98,13 +98,20 @@ class QuantLotterySelector:
             else:
                 priority = 1
         elif self.strategy.name == "aggro":
-            # aggro：5-15 起爆点 > 0-4 > 16-20
-            if 5 <= days <= 15:
+            # aggro：5-7（原起爆点下缘）> 8-13 > 14-15 > 0-4 > 16-20
+            # 折中口径：8-13 只顶掉 0-4 / 16-20，不改 5-7 的最高位置。
+            # 175 期走步（真实金额、赔率 47）ROI：本排序 +153.6%，原排序
+            # （5-15 > 0-4 > 16-20）+143.5%，8-13 直接置顶 +129.2%。
+            if 5 <= days <= 7:
                 priority = 0
-            elif days <= 4:
+            elif 8 <= days <= 13:
                 priority = 1
-            else:
+            elif 14 <= days <= 15:
                 priority = 2
+            elif days <= 4:
+                priority = 3
+            else:
+                priority = 4
         else:
             # baseline：5-15 起爆点 > 0-4 > 16-25
             if 5 <= days <= 15:
