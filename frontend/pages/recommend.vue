@@ -912,6 +912,12 @@ const STYLE_PATTERN_HINTS: Record<string, { n: number, next: 'active' | 'dead' |
   AAB: { n: 13, next: 'dead', hit: 9 },
 }
 const STYLE_PATTERN_LABEL: Record<string, string> = { A: '活跃', B: '死区', C: '极寒' }
+/** 倾向标签：键是 STYLE_PATTERN_HINTS 里的 next（active/dead/cold），不是形态字母 */
+const STYLE_PATTERN_NEXT_LABEL: Record<'active' | 'dead' | 'cold', string> = {
+  active: '活跃',
+  dead: '死区',
+  cold: '极寒',
+}
 
 const stylePatternHint = computed(() => {
   const rows = normalizeDraws(rawDraws.value) // 最新在前
@@ -945,7 +951,7 @@ const stylePatternHint = computed(() => {
       hit: stat.hit,
       share: Math.round((stat.hit / stat.n) * 100),
       next: stat.next,
-      nextLabel: STYLE_PATTERN_LABEL[stat.next],
+      nextLabel: STYLE_PATTERN_NEXT_LABEL[stat.next],
     }
   }
   return null
@@ -1571,6 +1577,8 @@ const heavyChase = computed(() => {
     number: Number(heaviest.number),
     amount: Number(heaviest.amount ?? 0),
     zodiac,
+    /** 本期票面所属期（最新已开奖期 + 1），避免和「上期票面」混淆 */
+    targetPeriod: latest ? Number(latest.period) + 1 : null,
     latestSpecial,
     latestZodiac,
     /** 重注肖在刚开的那一期已经开出（回测里这种情况当期开出率只有 3.6%，追号无意义） */
@@ -1644,8 +1652,14 @@ const chaseSlot = computed(() => {
       .sort((a, b) => (b.days ?? 0) - (a.days ?? 0) || a.number - b.number)
 
   // 当前时点 = 最新一期已开，票面取「最新一期那一张」，遗漏取开奖后口径
-  const pool = poolOf(prevPicks, omissionMapFromRows(rows, 0))
+  const gapsNow = omissionMapFromRows(rows, 0)
+  const pool = poolOf(prevPicks, gapsNow)
   const top = pool[0] ?? null
+  // 上期重注号当前遗漏：写清「规则不吃重注、只看遗漏区间」，避免和重注号混淆
+  const prevHeavyNow = heavyOf(prevPeriod)
+  const prevHeavy = prevHeavyNow
+    ? { ...prevHeavyNow, days: gapsNow.get(prevHeavyNow.number) ?? null }
+    : null
 
   // 上一注回看：再上一期票面的候选追到最新这一期，结果已知
   const beforePeriod = rows[1] ? Number(rows[1].period) : null
@@ -1663,8 +1677,8 @@ const chaseSlot = computed(() => {
   return {
     prevPeriod,
     prevPicks,
-    /** 上期票面的重注号与金额（页面同源），用来自证「上期票面」与推荐页一致 */
-    prevHeavy: heavyOf(prevPeriod),
+    /** 上期票面的重注号、金额与当前遗漏（页面同源），用来自证「上期票面」并解释为何不追它 */
+    prevHeavy,
     pool,
     top,
     zodiac: top ? labelOf(top.number) : null,
@@ -3591,7 +3605,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     >第 {{ heavyChase.windowIndex }} / {{ heavyChase.windowMax }} 期</span>
                   </div>
                   <p class="mt-1 text-[12px] text-slate-400">
-                    票面重注
+                    本期<span class="num text-slate-500">（第 {{ heavyChase.targetPeriod }} 期）</span>票面重注
                     <b class="num text-[14px] text-white">{{ pad(heavyChase.number) }}</b>
                     <b class="text-[13px] text-slate-200">{{ heavyChase.zodiac }}</b>
                     <span class="num text-slate-500">{{ heavyChase.amount }} 元</span>
@@ -3734,10 +3748,12 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     上期票面 {{ chaseSlot.prevPicks.length }} 个号里，漏 90–149 的有
                     <b class="num text-[14px] text-violet-200">{{ chaseSlot.pool.length }}</b> 个，
                     取漏最深的 1 个
-                    <span v-if="chaseSlot.prevHeavy" class="text-slate-500">
-                      （上期重注 <b class="num text-slate-300">{{ pad(chaseSlot.prevHeavy.number) }}</b> 号
-                      {{ chaseSlot.prevHeavy.amount }} 元）
-                    </span>
+                  </p>
+                  <p v-if="chaseSlot.prevHeavy" class="mt-0.5 text-[11px] text-slate-500">
+                    上期重注 <b class="num text-slate-300">{{ pad(chaseSlot.prevHeavy.number) }}</b> 号
+                    {{ chaseSlot.prevHeavy.amount }} 元（当前漏 {{ chaseSlot.prevHeavy.days ?? '—' }}）{{ chaseSlot.top && chaseSlot.top.number === chaseSlot.prevHeavy.number
+                      ? ' · 正是本期追号'
+                      : ' · 追号位不看金额，只看漏 90–149，所以不追它' }}
                   </p>
                 </div>
 
@@ -3997,21 +4013,28 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               <!-- 形态提示：最近 2/3 期风格码命中历史有样本的 4 个形态时标注（只展示） -->
               <div
                 v-if="stylePatternHint"
-                class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-2 text-[11px]"
+                class="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-xl border-2 px-3 py-2.5"
+                :class="stylePatternHint.next === 'dead'
+                  ? 'border-amber-300/70 bg-amber-400/15'
+                  : stylePatternHint.next === 'cold'
+                    ? 'border-sky-300/70 bg-sky-400/15'
+                    : 'border-rose-300/70 bg-rose-400/15'"
               >
-                <span class="font-bold text-slate-400">形态提示</span>
-                <span class="num rounded bg-white/10 px-1.5 py-0.5 font-black text-slate-100">{{ stylePatternHint.code }}</span>
-                <span class="text-slate-400">{{ stylePatternHint.path }}</span>
-                <span class="text-slate-400">
+                <span class="text-[12px] font-black tracking-widest text-white">形态提示</span>
+                <span class="num rounded-md bg-white/18 px-2 py-0.5 text-[15px] font-black text-white">{{ stylePatternHint.code }}</span>
+                <span class="text-[13px] font-bold text-slate-200">{{ stylePatternHint.path }}</span>
+                <span class="text-[12px] font-bold text-slate-300">
                   历史 {{ stylePatternHint.n }} 次，下期偏
                   <b
+                    class="text-[17px] font-black"
                     :class="stylePatternHint.next === 'dead'
                       ? 'text-amber-200'
                       : stylePatternHint.next === 'cold' ? 'text-sky-200' : 'text-rose-200'"
-                  >{{ stylePatternHint.nextLabel }} {{ stylePatternHint.share }}%</b>
-                  （{{ stylePatternHint.hit }}/{{ stylePatternHint.n }}）
+                  >{{ stylePatternHint.nextLabel }}</b>
+                  <b class="num text-[15px] font-black text-white"> {{ stylePatternHint.share }}%</b>
+                  <span class="num text-slate-400">（{{ stylePatternHint.hit }}/{{ stylePatternHint.n }}）</span>
                 </span>
-                <span class="text-slate-600">样本内倾向 · 非预测，不参与选号</span>
+                <span class="text-[11px] text-slate-400">样本内倾向 · 非预测，不参与选号</span>
               </div>
 
               <!-- 连开链：把「连两次 / 三次 / 切换一次」直接列出来 -->
