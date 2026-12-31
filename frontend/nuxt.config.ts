@@ -26,9 +26,10 @@ export default defineNuxtConfig({
   buildDir: process.env.NODE_ENV === 'production' ? '.nuxt-production' : '.nuxt',
   devtools: { enabled: true },
 
-  // 默认有时只听 ::1，浏览器访问 127.0.0.1:3000 会失败；显式绑 IPv4 本机
+  // 绑 0.0.0.0：同时听 IPv4 全接口，本机 127.0.0.1 与局域网 IP 都能访问。
+  // 只绑 127.0.0.1 时手机等局域网设备连不上；绑 ::1 时浏览器访问 127.0.0.1 反而失败。
   devServer: {
-    host: '127.0.0.1',
+    host: '0.0.0.0',
     port: 3000,
   },
 

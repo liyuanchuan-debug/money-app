@@ -143,11 +143,18 @@ async def get_pick_ledger_records(actor=Depends(require_vip)):
     store = await get_store()
     draws = await store.list_draws()
     try:
-        return pick_freeze.records_detail(draws)
+        payload = pick_freeze.records_detail(draws)
     except Exception as exc:  # pragma: no cover - 账本文件损坏等罕见情况
         raise HTTPException(
             status_code=502, detail=f"账本读取失败：{type(exc).__name__}: {exc}"
         ) from exc
+    if isinstance(payload, dict):
+        try:
+            regulars = await store.list_regular_draws()
+            payload["three3"] = pick_freeze.three3_summary(regulars)
+        except Exception:  # pragma: no cover - 三中三结算失败不影响主明细
+            payload["three3"] = {"available": False, "reason": "结算失败"}
+    return payload
 
 
 @router.get("/precision")

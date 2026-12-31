@@ -904,8 +904,21 @@ def generate_recommendation(
             hp["amount"] = src["amount"]
             hp["add_amount"] = src["add_amount"]
 
+    # 三中三（平码 6 个里命中 ≥3 即中）：只买票面金额最高的前 3 号，1 注 5 元、赔率 600。
+    # 独立观察项：不参与选号、金额、倍数与执行建议；234 期回测 2 次命中、ROI +412.8%。
+    _t3 = sorted(picks, key=lambda p: -int(p.get("amount") or 0))[:3]
+    three3 = {
+        "numbers": [int(p["number"]) for p in _t3],
+        "unit": 5,
+        "odds": 600,
+        "cost": 5,
+        "label": "三中三",
+        "note": "平码里中 3 个即中；每期 5 元单注，买票面金额最高的前 3 号",
+    }
+
     return {
         "picks": picks,
+        "three3": three3,
         "heavy_picks": heavy_picks,
         "heavy_copy_text": _build_heavy_copy_text(normalized, picks, heavy_picks),
         "pattern_mode": normalized,

@@ -1232,6 +1232,26 @@ def build_record(
             "冻结后不可改写；任何事后改动都会被 hash 链与 data_digest 查出。",
         ],
     }
+    # 三中三冻结（平码中 ≥3，赔率 600、单注 5 元）：取主策略票面金额最高的前 3 号。
+    # 独立观察项，不参与 entries / data_digest / 任何选号或金额逻辑。
+    _t3_pairs: list[tuple[int, int]] = []
+    for _entry in entries:
+        _picks = list(_entry.get("picks") or [])
+        _amts = list(_entry.get("amounts") or [])
+        if len(_picks) >= 3 and len(_amts) == len(_picks):
+            _t3_pairs = sorted(
+                ((int(n), int(a)) for n, a in zip(_picks, _amts)),
+                key=lambda t: -t[1],
+            )[:3]
+            break
+    if len(_t3_pairs) == 3:
+        record["three3"] = {
+            "numbers": [n for n, _ in _t3_pairs],
+            "unit": 5,
+            "odds": 600,
+            "cost": 5,
+        }
+
     if duplicates:
         record["notes"].append(
             f"本记录含 {len(duplicates)} 条重复预测（同一策略下与更早期次逐字相同的选号）："
@@ -1535,6 +1555,89 @@ def score_entry(entry: Mapping[str, Any], actual: int) -> dict[str, Any]:
         "return": payout,
         "pnl": payout - spend,
     }
+
+
+def score_three3(
+    ledger: Mapping[str, Any],
+    regulars: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """按平码结算账本里的 three3 冻结项（只读，不写回账本）。
+
+    规则：平码 6 个里命中 ≥3 个即中，回 unit × odds（默认 5 元 × 600）。
+    与特码票面完全独立，不参与 entries 计分。
+
+    历史期（three3 字段上线前冻结的记录）没有该项，但票面 picks / amounts 已冻结，
+    按与冻结时**完全相同**的规则（金额最高的前 3 号）回推，保证口径一致；
+    回推期数单独计入 ``derived``，不与真正冻结的期混为一谈。
+    """
+    by_period: dict[int, set[int]] = {}
+    for r in regulars:
+        nums = r.get("numbers")
+        if nums is None:
+            continue
+        if isinstance(nums, str):
+            nums = [int(x) for x in nums.replace("[", " ").replace("]", " ")
+                    .replace("{", " ").replace("}", " ").replace(",", " ").split() if x.isdigit()]
+        try:
+            by_period[int(r["period"])] = {int(x) for x in list(nums)[:6]}
+        except (TypeError, ValueError):
+            continue
+    cost = pay = 0
+    derived = 0
+    wins: list[dict[str, Any]] = []
+    n = 0
+    for rec in ledger.get("records", []):
+        t3 = rec.get("three3")
+        is_derived = False
+        if not isinstance(t3, Mapping):
+            t3 = _derive_three3(rec)
+            if t3 is None:
+                continue
+            is_derived = True
+        reg = by_period.get(int(rec.get("period", -1)))
+        if not reg or len(reg) < 6:
+            continue
+        nums = [int(x) for x in (t3.get("numbers") or [])]
+        if len(nums) < 3:
+            continue
+        n += 1
+        if is_derived:
+            derived += 1
+        cost += int(t3.get("cost") or 5)
+        hit = len(set(nums) & reg)
+        if hit >= 3:
+            p = int(t3.get("unit") or 5) * int(t3.get("odds") or 600)
+            pay += p
+            wins.append({"period": int(rec["period"]), "numbers": nums, "hit": hit, "payout": p})
+    return {
+        "settled": n,
+        "derived": derived,
+        "hits": len(wins),
+        "hit_rate": (len(wins) / n) if n else None,
+        "cost": cost,
+        "payout": pay,
+        "profit": pay - cost,
+        "roi": ((pay - cost) / cost) if cost else None,
+        "win_periods": wins,
+    }
+
+
+def _derive_three3(record: Mapping[str, Any]) -> dict[str, Any] | None:
+    """历史期回推：取该条记录首个够 3 个号的策略票面里金额最高的前 3 号。
+
+    与 :func:`build_record` 冻结 three3 的规则逐字一致；只读派生，不写回账本。
+    """
+    for entry in record.get("strategies") or []:
+        picks = list(entry.get("picks") or [])
+        amounts = list(entry.get("amounts") or [])
+        if len(picks) < 3 or len(amounts) != len(picks):
+            continue
+        pairs = sorted(
+            ((int(num), int(amount)) for num, amount in zip(picks, amounts)),
+            key=lambda pair: -pair[1],
+        )[:3]
+        return {"numbers": [num for num, _ in pairs], "unit": 5, "odds": 600, "cost": 5}
+    return None
 
 
 def _mean(values: Sequence[float]) -> float | None:

@@ -264,6 +264,16 @@ const { data: deltaData } = await useAsyncData('recommend-ticket-delta', () =>
 const { data: ledgerRecords } = await useAsyncData('recommend-ledger-shadow', () =>
   api.pickLedgerRecords().catch(() => null),
 )
+/**
+ * 三中三累计结算（只读）：按账本里带 three3 冻结项的期结算平码命中。
+ * 历史期没有该冻结项，所以累计从挂上之后的下一期开始计。
+ */
+const three3Ledger = computed(() => ledgerRecords.value?.three3 ?? null)
+const three3RoiText = computed(() => {
+  const roi = three3Ledger.value?.roi
+  if (roi == null || !Number.isFinite(roi)) return '—'
+  return `${roi > 0 ? '+' : ''}${(roi * 100).toFixed(0)}%`
+})
 
 const precisionReasonText = computed(() =>
   (precisionData.value?.signals ?? [])
@@ -3252,6 +3262,50 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 <p class="mt-1 truncate text-[12px] text-slate-400">
                   最好 <span class="num text-emerald-300">{{ signedYuan(bestNet) }}</span>
                 </p>
+              </div>
+            </div>
+
+            <!-- === 三中三（独立观察项，5 元单注 · 600 倍，不改选号/金额/倍数） === -->
+            <div
+              v-if="result.three3?.numbers?.length"
+              class="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5"
+            >
+              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <p class="text-[12px] font-black tracking-[0.18em] text-slate-500">三中三 · 5 元单注</p>
+                <span class="rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">赔率 600</span>
+                <span class="text-[10px] text-slate-500">平码里中 3 个即中</span>
+              </div>
+              <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <span
+                  v-for="n in result.three3!.numbers"
+                  :key="`t3-${n}`"
+                  class="inline-flex h-7 w-7 items-center justify-center rounded-md bg-amber-400/15 font-mono text-[13px] font-black text-amber-200 ring-1 ring-amber-400/40"
+                >{{ String(n).padStart(2, '0') }}</span>
+                <span class="text-[12px] text-slate-400">
+                  成本 ¥{{ result.three3!.cost }}，中则回 ¥{{ result.three3!.unit * result.three3!.odds }}
+                </span>
+              </div>
+              <div class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500">
+                <template v-if="(three3Ledger?.settled ?? 0) > 0">
+                  <span>账本已结算 <span class="num text-slate-300">{{ three3Ledger?.settled }}</span> 期</span>
+                  <span>中 <span class="num text-slate-300">{{ three3Ledger?.hits ?? 0 }}</span> 次</span>
+                  <span>净额
+                    <span
+                      class="num"
+                      :class="(three3Ledger?.profit ?? 0) > 0 ? 'text-emerald-300' : 'text-slate-300'"
+                    >{{ signedYuan(three3Ledger?.profit ?? 0) }}</span>
+                  </span>
+                  <span>ROI
+                    <span
+                      class="num"
+                      :class="(three3Ledger?.roi ?? 0) > 0 ? 'text-emerald-300' : 'text-rose-300'"
+                    >{{ three3RoiText }}</span>
+                  </span>
+                  <span v-if="(three3Ledger?.derived ?? 0) > 0" class="text-slate-600">
+                    （含回推 {{ three3Ledger?.derived }} 期）
+                  </span>
+                </template>
+                <span v-else>账本累计：从下一期冻结起开始结算（历史期无该冻结项）</span>
               </div>
             </div>
 

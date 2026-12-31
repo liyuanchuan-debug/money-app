@@ -335,6 +335,15 @@ export interface RecommendResult {
   banned_codes?: number[]
   heavy_picks?: HeavyPick[]
   heavy_copy_text?: string
+  /** 三中三：平码里中 3 个即中，单注 5 元、赔率 600；买票面金额最高的前 3 号 */
+  three3?: {
+    numbers: number[]
+    unit: number
+    odds: number
+    cost: number
+    label?: string
+    note?: string
+  }
   /** 当前选号策略：polar / aggro / baseline（生产默认 aggro） */
   strategy?: string
   strategy_display?: string
@@ -858,10 +867,29 @@ export interface LedgerRecord {
   strategies: LedgerRecordStrategy[]
 }
 
+/** 三中三账本累计（GET /api/pick/ledger/records 的 three3 字段） */
+export interface Three3Summary {
+  available?: boolean
+  reason?: string | null
+  /** 已结算期数（只统计账本里带 three3 冻结项的期 + 历史期回推） */
+  settled?: number
+  /** 其中靠历史票面回推的期数（three3 字段上线前冻结的记录） */
+  derived?: number
+  hits?: number
+  hit_rate?: number | null
+  cost?: number
+  payout?: number
+  profit?: number
+  /** 投入产出比：profit / cost；无已结算期时为 null */
+  roi?: number | null
+  win_periods?: Array<{ period: number; numbers: number[]; hit: number; payout: number }>
+}
+
 export interface LedgerRecordsResult {
   available: boolean
   reason?: string | null
   records: LedgerRecord[]
+  three3?: Three3Summary
 }
 
 /** 精准算号（实验）单条候选：固定规则的落点，不参与投注 */

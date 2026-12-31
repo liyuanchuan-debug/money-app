@@ -214,6 +214,25 @@ def status(draws: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
+def three3_summary(regulars: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """三中三冻结项的累计结算（只读，不写回账本）。
+
+    账本里没有 ``three3`` 字段的期（早期记录）自动跳过；不可用时返回
+    ``available=False``，不抛错。
+    """
+    module = _load()
+    if module is None:
+        return {"available": False, "reason": unavailable_reason()}
+    score = getattr(module, "score_three3", None)
+    if score is None:
+        return {"available": False, "reason": "账本模块未提供 score_three3"}
+    try:
+        ledger = module.load_ledger()
+        return {"available": True, **score(ledger, regulars)}
+    except Exception as exc:  # pragma: no cover - 账本损坏等罕见情况
+        return {"available": False, "reason": f"{type(exc).__name__}: {exc}"}
+
+
 def records_detail(draws: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """逐期冻结明细：票面、建议、实开与命中。
 

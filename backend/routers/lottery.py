@@ -1365,6 +1365,8 @@ async def post_recommend(
         "picks": picks_out,
         "heavy_picks": ai_result.get("heavy_picks", []),
         "heavy_copy_text": ai_result.get("heavy_copy_text", ""),
+        # 三中三（平码中 ≥3，赔率 600、单注 5 元）：独立观察项，不参与选号/金额/倍数
+        "three3": ai_result.get("three3"),
         "copy_text": copy_text,
         "staked_total": total_amount,
         "settings": settings,
