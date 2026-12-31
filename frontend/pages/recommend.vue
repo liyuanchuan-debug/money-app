@@ -259,11 +259,23 @@ const { data: deltaData } = await useAsyncData('recommend-ticket-delta', () =>
 )
 
 /**
- * 前瞻账本：重注生肖追号的「追号窗口」需要回看历史票面的重注肖，故读取账本记录。
+ * 前瞻账本：三中三累计结算与「上期票面」同源接口不可用时的兜底票面，都读它。
  */
 const { data: ledgerRecords } = await useAsyncData('recommend-ledger-shadow', () =>
   api.pickLedgerRecords().catch(() => null),
 )
+
+/**
+ * 上期票面（页面同源实时口径）：用当前引擎与设置重算最近几期的票面。
+ * 「重注追号」的追号窗口、「票面追号位」的候选池都改用它 —— 账本里的旧金额规则
+ * （365 期：51 元 / 重注 32 号 16 元）会与页面当时展示的票面（40 元 / 重注 10 号 10 元）冲突。
+ */
+const { data: prevTicketData } = await useAsyncData('recommend-prev-ticket', () =>
+  api.pickPrevTicket().catch(() => null),
+)
+/** 页面上期票面（最新已开奖那一期），缺失时回退到账本 */
+const prevTicket = computed(() => prevTicketData.value?.ticket ?? null)
+
 /**
  * 三中三累计结算（只读）：按账本里带 three3 冻结项的期结算平码命中。
  * 历史期没有该冻结项，所以累计从挂上之后的下一期开始计。
@@ -884,6 +896,62 @@ const marketStyle = computed(() => {
 })
 
 /**
+ * 市场风格形态提示（只展示、不下注）。
+ *
+ * 口径：把每期「被开出时」的遗漏折成 3 个风格码（A 活跃 0–20 / B 死区 21–69 / C 极寒 ≥70），
+ * 取最近 2–3 期拼成形态码（从旧到新），与本池 296 期普查里**样本够**的 4 个形态比对。
+ *
+ * 为什么只有 4 个：296 期里 4 位形态只有 3 种样本 ≥8（最多 9 次），5 位没有任何形态达到 8 次。
+ * 2/3 位里样本 ≥13 且卡方最高的就是 AB(31 次) / AA(30) / BC(17) / AAB(13)。
+ * 走步回测 40–42%、置换检验 p≈0.49，**没有预测力**，所以这里只做标注，不参与选号、不改金额。
+ */
+const STYLE_PATTERN_HINTS: Record<string, { n: number, next: 'active' | 'dead' | 'cold', hit: number }> = {
+  AB: { n: 31, next: 'dead', hit: 20 },
+  AA: { n: 30, next: 'dead', hit: 15 },
+  BC: { n: 17, next: 'dead', hit: 10 },
+  AAB: { n: 13, next: 'dead', hit: 9 },
+}
+const STYLE_PATTERN_LABEL: Record<string, string> = { A: '活跃', B: '死区', C: '极寒' }
+
+const stylePatternHint = computed(() => {
+  const rows = normalizeDraws(rawDraws.value) // 最新在前
+  if (rows.length < 30) return null
+  const gaps = specialGapDays(rows)
+  // 本池内「之前出现过」的期才算真实遗漏；首次出现（无历史参照）不参与形态
+  const appearsOlder = new Array<boolean>(rows.length).fill(false)
+  const seen = new Set<number>()
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const num = Number(rows[i]!.special_number)
+    if (seen.has(num)) appearsOlder[i] = true
+    seen.add(num)
+  }
+  // 最近几期的风格码（新 → 旧）
+  const letters: string[] = []
+  for (let i = 0; i < rows.length && letters.length < 3; i += 1) {
+    const gap = gaps.get(i)
+    if (gap == null || !appearsOlder[i]) continue
+    letters.push(gap <= 20 ? 'A' : gap <= 69 ? 'B' : 'C')
+  }
+  // 先试 3 位，再试 2 位；拼成从旧到新的形态码
+  for (const length of [3, 2]) {
+    if (letters.length < length) continue
+    const code = letters.slice(0, length).reverse().join('')
+    const stat = STYLE_PATTERN_HINTS[code]
+    if (!stat) continue
+    return {
+      code,
+      path: code.split('').map(ch => STYLE_PATTERN_LABEL[ch]).join('→'),
+      n: stat.n,
+      hit: stat.hit,
+      share: Math.round((stat.hit / stat.n) * 100),
+      next: stat.next,
+      nextLabel: STYLE_PATTERN_LABEL[stat.next],
+    }
+  }
+  return null
+})
+
+/**
  * 市场风格时间轴：左起最新、右侧更早，块内上排开奖号、下排「被开出时」的遗漏天数。
  * 期数由 styleTimelineWindow 滑块控制（默认 10 期），只影响展示，不参与统计与选号。
  */
@@ -1459,19 +1527,31 @@ const heavyChase = computed(() => {
 
   /**
    * 追号窗口：从最新已开奖那一期往回数，连续「票面重注肖都是这个肖、且该肖在那期没开出」的期数，
-   * 本期算第 1 期。若某一期账本里这个肖已经开出，说明上一轮追号已命中，链在此断开、本期重新计 1。
+   * 本期算第 1 期。若某一期这个肖已经开出，说明上一轮追号已命中，链在此断开、本期重新计 1。
+   *
+   * 重注肖取「页面同源实时口径」（prevTicketData.history）：与推荐页当时展示的票面一致，
+   * 不用账本里旧金额规则冻结的版本（那会把 365 期的重注算成 32 号猪，而页面是 10 号鸡）。
    */
   const heavyByPeriod = new Map<number, string>()
-  for (const record of ledgerRecords.value?.records ?? []) {
-    const entry = (record.strategies ?? []).find(item => item.strategy === 'POLAR_HUNTER_8')
-    if (!entry?.picks?.length) continue
-    const amounts = entry.amounts ?? []
-    let bestIndex = 0
-    entry.picks.forEach((pick, index) => {
-      if (Number(amounts[index] ?? 0) > Number(amounts[bestIndex] ?? 0)) bestIndex = index
-    })
-    const label = labelOf(Number(entry.picks[bestIndex]))
-    if (label) heavyByPeriod.set(record.period, label)
+  for (const item of prevTicketData.value?.history ?? []) {
+    // 当期建议不下注（金额全 0）时不算一次追号
+    if (!(item.heavy?.amount > 0)) continue
+    const label = item.heavy.zodiac ?? labelOf(Number(item.heavy.number))
+    if (label) heavyByPeriod.set(Number(item.period), label)
+  }
+  // 兜底：同源接口不可用时退回账本票面（旧金额规则，仅保证卡片不空）
+  if (!heavyByPeriod.size) {
+    for (const record of ledgerRecords.value?.records ?? []) {
+      const entry = (record.strategies ?? []).find(item => item.strategy === 'POLAR_HUNTER_8')
+      if (!entry?.picks?.length) continue
+      const amounts = entry.amounts ?? []
+      let bestIndex = 0
+      entry.picks.forEach((pick, index) => {
+        if (Number(amounts[index] ?? 0) > Number(amounts[bestIndex] ?? 0)) bestIndex = index
+      })
+      const label = labelOf(Number(entry.picks[bestIndex]))
+      if (label) heavyByPeriod.set(record.period, label)
+    }
   }
   const specialByPeriod = new Map<number, number>()
   for (const row of rows) specialByPeriod.set(Number(row.period), Number(row.special_number))
@@ -1532,8 +1612,11 @@ const chaseSlot = computed(() => {
   const latest = rows[0]
   if (!latest) return null
   const records = ledgerRecords.value?.records ?? []
-  /** 取某期冻结票面的 8 码（同策略、同期多次冻结时取最后一次） */
+  const sameSource = prevTicketData.value?.history ?? []
+  /** 取某期的票面号：优先「页面同源实时口径」，缺失时退回账本冻结票面 */
   const ticketOf = (period: number): number[] => {
+    const hit = sameSource.find(item => Number(item.period) === period)
+    if (hit?.picks?.length) return hit.picks.map(pick => Number(pick.number))
     let found: number[] = []
     for (const record of records) {
       if (Number(record.period) !== period) continue
@@ -1541,6 +1624,12 @@ const chaseSlot = computed(() => {
       if (entry?.picks?.length) found = entry.picks.map(pick => Number(pick))
     }
     return found
+  }
+  /** 上期票面的重注号（页面当时展示的那张，含金额） */
+  const heavyOf = (period: number) => {
+    const hit = sameSource.find(item => Number(item.period) === period)
+    if (!hit?.heavy) return null
+    return { number: Number(hit.heavy.number), amount: Number(hit.heavy.amount ?? 0) }
   }
   const prevPeriod = Number(latest.period)
   const prevPicks = ticketOf(prevPeriod)
@@ -1574,6 +1663,8 @@ const chaseSlot = computed(() => {
   return {
     prevPeriod,
     prevPicks,
+    /** 上期票面的重注号与金额（页面同源），用来自证「上期票面」与推荐页一致 */
+    prevHeavy: heavyOf(prevPeriod),
     pool,
     top,
     zodiac: top ? labelOf(top.number) : null,
@@ -3643,6 +3734,10 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     上期票面 {{ chaseSlot.prevPicks.length }} 个号里，漏 90–149 的有
                     <b class="num text-[14px] text-violet-200">{{ chaseSlot.pool.length }}</b> 个，
                     取漏最深的 1 个
+                    <span v-if="chaseSlot.prevHeavy" class="text-slate-500">
+                      （上期重注 <b class="num text-slate-300">{{ pad(chaseSlot.prevHeavy.number) }}</b> 号
+                      {{ chaseSlot.prevHeavy.amount }} 元）
+                    </span>
                   </p>
                 </div>
 
@@ -3723,7 +3818,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 上期票面 {{ chaseSlot.prevPicks.length }} 个号里没有漏 90–149 的号 → 本期不追、别硬凑号（回测里约 41% 的期数就是这样空仓的）。
               </p>
               <p class="mt-2 text-[12px] leading-relaxed text-slate-400">
-                规则：只看<b class="text-violet-200">上期冻结票面</b>里的号，取当时漏 90–149 且漏最深的那 1 个，
+                规则：只看<b class="text-violet-200">上期票面</b>（与推荐页同源、按当前引擎重算）里的号，取当时漏 90–149 且漏最深的那 1 个，
                 每期 10 元、只追 1 期，没中就换下一期重新挑。
                 回测：171 次投注中 15 次 = 8.77%，但追 2 期掉到 7.82%、追 3 期 7.78%，所以只追这一期。
               </p>
@@ -3897,6 +3992,26 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 >
                   刚切换：{{ marketStyle.prevRun.bandLabel }} → {{ marketStyle.streakLabel }}，本期是切换后第 1 期
                 </p>
+              </div>
+
+              <!-- 形态提示：最近 2/3 期风格码命中历史有样本的 4 个形态时标注（只展示） -->
+              <div
+                v-if="stylePatternHint"
+                class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-2 text-[11px]"
+              >
+                <span class="font-bold text-slate-400">形态提示</span>
+                <span class="num rounded bg-white/10 px-1.5 py-0.5 font-black text-slate-100">{{ stylePatternHint.code }}</span>
+                <span class="text-slate-400">{{ stylePatternHint.path }}</span>
+                <span class="text-slate-400">
+                  历史 {{ stylePatternHint.n }} 次，下期偏
+                  <b
+                    :class="stylePatternHint.next === 'dead'
+                      ? 'text-amber-200'
+                      : stylePatternHint.next === 'cold' ? 'text-sky-200' : 'text-rose-200'"
+                  >{{ stylePatternHint.nextLabel }} {{ stylePatternHint.share }}%</b>
+                  （{{ stylePatternHint.hit }}/{{ stylePatternHint.n }}）
+                </span>
+                <span class="text-slate-600">样本内倾向 · 非预测，不参与选号</span>
               </div>
 
               <!-- 连开链：把「连两次 / 三次 / 切换一次」直接列出来 -->

@@ -49,6 +49,7 @@ from repository import get_store
 from services import (
     pick_freeze,
     precision_signals as precision,
+    prev_ticket,
     scan_ledger,
     single_pick,
     ticket_delta,
@@ -222,6 +223,23 @@ async def get_ticket_delta(actor=Depends(require_vip)):
     except Exception as exc:  # pragma: no cover - 罕见计算异常
         raise HTTPException(
             status_code=502, detail=f"变化层计算失败：{type(exc).__name__}: {exc}"
+        ) from exc
+
+
+@router.get("/prev-ticket")
+async def get_prev_ticket(actor=Depends(require_vip)):
+    """上期票面（页面同源实时口径）：用当前引擎重算最近若干期的票面与重注肖。
+
+    只读展示：不参与选号、不改金额、不影响倍数与执行建议。
+    与账本冻结票面的差异见 ``services/prev_ticket.py`` 顶部说明。
+    """
+    draws, settings = await _draws_and_settings(actor)
+    rows = _single_rows(draws)
+    try:
+        return await asyncio.to_thread(prev_ticket.report, rows, settings)
+    except Exception as exc:  # pragma: no cover - 罕见计算异常
+        raise HTTPException(
+            status_code=502, detail=f"上期票面计算失败：{type(exc).__name__}: {exc}"
         ) from exc
 
 

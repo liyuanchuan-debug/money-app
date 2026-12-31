@@ -892,6 +892,25 @@ export interface LedgerRecordsResult {
   three3?: Three3Summary
 }
 
+/** 某一期「当时那张票」的重算结果（页面同源实时口径） */
+export interface PrevTicketItem {
+  period: number
+  picks: Array<{ number: number; amount: number }>
+  heavy: { number: number; amount: number; zodiac: string | null }
+  cost: number
+  bet_advice: string
+}
+
+export interface PrevTicketResult {
+  available: boolean
+  reason?: string | null
+  /** 最新已开奖那一期的票面（即「上期票面」） */
+  ticket?: PrevTicketItem
+  /** 最近几期，最新在前 */
+  history: PrevTicketItem[]
+  note?: string
+}
+
 /** 精准算号（实验）单条候选：固定规则的落点，不参与投注 */
 export interface PrecisionSignal {
   rule: string
@@ -2040,6 +2059,12 @@ export function useApi() {
     /** 逐期冻结明细（票面 / 建议 / 实开 / 命中）；只读 */
     pickLedgerRecords: () =>
       apiFetch<LedgerRecordsResult>('/api/pick/ledger/records'),
+
+    /**
+     * 上期票面（页面同源实时口径）：用当前引擎重算最近几期的票面与重注肖。
+     * 与账本冻结票面的旧金额规则无关；只读、不参与选号。
+     */
+    pickPrevTicket: () => apiFetch<PrevTicketResult>('/api/pick/prev-ticket'),
 
     /** 精准算号（实验）：固定规则的下一期候选 + 前向统计；不参与投注 */
     precision: () => apiFetch<PrecisionResult>('/api/pick/precision'),
