@@ -263,40 +263,30 @@ function distanceBandCheck(numbers: number[], prevSpecial: number): TicketCheckI
   const nearCount = nearNumbers.length
   const farCount = farNumbers.length
 
-  const isHotBand = lift >= 1.2
+  // 全样本检验（295 期走步）：只有「上期 10–24 → 下期近邻」显著
+  // （32.0% vs 理论 20.4%，1.57×，z=+2.82）；其余段近邻/大跳均 |z|<2，不给方向性结论。
+  const nearEdge = prevSpecial >= 10 && prevSpecial <= 24
   let verdict: string
   let tone: TicketCheckTone
   let advice: string
-  if (isHotBand) {
+  if (nearEdge) {
     if (nearCount <= 1) {
-      verdict = '近带空窗'
+      verdict = '近邻空窗'
       tone = 'amber'
-      advice = `该段 1/3 的号都落在上期 ±5 内，票面近带只有 ${nearCount} 个（随机期望 ≈${expectedNear.toFixed(1)} 个），等于主动放弃这一段。`
+      advice = `上期 ${pad(prevSpecial)} 属 10–24 段：该段下期近邻（±5）占 32.0%（1.57×，z=+2.8），是唯一站得住的距离规律；票内近邻只有 ${nearCount} 个，等于放掉了这一段。`
     } else if (nearCount >= 4) {
-      verdict = '近带到位'
+      verdict = '近邻到位'
       tone = 'aqua'
-      advice = `近带 ${nearCount} 个已覆盖，该段 ±5 是 ${lift.toFixed(2)}× 的高概率带，别为了"分散"把号挪去远带。`
+      advice = `近邻 ${nearCount} 个已覆盖，该段近邻 1.57× 有统计优势，不必再挪号去大跳。`
     } else {
-      verdict = '近带常规'
+      verdict = '近邻常规'
       tone = 'neutral'
-      advice = `近带 ${nearCount} 个，接近随机期望 ≈${expectedNear.toFixed(1)} 个；该段 ±5 是 ${lift.toFixed(2)}× 高概率带，还能再往近带偏一点。`
+      advice = `近邻 ${nearCount} 个，接近随机期望 ≈${expectedNear.toFixed(1)} 个；该段近邻 1.57× 有优势，还能再往近邻偏一点。`
     }
-  } else if (nearCount >= 4) {
-    verdict = '近带过密'
-    tone = 'amber'
-    advice = `该段 ±5 只有 ${segment.near}%（${lift.toFixed(2)}×，低于基准），票面却放了 ${nearCount} 个近带号，等于把钱压在低概率带上。`
-  } else if (segment.far >= 45 && farCount <= 2) {
-    verdict = '远跳缺口'
-    tone = 'amber'
-    advice = `该段 |Δ|≥21 占了 ${segment.far}%，票面远跳只有 ${farCount} 个（随机期望 ≈${expectedFar.toFixed(1)} 个），远跳是这一段的主线。`
-  } else if (nearCount <= 2) {
-    verdict = '避开低概率带'
-    tone = 'aqua'
-    advice = `该段 ±5 只有 ${segment.near}%（${lift.toFixed(2)}×），票面近带 ${nearCount} 个、远跳 ${farCount} 个，距离结构没压反。`
   } else {
-    verdict = '常规'
+    verdict = '无显著偏向'
     tone = 'neutral'
-    advice = `该段 ±5 为 ${segment.near}%（${lift.toFixed(2)}×）、|Δ|≥21 为 ${segment.far}%，票面近带 ${nearCount} 个、远跳 ${farCount} 个，无明显偏向。`
+    advice = `上期 ${pad(prevSpecial)} 属${segment.label}段：该段近邻与大跳的实测占比与随机无显著差异（|z|<2），按常规覆盖即可，不必刻意堆近邻或堆大跳。`
   }
 
   return {
@@ -315,13 +305,11 @@ function distanceBandCheck(numbers: number[], prevSpecial: number): TicketCheckI
       { label: '该段近带概率', value: `${segment.near}%`, hint: `${lift.toFixed(2)}× 基准` },
     ],
     advice,
-    detail: `上期特码 ${pad(prevSpecial)} 落在 ${segment.label}（该段 n=${segment.n}）。`
-      + `\n该段下期 |Δ|≤5 占 ${segment.near}%（理论 ${theoreticalNear.toFixed(1)}%，${lift.toFixed(2)}×；每号 ≈${((segment.near / slots.near)).toFixed(2)}% vs 基准 2.04%），|Δ|≥21 占 ${segment.far}%。`
-      + `\n票内：近带（±5）${nearCount} 个${nearNumbers.length ? `（${nearNumbers.map(pad).join('、')}）` : ''}、远跳（≥21）${farCount} 个；随机 ${numbers.length} 码期望 近带 ≈${expectedNear.toFixed(1)}、远跳 ≈${expectedFar.toFixed(1)}。`
-      + `\n结论：${advice}`
-      + '\n两条规则：① 上期 10–24 → ±5 为 1.48×，近带覆盖越多越好，近带 ≤1 个是硬伤；'
-      + '② 上期 1–9 / 41–49 → ±5 只有 0.62× / 0.86×、远跳 ≥21 占 50.8% / 54.9%，别堆近带，先看远跳覆盖。'
-      + '\n只提示覆盖偏向，不改选号、不改金额、不加注。',
+    detail: `上期特码 ${pad(prevSpecial)} 在${segment.label}段。`
+      + '\n全样本检验（295 期走步）：只有「上期 10–24 → 下期近邻」显著（32.0% vs 理论 20.4%，1.57×，z=+2.82）；'
+      + '贴边 1–9 / 41–49 与 25–40 段的近邻、大跳占比均与随机无差异（|z|<2），不存在「贴边必大跳」。'
+      + `\n票内：近邻 ${nearCount} 个${nearNumbers.length ? `（${nearNumbers.map(pad).join('、')}）` : ''}、大跳 ${farCount} 个，随机约 ${expectedNear.toFixed(1)} / ${expectedFar.toFixed(1)}。`
+      + `\n${advice}，只提示不改号。`,
   }
 }
 
@@ -348,6 +336,10 @@ function omissionBandCheck(
     if (Number.isFinite(value) && !omission.has(value)) omission.set(value, index)
   })
 
+  const deepCold = numbers.filter((number) => {
+    const gap = omission.get(number)
+    return gap != null && gap >= 90
+  })
   const shallowCold = numbers.filter((number) => {
     const gap = omission.get(number)
     return gap != null && gap >= 70 && gap <= 89
@@ -356,52 +348,48 @@ function omissionBandCheck(
     const gap = omission.get(number)
     return gap != null && gap >= 51 && gap <= 60
   })
-  const flagged = [...shallowCold, ...deadDeep]
-  const total = flagged.length
+  const flagged = [...deepCold, ...shallowCold, ...deadDeep]
 
   const label = (list: number[]) => list.map(pad).join('、')
   let verdict: string
   let tone: TicketCheckTone
   let advice: string
-  if (total === 0) {
-    verdict = '未踩低效段'
+  if (deepCold.length) {
+    verdict = `深极寒 ${deepCold.length} 个`
     tone = 'aqua'
-    advice = '票内没有「极寒浅层 70–89」也没有「死区深段 51–60」的号，这两个段是回测里最差的两块，避开是对的。'
-  } else if (total === 1) {
-    verdict = '踩 1 个'
-    tone = 'amber'
-    advice = `票内只有 1 个号落在这两个低效段（${label(flagged)}），可以接受；若是为了覆盖结构，别为它加注。`
+    advice = '深极寒（漏 ≥90）实测命中 3.24%、1.59× 随机（z=+3.06），是唯一有统计优势的遗漏段，可以放心覆盖。'
+  } else if (shallowCold.length + deadDeep.length) {
+    verdict = '弱段无统计意义'
+    tone = 'neutral'
+    advice = `票内漏 70–89 / 51–60 共 ${shallowCold.length + deadDeep.length} 个：这两段实测略低于随机（0.72×，z≈−1.3），未达显著，按常规处理即可，不必刻意回避。`
   } else {
-    verdict = `踩 ${total} 个`
-    tone = 'amber'
-    advice = `票内有 ${total} 个号落在低效段（极寒浅层 ${shallowCold.length} 个${shallowCold.length ? `：${label(shallowCold)}` : ''}；`
-      + `死区深段 ${deadDeep.length} 个${deadDeep.length ? `：${label(deadDeep)}` : ''}），建议压到 ≤1 个。`
+    verdict = '未踩弱段'
+    tone = 'aqua'
+    advice = '票内没有漏 70–89 / 51–60 / ≥90 的号，遗漏结构干净。'
   }
 
   return {
     key: 'omission-band',
-    label: '遗漏低效段',
-    strength: '弱排除',
+    label: '遗漏段分布',
+    strength: '参考',
     numbers: flagged,
-    value: `浅层寒${shallowCold.length} 深死区${deadDeep.length} · ${verdict}`,
+    value: `深极寒${deepCold.length} · 浅层${shallowCold.length} · 深死区${deadDeep.length}`,
     tone,
-    subtitle: '231 期走步 · 每号当前遗漏',
+    subtitle: '295 期走步 · 每号当前遗漏',
     verdict,
-    verdictTone: total === 0 ? 'good' : 'warn',
+    verdictTone: deepCold.length ? 'good' : 'neutral',
     metrics: [
-      { label: '极寒浅层 70–89', value: `${shallowCold.length} 个`, hint: '7.7%，0.75×' },
-      { label: '死区深段 51–60', value: `${deadDeep.length} 个`, hint: '4.4%，0.62×' },
-      { label: '合计', value: `${total}/${numbers.length}`, hint: '建议 ≤1' },
+      { label: '深极寒 ≥90', value: `${deepCold.length} 个`, hint: '3.2%，1.59×（z+3.1）' },
+      { label: '浅层 70–89', value: `${shallowCold.length} 个`, hint: '1.5%，0.72×（不显著）' },
+      { label: '死区深 51–60', value: `${deadDeep.length} 个`, hint: '1.5%，0.72×（不显著）' },
     ],
     advice,
-    detail: `口径：本池 231 期走步回测（每期只用该期之前开奖），赔率 47、每号 5 元。`
-      + `\n极寒浅层（漏 70–89）：约 5.1 号/期，命中 7.66%（17/222），随机期望 10.4% → 0.75×，ROI −29.7%，最长连黑 42 期。`
-      + `深极寒（漏 ≥90）反而是 1.57×（ROI +50.5%），所以「刚进极寒」这一段是断崖式低效。`
-      + `\n死区深段（漏 51–60）：约 3.5 号/期，命中 4.41%（10/227），随机期望 7.1% → 0.62×，ROI −40.4%，最长连黑 48 期；`
-      + `死区里只有漏 21–40 段是正期望（+9.7%）。`
-      + `\n票内：极寒浅层 ${shallowCold.length} 个${shallowCold.length ? `（${label(shallowCold)}）` : ''}；`
-      + `死区深段 ${deadDeep.length} 个${deadDeep.length ? `（${label(deadDeep)}）` : ''}。`
-      + '\n弱排除：只提示取舍，不改选号、不改金额、不加注。',
+    detail: '深极寒 ≥90：命中 3.24%（42/1296），1.59× 随机，z=+3.06 —— 唯一有统计优势的遗漏段，值得覆盖。'
+      + '\n漏 70–89：1.48%（17/1150），0.72×，z=−1.35；漏 51–60：1.46%（14/959），0.72×，z=−1.27 —— 偏弱但未达显著，按常规处理即可。'
+      + `\n票内：深极寒 ${deepCold.length} 个${deepCold.length ? `（${label(deepCold)}）` : ''}，`
+      + `浅层 ${shallowCold.length} 个${shallowCold.length ? `（${label(shallowCold)}）` : ''}，`
+      + `死区深 ${deadDeep.length} 个${deadDeep.length ? `（${label(deadDeep)}）` : ''}。`
+      + '\n只提示，不改号、不改金额。',
   }
 }
 

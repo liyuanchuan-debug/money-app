@@ -42,6 +42,12 @@ interface HeatCell {
   sublabel?: string
   /** 悬停 / 点按提示里的补充说明 */
   hint?: string
+  /**
+   * 市场风格分段（与「市场风格」卡同源）：
+   * active = 活跃 0–20 天、dead = 死区 21–69 天、cold = 极寒 ≥70 天。
+   * 传入时格子底色改用三色分段（活跃红 / 死区琥珀 / 极寒蓝），不再走等频色阶。
+   */
+  band?: 'active' | 'dead' | 'cold' | ''
 }
 
 const props = withDefaults(
@@ -176,6 +182,7 @@ interface Cell {
   hint?: string
   value: number
   level: number
+  band: string
   isTop: boolean
   isHighlighted: boolean
   isMarked: boolean
@@ -187,6 +194,46 @@ interface Cell {
 const emit = defineEmits<{
   toggle: [number: number | string]
 }>()
+
+/**
+ * 市场风格三色分段（与「市场风格」卡一致）：
+ * 活跃 0–20 天 = 红、死区 21–69 天 = 琥珀、极寒 ≥70 天 = 蓝。
+ * 传了 band 的格子直接走这套底色，保证两处卡片视觉统一。
+ */
+const BAND_STYLE: Record<string, { fill: string, stroke: string, text: string }> = {
+  active: {
+    fill: 'rgba(244, 63, 94, 0.16)',
+    stroke: 'rgba(251, 113, 133, 0.55)',
+    text: '#ffe4e6',
+  },
+  dead: {
+    fill: 'rgba(245, 158, 11, 0.16)',
+    stroke: 'rgba(251, 191, 36, 0.55)',
+    text: '#fef3c7',
+  },
+  cold: {
+    fill: 'rgba(14, 165, 233, 0.16)',
+    stroke: 'rgba(56, 189, 248, 0.55)',
+    text: '#e0f2fe',
+  },
+}
+
+const BAND_LEGEND = [
+  { key: 'active', label: '活跃 0–20 天' },
+  { key: 'dead', label: '死区 21–69 天' },
+  { key: 'cold', label: '极寒 ≥70 天' },
+]
+
+/** 任一格子带 band 就切到分段模式：格子与图例同时换成三色，不会一半色阶一半分段 */
+const bandMode = computed(() => props.cells.some(cell => Boolean(cell.band)))
+
+const bandLegendItems = computed(() =>
+  BAND_LEGEND.map(item => ({
+    ...item,
+    fill: BAND_STYLE[item.key]!.fill,
+    stroke: BAND_STYLE[item.key]!.stroke,
+  })),
+)
 
 /**
  * 格内排版：号码是唯一主视觉；生肖 + 天数合成一行副标，避免三行硬堆。
@@ -230,6 +277,7 @@ const layout = computed<Cell[]>(() =>
       hint: cell.hint,
       value,
       level,
+      band: cell.band ?? '',
       isTop: level > 0 && level === maxLevel.value,
       isHighlighted: props.highlight.some(item => String(item) === String(cell.number)),
       isMarked: props.marked.some(item => String(item) === String(cell.number)),
@@ -242,10 +290,14 @@ const layout = computed<Cell[]>(() =>
 
 /** 档位 → 填充色；0 值走中性贴底色档，和有热度的彩色格在明度/色相/文字三处都分开 */
 function cellFill(cell: Cell) {
+  const band = BAND_STYLE[cell.band]
+  if (band) return band.fill
   return (binByLevel.value.get(cell.level) ?? bins.value[0])?.fill ?? 'transparent'
 }
 
 function cellText(cell: Cell) {
+  const band = BAND_STYLE[cell.band]
+  if (band) return band.text
   return (binByLevel.value.get(cell.level) ?? bins.value[0])?.text ?? 'rgba(226, 232, 240, 0.88)'
 }
 
@@ -271,6 +323,8 @@ function cellStroke(cell: Cell) {
   if (cell.isSelected && cell.isMarkedOutBand) return 'rgba(255, 106, 141, 0.92)'
   if (cell.isSelected && cell.isMarked) return 'rgba(52, 211, 153, 0.92)'
   if (cell.isSelected) return 'rgba(154, 123, 255, 0.92)'
+  const band = BAND_STYLE[cell.band]
+  if (band) return band.stroke
   return (binByLevel.value.get(cell.level) ?? bins.value[0])?.stroke ?? 'rgba(255, 255, 255, 0.10)'
 }
 
@@ -460,7 +514,17 @@ const gridLabel = computed(
             {{ props.selectable ? '点按格子勾选连线 · 绿=带内预测 · 红=带外预测 · 紫=自选' : '点按格子查看具体数值' }}
           </span>
         </p>
-        <HeatScaleLegend :items="legendItems" :caption="legendCaption" />
+        <HeatScaleLegend v-if="!bandMode" :items="legendItems" :caption="legendCaption" />
+        <div v-else class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+          <span v-for="item in bandLegendItems" :key="item.key" class="inline-flex items-center gap-1">
+            <span
+              class="inline-block h-2.5 w-2.5 rounded-[3px]"
+              :style="{ background: item.fill, border: `1px solid ${item.stroke}` }"
+            />
+            {{ item.label }}
+          </span>
+          <span v-if="legendCaption" class="text-slate-500">{{ legendCaption }}</span>
+        </div>
       </div>
     </template>
   </div>
