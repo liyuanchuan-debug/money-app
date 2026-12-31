@@ -412,6 +412,113 @@ def _cold_band(recent: list[int]) -> tuple[int, int] | None:
     return best, best + COLD_BAND_SIZE - 1
 
 
+PRECISION_BANNED_WEIGHT = -1e9
+
+
+def _precision_weights(
+    days: dict[int, int],
+    zodiac_map: dict[int, str],
+    latest_number: int,
+    recent_specials: list[int],
+    tail_heat: dict[int, int],
+) -> dict[int, float]:
+    """票面仓位重排用的结构分：分越高，越该拿大额。
+
+    只影响**金额分配**，不改选号、不改注数、不改总额。
+    正向碎片：极寒配（≥90 天 × 生肖近 10 期次数）/ 生肖回补带（漏 20–25）/
+    活跃配（10–20 天 × 生肖近 10 期 0 次）/ 死区配（21–40 天 × 0 次、避开 25–40 号段）/
+    热尾 / 近 3 期重复；
+    反向碎片：≥150 天、上期原号、≤1 天、上期开 25–36 时整段拉黑；
+    软降权：近 10 期最热肖 ×0.5、上期同尾 ×0.7、连三升时高于上期 ×0.5。
+    """
+    numbers = range(1, 50)
+    zodiac = {n: zodiac_map.get(n) for n in numbers}
+    zod_days: dict[str, int] = {}
+    for n in numbers:
+        label = zodiac.get(n)
+        if not label:
+            continue
+        gap = int(days.get(n, 0))
+        zod_days[label] = gap if label not in zod_days else min(zod_days[label], gap)
+
+    recent3 = [int(latest_number)] + [int(x) for x in list(recent_specials)[:2]]
+    recent10 = [int(latest_number)] + [int(x) for x in list(recent_specials)[:9]]
+    z10: dict[str, int] = {}
+    for n in recent10:
+        label = zodiac.get(n)
+        if label:
+            z10[label] = z10.get(label, 0) + 1
+    hot_tails = {t for t, _ in sorted(tail_heat.items(), key=lambda kv: -kv[1])[:3]}
+    hot_zodiac = max(z10, key=lambda z: z10[z]) if z10 and max(z10.values()) > 0 else None
+    seq = [int(latest_number)] + [int(x) for x in list(recent_specials)[:3]]
+    up3 = len(seq) >= 4 and seq[0] > seq[1] > seq[2] > seq[3]
+
+    banned: set[int] = set()
+    for n in numbers:
+        gap = int(days.get(n, 0))
+        if gap >= 150 or gap <= 1 or n == int(latest_number):
+            banned.add(n)
+    if 25 <= int(latest_number) <= 36:
+        banned |= set(range(25, 37))
+
+    weights: dict[int, float] = {}
+    for n in numbers:
+        if n in banned:
+            weights[n] = PRECISION_BANNED_WEIGHT
+            continue
+        label = zodiac.get(n)
+        gap = int(days.get(n, 0))
+        seen10 = z10.get(label, 0)
+        score = 0.0
+        if gap >= 90:
+            score += 0.6 if seen10 >= 3 else 2.0 + (1.5 if seen10 == 1 else 0.0)
+        if label and 20 <= zod_days.get(label, 9999) <= 25:
+            score += 1.5
+        if 10 <= gap <= 20 and seen10 == 0:
+            score += 2.0
+        if 21 <= gap <= 40 and seen10 == 0 and not 25 <= n <= 40:
+            score += 1.5
+        if n % 10 in hot_tails:
+            score += 1.0
+        if n in recent3:
+            score += 0.5
+        if hot_zodiac and label == hot_zodiac:
+            score *= 0.5
+        if n % 10 == int(latest_number) % 10:
+            score *= 0.7
+        if up3 and n > int(latest_number):
+            score *= 0.5
+        weights[n] = score
+    return weights
+
+
+def _reorder_amounts_by_precision(picks: list[dict[str, Any]], weights: dict[int, float]) -> None:
+    """把票面金额槽位按结构分重新分配：分高的号拿大额，注数与总额不变。"""
+    if len(picks) < 2:
+        return
+    slots = [
+        (
+            int(p["amount"]),
+            int(p.get("add_amount") or 0),
+            int(p.get("base_amount") or 0),
+            str(p.get("heavy_label") or ""),
+        )
+        for p in picks
+    ]
+    slots.sort(key=lambda slot: -slot[0])
+    # 稳定排序：同分保持引擎原有顺序，保证结果可复现
+    order = sorted(
+        range(len(picks)),
+        key=lambda index: -weights.get(int(picks[index]["number"]), PRECISION_BANNED_WEIGHT),
+    )
+    for (amount, add_amount, base_amount, label), index in zip(slots, order):
+        pick = picks[index]
+        pick["amount"] = amount
+        pick["add_amount"] = add_amount
+        pick["base_amount"] = base_amount
+        pick["heavy_label"] = label
+
+
 def generate_recommendation(
     *,
     latest_number: int,
@@ -764,6 +871,19 @@ def generate_recommendation(
             p["reason"] = (
                 f"{p['reason']}·⚠ 落在近 30 期最冷 {lo}–{hi} 区，金额打 3 折"
             )
+
+    # ===== 仓位重排：金额槽位按结构分重新分配（不改选号 / 注数 / 总额） =====
+    if not blocked and picks and any(int(p["amount"]) > 0 for p in picks):
+        _reorder_amounts_by_precision(
+            picks,
+            _precision_weights(
+                days,
+                dict(zodiac_map or {}),
+                int(latest_number),
+                list(recent_specials or previous_numbers or []),
+                dict(tail_heat or {}),
+            ),
+        )
 
     # heavy_picks 金额与 picks 对齐（分档后基础注不再固定 5 元）
     _pick_by_number = {int(p["number"]): p for p in picks}
