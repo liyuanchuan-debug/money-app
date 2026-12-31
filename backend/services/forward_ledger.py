@@ -959,6 +959,7 @@ def hunter_strategy(
         missing_days=missing_days,
         zodiac_map=zodiac_map,
         previous_numbers=newest_first[1:11],
+        recent_specials=newest_first[1:31],
         pattern_mode="8码模式",
         target_period=int(period),
         tail_heat=tail_heat,

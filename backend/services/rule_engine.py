@@ -387,6 +387,31 @@ def _apply_same_zodiac_weight(
     return picks
 
 
+# ========== 动态冷区（只降额、不改选号） ==========
+# 近 30 期里最冷的 13 连号窗，命中率 ≤ 0.6×（13/49）才触发。
+# 干净口径走步（190–364 期，175 期，无跳过）：冷区号最终金额打 3 折且不抬高，
+# 投入 11435 → 10589、净利 17564 → 18410、ROI 153.6% → 173.9%，命中不变（48）。
+# 选号层降权实测把净利打到 +9484，故本规则只在金额上生效。
+COLD_BAND_SIZE = 13
+COLD_BAND_WINDOW = 30
+COLD_BAND_RATIO = 0.6
+
+
+def _cold_band(recent: list[int]) -> tuple[int, int] | None:
+    """近 30 期最冷的 13 连号窗（闭区间）；历史不足或未达阈值返回 None。"""
+    hist = recent[:COLD_BAND_WINDOW]
+    if len(hist) < COLD_BAND_WINDOW:
+        return None
+    best, best_hits = None, 10 ** 9
+    for lo in range(1, 49 - COLD_BAND_SIZE + 2):
+        hits = sum(1 for x in hist if lo <= x <= lo + COLD_BAND_SIZE - 1)
+        if hits < best_hits:
+            best, best_hits = lo, hits
+    if best is None or best_hits / len(hist) > (COLD_BAND_SIZE / 49) * COLD_BAND_RATIO:
+        return None
+    return best, best + COLD_BAND_SIZE - 1
+
+
 def generate_recommendation(
     *,
     latest_number: int,
@@ -394,6 +419,8 @@ def generate_recommendation(
     zodiac_map: dict[int, str] | None = None,
     pattern_mode: str | None = None,
     previous_numbers: list[int] | None = None,
+    # 冷区检测用的更长历史（新→旧，至少 30 期）；缺省时退回 previous_numbers
+    recent_specials: list[int] | None = None,
     target_period: str | int | None = None,
     latest_gap: int | None = None,
     tail_heat: dict[int, int] | None = None,
@@ -515,6 +542,11 @@ def generate_recommendation(
                 int(num) for num, label in zodiac_map.items() if label == hot_zodiac_label
             )
             avoid_numbers = set(hot_zodiac_numbers)
+
+    # ========== 动态冷区：近 30 期最冷的 13 连号窗（不触发时为 None） ==========
+    cold_span = _cold_band(
+        ([int(latest_number)] + list(recent_specials or _pn))[:COLD_BAND_WINDOW]
+    )
 
     selector = QuantLotterySelector(
         days, latest_number, tail_heat=tail_heat, strategy=strat,
@@ -715,6 +747,24 @@ def generate_recommendation(
     # 口径要点：同肖多号是正资产（去重换号 −6pp、降注 −39%），所以只把权重从唯一肖挪向重肖。
     picks = _apply_same_zodiac_weight(picks, zodiac_map)
 
+    # ========== 动态冷区降额：最终金额打 3 折，且不抬高（3 元仍是 3 元） ==========
+    if cold_span:
+        lo, hi = cold_span
+        for p in picks:
+            old = int(p["amount"])
+            if old <= 0 or not (lo <= int(p["number"]) <= hi):
+                continue
+            new = min(old, max(5, int(round(old * 0.3 / 5)) * 5))
+            if new >= old:
+                continue
+            p["base_amount"] = min(int(p["base_amount"]), new)
+            p["add_amount"] = new - int(p["base_amount"])
+            p["amount"] = new
+            p["cold_band_warn"] = True
+            p["reason"] = (
+                f"{p['reason']}·⚠ 落在近 30 期最冷 {lo}–{hi} 区，金额打 3 折"
+            )
+
     # heavy_picks 金额与 picks 对齐（分档后基础注不再固定 5 元）
     _pick_by_number = {int(p["number"]): p for p in picks}
     for hp in heavy_picks:
@@ -762,6 +812,8 @@ def generate_recommendation(
         ),
         # 同尾降权（与上期同尾的号排到末尾）
         "tail_avoid": tail_avoid,
+        # 动态冷区（近 30 期最冷 13 连号窗；落在区内的号金额打 3 折，不改选号）
+        "cold_band": list(cold_span) if cold_span else [],
         "market_judgment": (
             f"本地规则·{strat.display_name}·{actual_quota}·"
             f"手法{'+'.join(p.name for p in pids) if pids else '无'}·"

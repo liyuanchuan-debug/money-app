@@ -885,6 +885,7 @@ async def post_recommend(
             missing_days=missing_days,
             recent_gap_days=recent_gap_days[:3],
             previous_numbers=previous_numbers,
+            recent_specials=list(history_tail)[1:31],
             target_period=max(int(draw["period"]) for draw in draws) + 1 if draws else None,
             latest_gap=latest_gap,
             tail_heat=dict(tail_heat),

@@ -52,6 +52,7 @@ def _stake(specials: Sequence[int], dates: Sequence[date], days: Mapping[int, in
         missing_days=dict(days),
         zodiac_map=zodiac_map,
         previous_numbers=newest_first[1:11],
+        recent_specials=newest_first[1:31],
         pattern_mode="8码模式",
         target_period=0,
         tail_heat=tail_heat,
