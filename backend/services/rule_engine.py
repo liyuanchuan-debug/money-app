@@ -421,15 +421,18 @@ def _precision_weights(
     latest_number: int,
     recent_specials: list[int],
     tail_heat: dict[int, int],
-) -> dict[int, float]:
+) -> tuple[dict[int, float], dict[int, str]]:
     """票面仓位重排用的结构分：分越高，越该拿大额。
 
     只影响**金额分配**，不改选号、不改注数、不改总额。
-    正向碎片：极寒配（≥90 天 × 生肖近 10 期次数）/ 生肖回补带（漏 20–25）/
-    活跃配（10–20 天 × 生肖近 10 期 0 次）/ 死区配（21–40 天 × 0 次、避开 25–40 号段）/
-    热尾 / 近 3 期重复；
+    正向碎片：生肖回补带（该肖最浅遗漏 20–25）/ 热尾 / 近 3 期重复；
     反向碎片：≥150 天、上期原号、≤1 天、上期开 25–36 时整段拉黑；
     软降权：近 10 期最热肖 ×0.5、上期同尾 ×0.7、连三升时高于上期 ×0.5。
+
+    已下线（实测经不起检验）：极寒配、死区配、活跃配。
+
+    返回 (weights, reasons)：reasons 记录该号**得分最高的那个加分项**，
+    仅用于把重炮标签写成真实理由（不改任何分值）。
     """
     numbers = range(1, 50)
     zodiac = {n: zodiac_map.get(n) for n in numbers}
@@ -462,6 +465,7 @@ def _precision_weights(
         banned |= set(range(25, 37))
 
     weights: dict[int, float] = {}
+    reasons: dict[int, str] = {}
     for n in numbers:
         if n in banned:
             weights[n] = PRECISION_BANNED_WEIGHT
@@ -470,18 +474,24 @@ def _precision_weights(
         gap = int(days.get(n, 0))
         seen10 = z10.get(label, 0)
         score = 0.0
-        if gap >= 90:
-            score += 0.6 if seen10 >= 3 else 2.0 + (1.5 if seen10 == 1 else 0.0)
+        best_reason = ""
+        best_points = 0.0
+
+        def _note(points: float, reason: str) -> None:
+            """记录该号得分最高的加分项，只用于标签命名。"""
+            nonlocal best_reason, best_points
+            if points > best_points:
+                best_reason, best_points = reason, points
+
         if label and 20 <= zod_days.get(label, 9999) <= 25:
             score += 1.5
-        if 10 <= gap <= 20 and seen10 == 0:
-            score += 2.0
-        if 21 <= gap <= 40 and seen10 == 0 and not 25 <= n <= 40:
-            score += 1.5
+            _note(1.5, "回补带加注")
         if n % 10 in hot_tails:
             score += 1.0
+            _note(1.0, "热尾加注")
         if n in recent3:
             score += 0.5
+            _note(0.5, "近3期加注")
         if hot_zodiac and label == hot_zodiac:
             score *= 0.5
         if n % 10 == int(latest_number) % 10:
@@ -489,34 +499,37 @@ def _precision_weights(
         if up3 and n > int(latest_number):
             score *= 0.5
         weights[n] = score
-    return weights
+        reasons[n] = best_reason
+    return weights, reasons
 
 
-def _reorder_amounts_by_precision(picks: list[dict[str, Any]], weights: dict[int, float]) -> None:
+def _reorder_amounts_by_precision(
+    picks: list[dict[str, Any]],
+    weights: dict[int, float],
+    reasons: dict[int, str] | None = None,
+) -> None:
     """把票面金额槽位按结构分重新分配：分高的号拿大额，注数与总额不变。"""
     if len(picks) < 2:
         return
-    slots = [
-        (
-            int(p["amount"]),
-            int(p.get("add_amount") or 0),
-            int(p.get("base_amount") or 0),
-            str(p.get("heavy_label") or ""),
-        )
-        for p in picks
-    ]
-    slots.sort(key=lambda slot: -slot[0])
+    slots = sorted((int(p["amount"]) for p in picks), reverse=True)
     # 稳定排序：同分保持引擎原有顺序，保证结果可复现
     order = sorted(
         range(len(picks)),
         key=lambda index: -weights.get(int(picks[index]["number"]), PRECISION_BANNED_WEIGHT),
     )
-    for (amount, add_amount, base_amount, label), index in zip(slots, order):
+    for amount, index in zip(slots, order):
         pick = picks[index]
-        pick["amount"] = amount
-        pick["add_amount"] = add_amount
-        pick["base_amount"] = base_amount
-        pick["heavy_label"] = label
+        # base_amount 只由该号自身的遗漏天数档位决定，不跨号搬运；
+        # 总额搬家后，差额进 add_amount，保证 base + add == amount 自洽。
+        base = min(int(pick.get("base_amount") or 0), int(amount))
+        pick["amount"] = int(amount)
+        pick["base_amount"] = base
+        pick["add_amount"] = int(amount) - base
+        # 重炮标签直接写该号真正拿分的加分项（reasons），
+        # 不再按遗漏天数额外推断，避免「漏 4 天却标极寒」这类错配。
+        pick["heavy_label"] = (
+            (reasons or {}).get(int(pick["number"]), "") if pick["add_amount"] > 0 else ""
+        )
 
 
 def generate_recommendation(
@@ -874,16 +887,14 @@ def generate_recommendation(
 
     # ===== 仓位重排：金额槽位按结构分重新分配（不改选号 / 注数 / 总额） =====
     if not blocked and picks and any(int(p["amount"]) > 0 for p in picks):
-        _reorder_amounts_by_precision(
-            picks,
-            _precision_weights(
-                days,
-                dict(zodiac_map or {}),
-                int(latest_number),
-                list(recent_specials or previous_numbers or []),
-                dict(tail_heat or {}),
-            ),
+        _precision_scores, _precision_reasons = _precision_weights(
+            days,
+            dict(zodiac_map or {}),
+            int(latest_number),
+            list(recent_specials or previous_numbers or []),
+            dict(tail_heat or {}),
         )
+        _reorder_amounts_by_precision(picks, _precision_scores, _precision_reasons)
 
     # heavy_picks 金额与 picks 对齐（分档后基础注不再固定 5 元）
     _pick_by_number = {int(p["number"]): p for p in picks}
