@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿<script setup lang="ts">
+﻿﻿﻿﻿<script setup lang="ts">
 import type { DrawItem } from '~/composables/useApi'
 import {
   CHIP_MODE_OPTIONS,
@@ -267,14 +267,12 @@ const { data: ledgerRecords } = await useAsyncData('recommend-ledger-shadow', ()
 
 /**
  * 上期票面（页面同源实时口径）：用当前引擎与设置重算最近几期的票面。
- * 「重注追号」的追号窗口、「票面追号位」的候选池都改用它 —— 账本里的旧金额规则
+ * 「票面追号位」的候选池与重注说明都用它 —— 账本里的旧金额规则
  * （365 期：51 元 / 重注 32 号 16 元）会与页面当时展示的票面（40 元 / 重注 10 号 10 元）冲突。
  */
 const { data: prevTicketData } = await useAsyncData('recommend-prev-ticket', () =>
   api.pickPrevTicket().catch(() => null),
 )
-/** 页面上期票面（最新已开奖那一期），缺失时回退到账本 */
-const prevTicket = computed(() => prevTicketData.value?.ticket ?? null)
 
 /**
  * 三中三累计结算（只读）：按账本里带 three3 冻结项的期结算平码命中。
@@ -1479,119 +1477,6 @@ const distanceCheck = computed(() =>
   ticketCheckItems.value.find(item => item.key === 'distance-band') ?? null,
 )
 
-/**
- * 重注生肖追号（只提示：不改票面、不改金额、不进单注）。
- *
- * 现象（192 期走步，票面重注肖 = 金额最大号所属生肖）：
- *   - 重注肖「当期的开出率只有 3.6%」（7/192），也就是系统常把生肖算早了一期；
- *   - 它当期没开时，下一期开出的概率是 26/185 = 14.05%（该肖随机基准 8.16%，1.72×，z +2.9）；
- *   - 晚一期开出的那个号，开出前 50.0%（13/26）落在极寒，对照该肖 4 号的区间基准只有 34.5%；
- *     活跃 26.9%（基准 35.9%）、死区 23.1%（基准 29.6%）——**追的是极寒那一支**。
- *
- * 聚焦规则（185 期走步，每号 5 元、赔率 47）：
- *   取该肖 4 号里「漏 ≥90」的全部（多数期只有 1 个）；一个都没有时取漏最深的 1 个。
- *   → 1.16 个号/期，命中 11 次，单号 5.14%（2.5× 基准），ROI +141.6%，
- *     最长连黑 45 期，最大回撤 −240；前半 7.6% / 后半 4.3% 均正。
- * 对照：该肖 4 号全买 3.32%/号（ROI +56.1%）、只买活跃支 2.49%、只买死区支 2.59%。
- *
- * 追号窗口（185 事件 × 滞后 k 走步）：开出率不衰减（k=1 14.05%、k=3 10.87%、k=8 15.49%，
- * 基准 8.16%），但收益在 k=4 崩掉（k=1 +141.6%、k=2 +81.8%、k=3 +110.9%、k=4 仅 +3.7%），
- * 因为「漏≥90」这个筛选只能吃一次，后期买到的其实是兜底档。→ 同一注最多追 3 期。
- * 累计：追 1 期 +141.6%、追 3 期 +113.2%（机会 2.6 倍）、追 4 期 +91.6%。
- */
-const CHASE_WINDOW_MAX = 3
-const heavyChase = computed(() => {
-  const picks = result.value?.picks ?? []
-  if (!picks.length) return null
-  const heaviest = picks.reduce((best, pick) =>
-    (pick.amount ?? 0) > (best.amount ?? 0)
-      || ((pick.amount ?? 0) === (best.amount ?? 0) && Number(pick.number) < Number(best.number))
-      ? pick
-      : best)
-  const labelOf = zodiacLabelOfNumber.value
-  const zodiac = labelOf(Number(heaviest.number))
-  if (!zodiac) return null
-
-  const omissions = currentOmissions.value
-  const ticket = new Set(picks.map(pick => Number(pick.number)))
-  const members = Array.from({ length: 49 }, (_, index) => index + 1)
-    .filter(number => labelOf(number) === zodiac)
-    .map((number) => {
-      const days = omissions.get(number) ?? null
-      const zone = days == null || days >= 70 ? '极寒' : days >= 21 ? '死区' : '活跃'
-      return { number, days, zone, inTicket: ticket.has(number) }
-    })
-  const deep = members.filter(item => (item.days ?? 999) >= 90)
-  const deepest = [...members].sort((a, b) => (b.days ?? 999) - (a.days ?? 999))[0] ?? null
-  const chase = deep.length ? deep : deepest ? [deepest] : []
-
-  const rows = normalizeDraws(rawDraws.value)
-  const latest = rows[0]
-  const latestSpecial = latest ? Number(latest.special_number) : null
-  const latestZodiac = latestSpecial == null ? null : labelOf(latestSpecial)
-  const openedNow = latestZodiac === zodiac
-
-  /**
-   * 追号窗口：从最新已开奖那一期往回数，连续「票面重注肖都是这个肖、且该肖在那期没开出」的期数，
-   * 本期算第 1 期。若某一期这个肖已经开出，说明上一轮追号已命中，链在此断开、本期重新计 1。
-   *
-   * 重注肖取「页面同源实时口径」（prevTicketData.history）：与推荐页当时展示的票面一致，
-   * 不用账本里旧金额规则冻结的版本（那会把 365 期的重注算成 32 号猪，而页面是 10 号鸡）。
-   */
-  const heavyByPeriod = new Map<number, string>()
-  for (const item of prevTicketData.value?.history ?? []) {
-    // 当期建议不下注（金额全 0）时不算一次追号
-    if (!(item.heavy?.amount > 0)) continue
-    const label = item.heavy.zodiac ?? labelOf(Number(item.heavy.number))
-    if (label) heavyByPeriod.set(Number(item.period), label)
-  }
-  // 兜底：同源接口不可用时退回账本票面（旧金额规则，仅保证卡片不空）
-  if (!heavyByPeriod.size) {
-    for (const record of ledgerRecords.value?.records ?? []) {
-      const entry = (record.strategies ?? []).find(item => item.strategy === 'POLAR_HUNTER_8')
-      if (!entry?.picks?.length) continue
-      const amounts = entry.amounts ?? []
-      let bestIndex = 0
-      entry.picks.forEach((pick, index) => {
-        if (Number(amounts[index] ?? 0) > Number(amounts[bestIndex] ?? 0)) bestIndex = index
-      })
-      const label = labelOf(Number(entry.picks[bestIndex]))
-      if (label) heavyByPeriod.set(record.period, label)
-    }
-  }
-  const specialByPeriod = new Map<number, number>()
-  for (const row of rows) specialByPeriod.set(Number(row.period), Number(row.special_number))
-
-  let windowIndex = 1
-  const latestPeriod = latest ? Number(latest.period) : null
-  if (latestPeriod != null && !openedNow) {
-    for (let period = latestPeriod; period > latestPeriod - 8; period -= 1) {
-      if (heavyByPeriod.get(period) !== zodiac) break
-      const special = specialByPeriod.get(period)
-      if (special != null && labelOf(special) === zodiac) break
-      windowIndex += 1
-    }
-  }
-
-  return {
-    number: Number(heaviest.number),
-    amount: Number(heaviest.amount ?? 0),
-    zodiac,
-    /** 本期票面所属期（最新已开奖期 + 1），避免和「上期票面」混淆 */
-    targetPeriod: latest ? Number(latest.period) + 1 : null,
-    latestSpecial,
-    latestZodiac,
-    /** 重注肖在刚开的那一期已经开出（回测里这种情况当期开出率只有 3.6%，追号无意义） */
-    openedNow,
-    members,
-    chase,
-    chaseAllInTicket: chase.length > 0 && chase.every(item => item.inTicket),
-    mode: deep.length ? 'deep' as const : 'fallback' as const,
-    windowIndex,
-    windowMax: CHASE_WINDOW_MAX,
-    expired: openedNow ? false : windowIndex > CHASE_WINDOW_MAX,
-  }
-})
 
 /** 以第 refIndex 期（0 = 最新一期）为时点的各号遗漏（期数口径，0 = 该期就是它） */
 function omissionMapFromRows(rows: Array<{ special_number: number | string }>, refIndex: number) {
@@ -3573,153 +3458,6 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               </p>
             </div>
 
-            <!-- === 重注生肖追号：票面重注肖早一期 → 下一期按区间聚焦追号（只提示） === -->
-            <div
-              v-if="heavyChase"
-              class="relative overflow-hidden rounded-2xl border-2 pl-4 pr-3.5 py-3.5"
-              :class="heavyChase.openedNow
-                ? 'border-white/12 bg-white/[0.04]'
-                : heavyChase.expired
-                  ? 'border-rose-400/55 bg-gradient-to-br from-rose-500/[0.14] via-rose-500/[0.05] to-transparent shadow-[0_0_26px_-6px_rgba(251,113,133,0.55)]'
-                  : 'border-sky-300/55 bg-gradient-to-br from-sky-400/[0.16] via-sky-400/[0.05] to-transparent shadow-[0_0_30px_-6px_rgba(56,189,248,0.6)]'"
-            >
-              <span
-                class="absolute inset-y-0 left-0 w-[5px]"
-                :class="heavyChase.openedNow
-                  ? 'bg-white/15'
-                  : heavyChase.expired
-                    ? 'bg-gradient-to-b from-rose-300 via-rose-400 to-rose-600'
-                    : 'bg-gradient-to-b from-sky-200 via-sky-400 to-sky-600'"
-              />
-
-              <!-- 标题 + 结论（结论放大到主角位） -->
-              <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2">
-                    <span class="text-[19px] font-black tracking-[0.18em] text-white">重注追号</span>
-                    <span
-                      class="num rounded-md px-1.5 py-0.5 text-[12px] font-black"
-                      :class="heavyChase.expired
-                        ? 'bg-rose-400/25 text-rose-100'
-                        : 'bg-white/12 text-slate-200'"
-                    >第 {{ heavyChase.windowIndex }} / {{ heavyChase.windowMax }} 期</span>
-                  </div>
-                  <p class="mt-1 text-[12px] text-slate-400">
-                    本期<span class="num text-slate-500">（第 {{ heavyChase.targetPeriod }} 期）</span>票面重注
-                    <b class="num text-[14px] text-white">{{ pad(heavyChase.number) }}</b>
-                    <b class="text-[13px] text-slate-200">{{ heavyChase.zodiac }}</b>
-                    <span class="num text-slate-500">{{ heavyChase.amount }} 元</span>
-                    <span class="text-slate-600"> · </span>
-                    上期开
-                    <b class="num text-[14px] text-slate-200">{{ heavyChase.latestSpecial == null ? '—' : pad(heavyChase.latestSpecial) }}</b>
-                    <b class="text-[13px] text-slate-300">{{ heavyChase.latestZodiac ?? '—' }}</b>
-                  </p>
-                </div>
-
-                <!-- 巨大结论 -->
-                <div
-                  class="ml-auto rounded-xl border-2 px-4 py-2 text-right"
-                  :class="heavyChase.openedNow
-                    ? 'border-white/15 bg-white/5'
-                    : heavyChase.expired
-                      ? 'border-rose-400/60 bg-rose-500/15'
-                      : heavyChase.chaseAllInTicket
-                        ? 'border-emerald-400/55 bg-emerald-500/15'
-                        : 'border-sky-300/70 bg-sky-400/20'"
-                >
-                  <p
-                    class="text-[12px] font-black tracking-widest"
-                    :class="heavyChase.openedNow
-                      ? 'text-slate-400'
-                      : heavyChase.expired
-                        ? 'text-rose-200'
-                        : heavyChase.chaseAllInTicket ? 'text-emerald-200' : 'text-sky-200'"
-                  >{{ heavyChase.openedNow
-                    ? '不追'
-                    : heavyChase.expired
-                      ? '停追'
-                      : heavyChase.chaseAllInTicket ? '已在票面' : '本期追号' }}</p>
-                  <p
-                    v-if="!heavyChase.openedNow && !heavyChase.expired"
-                    class="num mt-0.5 text-[32px] font-black leading-none tracking-tight text-white"
-                  >{{ heavyChase.chase.map(item => pad(item.number)).join(' ') }}</p>
-                  <p
-                    v-else
-                    class="mt-1 text-[16px] font-black leading-none text-white/80"
-                  >{{ heavyChase.openedNow ? '该肖已开' : '超过 3 期' }}</p>
-                </div>
-              </div>
-
-              <!-- 该肖 4 号：区间 + 遗漏 + 是否已在票内（追号目标高亮） -->
-              <div class="mt-3 grid grid-cols-4 gap-2">
-                <div
-                  v-for="item in heavyChase.members"
-                  :key="`hc-${item.number}`"
-                  class="relative rounded-xl border-2 px-1 py-2 text-center"
-                  :class="[
-                    item.zone === '极寒' ? 'border-sky-300/50 bg-sky-300/14' : '',
-                    item.zone === '死区' ? 'border-amber-300/45 bg-amber-300/12' : '',
-                    item.zone === '活跃' ? 'border-rose-300/40 bg-rose-300/12' : '',
-                    heavyChase.chase.some(chase => chase.number === item.number)
-                      ? 'ring-2 ring-sky-200/70 ring-offset-1 ring-offset-slate-950' : '',
-                  ]"
-                >
-                  <p class="num text-[23px] font-black leading-none text-white">{{ pad(item.number) }}</p>
-                  <p class="num mt-1 text-[13px] font-black leading-none"
-                     :class="{
-                       'text-sky-200': item.zone === '极寒',
-                       'text-amber-200': item.zone === '死区',
-                       'text-rose-200': item.zone === '活跃',
-                     }"
-                  >漏 {{ item.days ?? '—' }}</p>
-                  <p class="mt-1 text-[11px] font-bold leading-none text-slate-400">
-                    {{ item.zone }}<span v-if="item.inTicket" class="text-emerald-300"> · 票内</span>
-                  </p>
-                  <span
-                    v-if="heavyChase.chase.some(chase => chase.number === item.number)"
-                    class="absolute -top-1.5 left-1/2 -translate-x-1/2 rounded bg-sky-300 px-1 text-[9px] font-black text-slate-950"
-                  >追</span>
-                </div>
-              </div>
-
-              <!-- 依据 -->
-              <div class="mt-3 grid grid-cols-3 gap-2">
-                <div class="rounded-lg bg-black/30 px-1 py-2 text-center">
-                  <p class="text-[11px] text-slate-400">重注肖晚一期开出</p>
-                  <p class="num mt-1 text-[20px] font-black leading-none text-white">14.05%</p>
-                  <p class="mt-1 text-[10px] text-slate-500">26/185 · 1.72× 基准</p>
-                </div>
-                <div class="rounded-lg bg-black/30 px-1 py-2 text-center">
-                  <p class="text-[11px] text-slate-400">追号单号命中</p>
-                  <p class="num mt-1 text-[20px] font-black leading-none text-sky-200">5.14%</p>
-                  <p class="mt-1 text-[10px] text-slate-500">2.5× 基准 2.04%</p>
-                </div>
-                <div class="rounded-lg bg-black/30 px-1 py-2 text-center">
-                  <p class="text-[11px] text-slate-400">185 期 ROI</p>
-                  <p class="num mt-1 text-[20px] font-black leading-none text-emerald-200">+141.6%</p>
-                  <p class="mt-1 text-[10px] text-slate-500">连黑 45 · 回撤 −240</p>
-                </div>
-              </div>
-
-              <p class="mt-2 text-[12px] leading-relaxed text-slate-400">
-                规则：取该肖 4 号里<b class="text-sky-200">漏 ≥90 的全部</b>（多数期只有 1 个）；一个都没有时才取漏最深的 1 个。
-                依据：晚一期开出的号有 <b class="text-sky-200">50.0%（13/26）落在极寒</b>，而该肖 4 号的区间基准只有 34.5%；
-                活跃支 26.9%（基准 35.9%）、死区支 23.1%（基准 29.6%）都低于基准，所以要聚焦的是极寒这一支。
-                <span v-if="heavyChase.mode === 'fallback'" class="text-amber-300/90">
-                  本期该肖没有漏 ≥90 的号，走的是兜底档（漏最深），历史弱于深极寒档。
-                </span>
-              </p>
-              <p class="mt-1 text-[11px] leading-relaxed text-slate-500">
-                192 期走步：重注肖当期开出率仅 3.6%（7/192），确实是「早了一期」；它当期没开时下一期 14.05%。
-                追号窗口按滞后 k 统计：开出率不衰减（k=1 14.05%、k=3 10.87%、k=8 15.49%，基准 8.16%），
-                但 ROI 在 k=4 崩掉（k=1 +141.6%、k=2 +81.8%、k=3 +110.9%、k=4 仅 +3.7%），
-                因为「漏 ≥90」这个筛选只能吃一次——所以同一注最多追 3 期。
-                票面本身不改，这一注是独立追加，命中返 235。连黑可达 45 期，属高波动小样本信号。
-              </p>
-              <p v-if="heavyChase.expired" class="mt-1 text-[12px] font-black leading-relaxed text-rose-300">
-                该肖已连追到第 {{ heavyChase.windowIndex }} 期（上限 {{ heavyChase.windowMax }}），按回测第 4 期 ROI 仅 +3.7%，建议直接放弃这一注。
-              </p>
-            </div>
 
             <!-- === 票面追号位：上期票面里「漏 90–149 最深」的那 1 个号（只提示，10 元 / 只追 1 期） === -->
             <div
@@ -5072,6 +4810,25 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 <h2 class="text-[15px] font-semibold tracking-[0.08em] text-white">财富密码</h2>
                 <span class="rounded-lg bg-aqua-400/10 px-2 py-1 text-[12px] font-medium text-aqua-200 ring-1 ring-aqua-400/25">
                   双极轮动 · {{ result.pattern_label || '8码' }} · 基础5元
+                </span>
+                <!-- 8 码策略长期战绩：逐期重算（与 /api/recommend 同引擎），只读展示 -->
+                <span
+                  v-if="prevTicketData?.main_ticket?.periods"
+                  class="inline-flex flex-wrap items-center gap-x-1.5 rounded-lg bg-white/[0.06] px-2 py-1 text-[12px] font-bold text-slate-300 ring-1 ring-white/12"
+                >
+                  <span class="text-slate-400">8 码近 {{ prevTicketData.main_ticket.periods }} 期</span>
+                  <span class="text-emerald-200">
+                    命中 {{ prevTicketData.main_ticket.hit_rate == null
+                      ? '—'
+                      : `${(prevTicketData.main_ticket.hit_rate * 100).toFixed(1)}%` }}
+                  </span>
+                  <span class="text-slate-500">
+                    （{{ prevTicketData.main_ticket.hits }}/{{ prevTicketData.main_ticket.periods }}）
+                  </span>
+                  <span class="text-slate-600">·</span>
+                  <span class="text-rose-200">最长连黑 {{ prevTicketData.main_ticket.longest_miss }} 期</span>
+                  <span class="text-slate-600">·</span>
+                  <span class="text-amber-200">当前 {{ prevTicketData.main_ticket.current_miss }} 期</span>
                 </span>
                 <span
                   v-if="result.bet_advice"

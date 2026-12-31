@@ -908,6 +908,15 @@ export interface PrevTicketResult {
   ticket?: PrevTicketItem
   /** 最近几期，最新在前 */
   history: PrevTicketItem[]
+  /** 主票面（8 码策略）近 N 期命中率与连黑：逐期重算，只读 */
+  main_ticket?: {
+    periods: number
+    hits: number
+    hit_rate: number | null
+    current_miss: number
+    longest_miss: number
+    note?: string
+  }
   note?: string
 }
 

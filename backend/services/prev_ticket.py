@@ -21,6 +21,7 @@ from services import forward_ledger as FL
 from services.mark_six import zodiac_label, zodiac_of
 
 DEFAULT_LOOKBACK = 6
+DEFAULT_STATS_LIMIT = 200
 
 
 def _zodiac_of(number: int, draw_date: str | None) -> str | None:
@@ -98,6 +99,7 @@ def report(
         "available": True,
         "ticket": tickets[0],
         "history": tickets,
+        "main_ticket": _main_ticket_stats(ordered, settings),
         "note": (
             "用与 /api/recommend 相同的引擎与设置按当期可用前缀重算，"
             "可能与前瞻账本里冻结时的旧金额规则票面不同；只读展示。"
@@ -105,4 +107,48 @@ def report(
     }
 
 
-__all__ = ["DEFAULT_LOOKBACK", "report"]
+def _main_ticket_stats(
+    ordered: Sequence[Mapping[str, Any]],
+    settings: Mapping[str, Any],
+    limit: int = DEFAULT_STATS_LIMIT,
+) -> dict[str, Any]:
+    """主票面（8 码策略）近若干期的命中率与连黑：逐期按可用前缀重算票面再比对特码。"""
+    start = max(2, len(ordered) - limit)
+    flags: list[bool] = []
+    for index in range(start, len(ordered)):
+        row = ordered[index]
+        try:
+            result = FL.hunter_strategy(ordered[:index], settings, row["period"])
+        except Exception:  # pragma: no cover - 历史不足等罕见情况
+            continue
+        picks = {int(n) for n in (result.get("picks") or [])}
+        if not picks:
+            continue
+        flags.append(int(row["special_number"]) in picks)
+    if not flags:
+        return {"periods": 0, "hits": 0, "hit_rate": None, "current_miss": 0, "longest_miss": 0}
+
+    hits = sum(1 for flag in flags if flag)
+    current = longest = run = 0
+    for flag in flags:
+        if flag:
+            run = 0
+        else:
+            run += 1
+            longest = max(longest, run)
+    # 当前连黑 = 末尾连续未中次数
+    for flag in reversed(flags):
+        if flag:
+            break
+        current += 1
+    return {
+        "periods": len(flags),
+        "hits": hits,
+        "hit_rate": round(hits / len(flags), 4),
+        "current_miss": current,
+        "longest_miss": longest,
+        "note": "主票面 = 每期 8 码（与 /api/recommend 同引擎）；近 N 期逐期重算，只读展示。",
+    }
+
+
+__all__ = ["DEFAULT_LOOKBACK", "DEFAULT_STATS_LIMIT", "report"]
