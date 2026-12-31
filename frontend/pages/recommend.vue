@@ -1310,23 +1310,32 @@ function isThinSampleZodiac(row: { count30: number, count10: number }): boolean 
 }
 
 /**
- * 生肖遗漏带（292 期走步回测定口径，只提示、不改选号与金额）：
- *   rebound 回补带 = 漏 20–25（主信号）：命中 16.20%（基准 8.22%，lift 1.97，z +4.27；
- *     按期聚合 35/262 = 13.36% vs 6.78%，z +4.42；分半 15.0% / 17.2% 均成立，
- *     55 个长度 6 的连续带扫描第一，Bonferroni 校正后仍显著。约 41% 的期无信号）。
- *   near30 = 漏 26–35（观察）：带内 12.03%、lift 1.47、z +1.63，不显著且样本少（25 已并入回补带）。
- *   near10 = 漏 8–13（降级）：带内 9.17%、lift 1.10、z +0.81，无显著优势，
- *     只保留灰色文字记录位置，不再给顶部变色线。
+ * 生肖遗漏带（296 期回测口径，只提示、不改选号与金额）：
+ *   rebound 回补带 = 漏 21–23（主信号）：单肖口径 21/115 = 18.26%（基准 8.22%，lift 2.22，z +3.92）；
+ *     按期聚合 21/99 = 21.21%（期望 9.54%，z +3.95）；打乱序列置换检验 p≈0.02；
+ *     分半 11.3% / 14.9% 方向一致。约 62% 的期无信号。
+ *     注意：20–30 整段都偏高，31 起才衰减到随机——
+ *       20–24 = 15.76%（z +3.91）、25–30 = 14.58%（z +2.30）、31–40 = 6.56%（−0.46）、41+ = 8.33%。
+ *   near30 = 漏 26–35（观察）：合计 lift 1.47、z +1.63，不显著且样本少。
+ *   near10 = 漏 8–13（降级）：lift 1.10，无显著优势，只保留灰色文字记录位置。
  */
 function nearGapBand(row: { gap: number }): 'rebound' | 'near10' | 'near30' | null {
-  if (row.gap >= 20 && row.gap <= 25) return 'rebound'
+  if (row.gap >= 21 && row.gap <= 23) return 'rebound'
   if (row.gap >= 8 && row.gap <= 13) return 'near10'
   if (row.gap >= 26 && row.gap <= 35) return 'near30'
   return null
 }
 
 /**
- * 回补带独立高亮区：当前落在漏 20–25 的生肖及其全部号码。
+ * 已错过回补窗口：漏 ≥24 说明它已经完整穿过 21–23 而没开（定义上必然成立）。
+ * 砖块变灰、角标写「已错过」，避免误以为它还在有效窗口里。
+ */
+function isMissedWindow(row: { gap: number }): boolean {
+  return row.gap >= 24
+}
+
+/**
+ * 回补带独立高亮区：当前落在漏 21–23 的生肖及其全部号码。
  * 与砖塔上的「回补」角标同源同口径，单独成块是因为砖塔有 12 块、主信号容易被淹没。
  */
 const reboundBandZodiacs = computed(() => {
@@ -4022,7 +4031,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   悬停砖块看具体次数 ·
                   回测：↓ 组下期开出率 8.78% ≈ 随机 8.42%，只作窗口提示
                 </p>
-                <!-- 回补带 · 漏 20–25：独立高亮区（唯一经回测验证的生肖轮转信号） -->
+                <!-- 回补带 · 漏 21–23：独立高亮区（唯一经回测验证的生肖轮转信号） -->
                 <div
                   v-if="zodiacMatrix"
                   class="mt-2 rounded-xl border-2 px-3 py-2.5"
@@ -4031,12 +4040,12 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     : 'border-slate-600/40 bg-white/[0.03]'"
                 >
                   <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span class="text-[13px] font-black tracking-wider text-white">回补带 · 漏 20–25</span>
+                    <span class="text-[13px] font-black tracking-wider text-white">回补带 · 漏 21–23</span>
                     <span class="rounded border border-amber-300/50 bg-amber-300/15 px-1.5 py-0.5 text-[10px] font-black text-amber-200">
                       主信号 · 唯一验证过的生肖轮转
                     </span>
                     <span class="num text-[11px] text-slate-400">
-                      命中 16.2% / 基准 8.2% = <b class="text-amber-200">2.0×</b> · z +4.4 · 分半均成立
+                      命中 18.3% / 基准 8.2% = <b class="text-amber-200">2.2×</b> · z +3.9 · 置换 p≈0.02
                     </span>
                   </div>
 
@@ -4066,12 +4075,13 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     </div>
                   </div>
                   <p v-else class="mt-1.5 text-[12px] text-slate-400">
-                    本期<b class="text-slate-300">没有</b>生肖落在漏 20–25（约 41% 的期都如此，空仓是常态）
+                    本期<b class="text-slate-300">没有</b>生肖落在漏 21–23（约 62% 的期都如此，空仓是常态）
                   </p>
 
                   <p class="mt-1.5 text-[10px] leading-snug text-slate-500">
-                    口径：292 期走步——该生肖上期开出时遗漏 20–25 期，下期再开 35/216 = 16.2%（基准 8.2%）；按期聚合 35/262 = 13.4%，z +4.4；分半 15.0% / 17.2% 均成立。
-                    整肖买（4–5 号 × 5 元）约 17 元/期、命中返 235、EV ≈ +17 元。只提示，不加注、不改票面。
+                    口径：296 期——单肖 21/115 = 18.3%（基准 8.2%），按期聚合 21/99 = 21.2%（期望 9.5%，z +3.95）；
+                    分半 11.3% / 14.9% 方向一致，打乱序列置换检验 p≈0.02。20–30 整段都偏高（20–24 15.8%、25–30 14.6%，z +2.3），31 起衰减到随机（31–40 仅 6.6%）。
+                    整肖买（4–5 号 × 5 元）约 17 元/期、命中返 235、EV ≈ +20 元。只提示，不加注、不改票面。
                   </p>
                 </div>
                 <div class="mt-2 flex flex-col items-center gap-1">
@@ -4093,11 +4103,14 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                               ? 'ring-2 ring-amber-300/80'
                               : (level === 0 ? 'ring-1 ring-emerald-300/70' : '')),
                         isOverheatedZodiac(item) ? 'border-dashed opacity-45' : '',
+                        isMissedWindow(item) ? 'opacity-40 saturate-50' : '',
                         item.gap === 2 ? 'ring-1 ring-rose-400/70' : '',
-                        nearGapBand(item) === 'rebound' ? 'border-t-[3px] border-t-amber-300' : '',
+                        nearGapBand(item) === 'rebound'
+                          ? 'border-t-[3px] border-t-amber-300 shadow-[0_0_0_2px_rgba(252,211,77,0.6),0_0_12px_rgba(252,211,77,0.35)]'
+                          : '',
                         nearGapBand(item) === 'near30' ? 'border-t-2 border-t-violet-300/70' : '',
                       ]"
-                      :title="`近30期第${item.rank30}名（${item.count30}次）· 近10期第${item.rank10}名（${item.count10}次）· 遗漏 ${item.gap} 期${item.gap === 2 ? '（漏2避：历史 0.42×）' : ''}${nearGapBand(item) === 'rebound' ? '（漏 20–25 · 生肖回补带：262 期走步命中 16.2%，基准 8.2%，约 2 倍，z +4.4；只提示不加注）' : nearGapBand(item) === 'near10' ? '（漏 8–13：回测 lift 1.10，无显著优势，仅记录位置）' : nearGapBand(item) === 'near30' ? '（漏 26–35：回测 lift 1.47，z +1.63，样本少，仅观察）' : ''} · ${item.tip30} · ${item.tip10} · 点击查看该生肖号码`"
+                      :title="`近30期第${item.rank30}名（${item.count30}次）· 近10期第${item.rank10}名（${item.count10}次）· 遗漏 ${item.gap} 期${item.gap === 2 ? '（漏2避：历史 0.42×）' : ''}${nearGapBand(item) === 'rebound' ? '（漏 21–23 · 生肖回补窗口：296 期单肖 18.3%，基准 8.2%，约 2.2 倍，z +3.9；只提示不加注）' : nearGapBand(item) === 'near10' ? '（漏 8–13：回测 lift 1.10，无显著优势，仅记录位置）' : nearGapBand(item) === 'near30' ? '（漏 26–35：回测 lift 1.47，z +1.63，样本少，仅观察）' : ''}${isMissedWindow(item) ? '（已错过漏 21–23 回补窗口：穿过窗口未开，本窗口作废，只作记录）' : ''} · ${item.tip30} · ${item.tip10} · 点击查看该生肖号码`"
                       @click="toggleZodiac(item.label)"
                     >
                       <div class="text-[13px] font-black leading-tight">{{ item.label }}</div>
@@ -4113,7 +4126,8 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                           : nearGapBand(item) === 'near30' ? 'font-black text-violet-300' : 'opacity-60'"
                       >
                         漏{{ item.gap }}
-                        <span v-if="item.gap === 2" class="ml-0.5 font-black text-rose-300">避</span>
+                        <span v-if="isMissedWindow(item)" class="ml-0.5 text-slate-400">已错过</span>
+                        <span v-else-if="item.gap === 2" class="ml-0.5 font-black text-rose-300">避</span>
                         <span v-else-if="nearGapBand(item) === 'rebound'" class="ml-0.5 font-black text-amber-300">回补</span>
                         <span v-else-if="isWatchZodiac(item)" class="ml-0.5 font-black text-sky-300">观</span>
                         <span v-else-if="isThinSampleZodiac(item)" class="ml-0.5 text-slate-400">样本少</span>
@@ -4124,7 +4138,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   </div>
                 </div>
                 <p class="mt-1 text-center text-[11px] leading-snug text-slate-500">
-                  金圈 = 重炮生肖（次期再现 24/168 = 14.3%，基准 8.5%，只作关注）· 红圈+避 = 遗漏 2 期（上上期开过、上期断档，次期命中仅 0.42×，避）· <b class="text-amber-300">顶部粗琥珀线+回补 = 漏 20–25 期 · 生肖回补带（主信号：262 期走步命中 16.2%，基准 8.2%，约 2 倍，z +4.4，分半均成立；约 41% 的期无信号，只提示不加注）</b>· 顶部紫线+近30 = 漏 26–35 期（lift 1.47，z +1.63，样本少，仅观察）· 灰字近10 = 漏 8–13 期（lift 1.10，无显著优势，已降级为仅记录位置）· 虚化 = 4/2 过热（0.34×，避）· 观 = 1/0 淡出（10.78%，lift 1.31，仅小额）· 样本少 = 4/0、5/0（29 / 7 次，方向对但不可据此下注）· 点砖块 = 联动上方「生肖」筛选
+                  金圈 = 重炮生肖（次期再现 24/168 = 14.3%，基准 8.5%，只作关注）· 红圈+避 = 遗漏 2 期（上上期开过、上期断档，次期命中仅 0.42×，避）· <b class="text-amber-300">顶部粗琥珀线+回补 = 漏 21–23 期 · 生肖回补窗口（主信号：296 期单肖 21/115 = 18.3%，基准 8.2%，约 2.2 倍，z +3.9，置换 p≈0.02；约 62% 的期无信号，只提示不加注）</b>· 顶部紫线+近30 = 漏 26–35 期（lift 1.47，z +1.63，样本少，仅观察）· <b class="text-slate-300">灰字已错过 = 漏 ≥24，说明它已整段穿过 21–23 没开，本窗口作废</b> · 灰字近10 = 漏 8–13 期（lift 1.10，无显著优势，已降级为仅记录位置）· 虚化 = 4/2 过热（0.34×，避）· 观 = 1/0 淡出（10.78%，lift 1.31，仅小额）· 样本少 = 4/0、5/0（29 / 7 次，方向对但不可据此下注）· 点砖块 = 联动上方「生肖」筛选
                 </p>
 
                 <!-- 回抽号码明细（绿底 = 已在票内） -->
