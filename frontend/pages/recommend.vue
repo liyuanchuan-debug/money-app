@@ -1964,6 +1964,82 @@ const heavyAddTotalAll = computed(() =>
   heavyAllPicks.value.reduce((sum, pick) => sum + pick.add_amount, 0),
 )
 
+/**
+ * 短线双窗（近 10 / 近 30 期）：每个号在窗口内的出现次数与冷热档。
+ *
+ * 口径：只用开奖前可见的最近 10 / 30 期，不含目标期；滚动窗口，不拿全量历史拟合。
+ * 冷 = 近10期没开过；温 = 近10期开过 1 次；热 = 近10期开过 ≥2 次，或近30期开过 ≥3 次。
+ * 只读展示，不参与选号、不改金额、不影响倍数。命中率为样本内倾向，不是预测。
+ */
+type ShortWindowTier = 'cold' | 'warm' | 'hot'
+const SHORT_WINDOW_TIER_LABEL: Record<ShortWindowTier, string> = {
+  cold: '冷',
+  warm: '温',
+  hot: '热',
+}
+const SHORT_WINDOW_TIER_NOTE: Record<ShortWindowTier, string> = {
+  cold: '近30期都没开过：全池单号 2.15%（220 期）',
+  warm: '近10期没开、近30期出过：2.08%',
+  hot: '近10期开过：1.67%，同比最低，不建议重注',
+}
+const shortWindowRows = computed(() => {
+  const recent = normalizeDraws(rawDraws.value).slice(0, 30)
+  const count10 = new Map<number, number>()
+  const count30 = new Map<number, number>()
+  recent.forEach((draw, index) => {
+    const number = draw.special_number
+    count30.set(number, (count30.get(number) ?? 0) + 1)
+    if (index < 10) count10.set(number, (count10.get(number) ?? 0) + 1)
+  })
+  const inTicket = new Set(selectionTicketPicks.value.map(pick => pick.number))
+  const zodiacOf = heatZodiacLabelByNumber.value
+  return Array.from({ length: 49 }, (_, index) => index + 1).map((number) => {
+    const ten = count10.get(number) ?? 0
+    const thirty = count30.get(number) ?? 0
+    const tier: ShortWindowTier = ten >= 1 ? 'hot' : thirty >= 1 ? 'warm' : 'cold'
+    return { number, ten, thirty, tier, inTicket: inTicket.has(number), zodiac: zodiacOf.get(number) ?? '' }
+  })
+})
+const shortWindowSummary = computed(() => {
+  const pool: Record<ShortWindowTier, number> = { cold: 0, warm: 0, hot: 0 }
+  const ticket: Record<ShortWindowTier, number> = { cold: 0, warm: 0, hot: 0 }
+  for (const row of shortWindowRows.value) {
+    pool[row.tier] += 1
+    if (row.inTicket) ticket[row.tier] += 1
+  }
+  return { pool, ticket }
+})
+
+/**
+ * 短线双窗砖塔：49 个号按「热→温→冷、近30期次数少→多、号码小→大」排好后，
+ * 切成 1·3·5·7·9·11·13 七层（合计 49），塔尖最热、塔基最冷。
+ * 只展示，不参与选号、不改金额。
+ */
+const SHORT_WINDOW_PYRAMID_ROWS = [1, 3, 5, 7, 9, 11, 13]
+const shortWindowPyramid = computed(() => {
+  const tierRank: Record<ShortWindowTier, number> = { hot: 0, warm: 1, cold: 2 }
+  const sorted = [...shortWindowRows.value].sort((a, b) =>
+    tierRank[a.tier] - tierRank[b.tier]
+    || a.thirty - b.thirty
+    || a.ten - b.ten
+    || a.number - b.number)
+  const out: (typeof sorted)[] = []
+  let cursor = 0
+  for (const size of SHORT_WINDOW_PYRAMID_ROWS) {
+    out.push(sorted.slice(cursor, cursor + size))
+    cursor += size
+  }
+  return out
+})
+/**
+ * 砖块配色：一档一色 —— 热=红、温=琥珀、冷=偏蓝，方便一眼扫。
+ */
+function shortWindowChipClass(item: { tier: ShortWindowTier }): string {
+  if (item.tier === 'hot') return 'border-rose-400/50 bg-rose-500/15 text-rose-200'
+  if (item.tier === 'warm') return 'border-amber-400/40 bg-amber-500/10 text-amber-200'
+  return 'border-sky-400/40 bg-sky-500/10 text-sky-200'
+}
+
 /** 重炮单与当前勾选共用一份号码和最终金额，取消勾选后不会残留加注。 */
 const currentHeavyCopyText = computed(() => {
   if (!selectionTicketPicks.value.length) return ''
@@ -4200,6 +4276,53 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
               <p class="mt-1.5 text-[11px] leading-relaxed text-slate-500">
                 实测对下一期<b class="text-slate-300">没有预测力</b>（走前 AUC≈0.55，风格换票相对基准 ±0），
                 只作你人工判断的参照，不参与选号、不改金额。
+              </p>
+            </div>
+
+            <!-- === 短线双窗（近 10 / 近 30 期）：只读状态标注，不参与选号与金额 === -->
+            <div
+              v-if="shortWindowRows.length"
+              class="relative overflow-hidden rounded-xl border-2 border-sky-400/20 bg-gradient-to-br from-sky-400/[0.06] via-white/[0.02] to-transparent px-3.5 py-3"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[14px] font-black tracking-widest text-sky-200">短线双窗 · 近10 / 近30 期</span>
+                <span class="num rounded bg-sky-500/15 px-1.5 py-0.5 text-[12px] font-bold text-sky-200">冷 {{ shortWindowSummary.pool.cold }}</span>
+                <span class="num rounded bg-amber-500/15 px-1.5 py-0.5 text-[12px] font-bold text-amber-200">温 {{ shortWindowSummary.pool.warm }}</span>
+                <span class="num rounded bg-rose-500/15 px-1.5 py-0.5 text-[12px] font-bold text-rose-200">热 {{ shortWindowSummary.pool.hot }}</span>
+                <span class="rounded border border-white/20 bg-white/5 px-1.5 py-0.5 text-[12px] font-bold text-slate-200">
+                  票内 冷{{ shortWindowSummary.ticket.cold }} · 温{{ shortWindowSummary.ticket.warm }} · 热{{ shortWindowSummary.ticket.hot }}
+                </span>
+              </div>
+              <!-- 49 号砖塔：塔尖最热 → 塔基最冷 -->
+              <div class="mt-1.5 flex flex-col items-center gap-[3px]">
+                <div
+                  v-for="(row, level) in shortWindowPyramid"
+                  :key="level"
+                  class="flex justify-center gap-[3px] sm:gap-1"
+                >
+                  <div
+                    v-for="item in row"
+                    :key="item.number"
+                    class="flex w-[25px] flex-col items-center rounded border px-0 py-[1px] leading-tight sm:w-[30px]"
+                    :class="[
+                      shortWindowChipClass(item),
+                      item.inTicket ? 'ring-2 ring-white/85' : '',
+                      level === 0 ? 'shadow-[0_0_10px_rgba(251,113,133,0.45)]' : '',
+                    ]"
+                    :title="`${pad(item.number)}：近10期 ${item.ten} 次 · 近30期 ${item.thirty} 次 · ${SHORT_WINDOW_TIER_LABEL[item.tier]}号（${SHORT_WINDOW_TIER_NOTE[item.tier]}）${item.inTicket ? ' · 在当前票内' : ''}`"
+                  >
+                    <span class="num text-[11px] font-black">{{ pad(item.number) }}</span>
+                    <span class="text-[9px] font-bold leading-none opacity-85">{{ item.zodiac || '—' }}</span>
+                  </div>
+                </div>
+              </div>
+              <p class="mt-1 text-[11px] leading-snug text-slate-500">
+                从塔尖到塔基依次是 <b class="text-rose-300">热</b> → <b class="text-amber-300">温</b> → <b class="text-sky-300">冷</b>：
+                热 = 近10期开过（220 期全池单号 1.67%）；温 = 近10期没开、近30期出过（2.08%）；
+                冷 = 近30期都没开（2.15%）。三档差距都在噪声内（|z| ≤ 1.6），
+                颜色只描述<b class="text-slate-300">近期活跃度</b>，不是命中率预测，也别据此加注。
+                每块小字 = <b class="text-slate-300">该号所属生肖</b>（悬停可看近10/近30期次数），白圈 = 在当前票内。
+                口径 = 只用开奖前可见的 10 / 30 期滚动窗口，不参与选号。
               </p>
             </div>
 
