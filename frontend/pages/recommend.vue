@@ -1941,11 +1941,27 @@ const selectionTicketPicks = computed(() => {
   })
 })
 
-const heavyTicketPicks = computed(() =>
+/** 票上全部重炮（加注 > 0 且有标签） */
+const heavyAllPicks = computed(() =>
   selectionTicketPicks.value.filter(pick => pick.add_amount > 0 && pick.heavy_label),
 )
+/** 重炮加注卡只留**金额最大**的一个（同额取加注更多，再同则取小号），不再并列展示 */
+const heavyTicketPicks = computed(() => {
+  const list = heavyAllPicks.value
+  if (list.length <= 1) return list
+  const top = list.reduce((best, pick) => {
+    if (pick.amount !== best.amount) return pick.amount > best.amount ? pick : best
+    if (pick.add_amount !== best.add_amount) return pick.add_amount > best.add_amount ? pick : best
+    return pick.number < best.number ? pick : best
+  })
+  return [top]
+})
 const heavyAddTotal = computed(() =>
   heavyTicketPicks.value.reduce((sum, pick) => sum + pick.add_amount, 0),
+)
+/** 票上**全部**重炮的加注合计（重炮卡只展示最大的一个，但钱还是这张票的总加注） */
+const heavyAddTotalAll = computed(() =>
+  heavyAllPicks.value.reduce((sum, pick) => sum + pick.add_amount, 0),
 )
 
 /** 重炮单与当前勾选共用一份号码和最终金额，取消勾选后不会残留加注。 */
@@ -1959,6 +1975,9 @@ const currentHeavyCopyText = computed(() => {
   if (heavyTicketPicks.value.length) {
     for (const pick of heavyTicketPicks.value) {
       lines.push(`${pad(pick.number)}（${pick.heavy_label}）再加${pick.add_amount}元，单压${pick.amount}元；`)
+    }
+    if (heavyAllPicks.value.length > 1) {
+      lines.push(`另有${heavyAllPicks.value.length - 1}注重炮已计入各自单压金额，合计加注${heavyAddTotalAll.value}元；`)
     }
   } else {
     lines.push('本期无合格重炮，不加注；')
@@ -4105,13 +4124,12 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                               : (level === 0 ? 'ring-1 ring-emerald-300/70' : '')),
                         isOverheatedZodiac(item) ? 'border-dashed opacity-45' : '',
                         isMissedWindow(item) ? 'opacity-40 saturate-50' : '',
-                        item.gap === 2 ? 'ring-1 ring-rose-400/70' : '',
                         nearGapBand(item) === 'rebound'
                           ? 'border-t-[3px] border-t-amber-300 shadow-[0_0_0_2px_rgba(252,211,77,0.6),0_0_12px_rgba(252,211,77,0.35)]'
                           : '',
                         nearGapBand(item) === 'near30' ? 'border-t-2 border-t-violet-300/70' : '',
                       ]"
-                      :title="`近30期第${item.rank30}名（${item.count30}次）· 近10期第${item.rank10}名（${item.count10}次）· 遗漏 ${item.gap} 期${item.gap === 2 ? '（漏2避：历史 0.42×）' : ''}${nearGapBand(item) === 'rebound' ? '（漏 21–23 · 生肖回补窗口：296 期单肖 18.3%，基准 8.2%，约 2.2 倍，z +3.9；只提示不加注）' : nearGapBand(item) === 'near10' ? '（漏 8–13：回测 lift 1.10，无显著优势，仅记录位置）' : nearGapBand(item) === 'near30' ? '（漏 26–35：回测 lift 1.47，z +1.63，样本少，仅观察）' : ''}${isMissedWindow(item) ? '（已错过漏 21–23 回补窗口：穿过窗口未开，本窗口作废，只作记录）' : ''} · ${item.tip30} · ${item.tip10} · 点击查看该生肖号码`"
+                      :title="`近30期第${item.rank30}名（${item.count30}次）· 近10期第${item.rank10}名（${item.count10}次）· 遗漏 ${item.gap} 期${nearGapBand(item) === 'rebound' ? '（漏 21–23 · 生肖回补窗口：296 期单肖 18.3%，基准 8.2%，约 2.2 倍，z +3.9；只提示不加注）' : nearGapBand(item) === 'near10' ? '（漏 8–13：回测 lift 1.10，无显著优势，仅记录位置）' : nearGapBand(item) === 'near30' ? '（漏 26–35：回测 lift 1.47，z +1.63，样本少，仅观察）' : ''}${isMissedWindow(item) ? '（已错过漏 21–23 回补窗口：穿过窗口未开，本窗口作废，只作记录）' : ''} · ${item.tip30} · ${item.tip10} · 点击查看该生肖号码`"
                       @click="toggleZodiac(item.label)"
                     >
                       <div class="text-[13px] font-black leading-tight">{{ item.label }}</div>
@@ -4128,7 +4146,6 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                       >
                         漏{{ item.gap }}
                         <span v-if="isMissedWindow(item)" class="ml-0.5 text-slate-400">已错过</span>
-                        <span v-else-if="item.gap === 2" class="ml-0.5 font-black text-rose-300">避</span>
                         <span v-else-if="nearGapBand(item) === 'rebound'" class="ml-0.5 font-black text-amber-300">回补</span>
                         <span v-else-if="isWatchZodiac(item)" class="ml-0.5 font-black text-sky-300">观</span>
                         <span v-else-if="isThinSampleZodiac(item)" class="ml-0.5 text-slate-400">样本少</span>
@@ -4139,7 +4156,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   </div>
                 </div>
                 <p class="mt-1 text-center text-[11px] leading-snug text-slate-500">
-                  金圈 = 重炮生肖（次期再现 24/168 = 14.3%，基准 8.5%，只作关注）· 红圈+避 = 遗漏 2 期（上上期开过、上期断档，次期命中仅 0.42×，避）· <b class="text-amber-300">顶部粗琥珀线+回补 = 漏 21–23 期 · 生肖回补窗口（主信号：296 期单肖 21/115 = 18.3%，基准 8.2%，约 2.2 倍，z +3.9，置换 p≈0.02；约 62% 的期无信号，只提示不加注）</b>· 顶部紫线+近30 = 漏 26–35 期（lift 1.47，z +1.63，样本少，仅观察）· <b class="text-slate-300">灰字已错过 = 漏 ≥24，说明它已整段穿过 21–23 没开，本窗口作废</b> · 灰字近10 = 漏 8–13 期（lift 1.10，无显著优势，已降级为仅记录位置）· 虚化 = 4/2 过热（0.34×，避）· 观 = 1/0 淡出（10.78%，lift 1.31，仅小额）· 样本少 = 4/0、5/0（29 / 7 次，方向对但不可据此下注）· 点砖块 = 联动上方「生肖」筛选
+                  金圈 = 重炮生肖（次期再现 24/168 = 14.3%，基准 8.5%，只作关注）· <b class="text-amber-300">顶部粗琥珀线+回补 = 漏 21–23 期 · 生肖回补窗口（主信号：296 期单肖 21/115 = 18.3%，基准 8.2%，约 2.2 倍，z +3.9，置换 p≈0.02；约 62% 的期无信号，只提示不加注）</b>· 顶部紫线+近30 = 漏 26–35 期（lift 1.47，z +1.63，样本少，仅观察）· <b class="text-slate-300">灰字已错过 = 漏 ≥24，说明它已整段穿过 21–23 没开，本窗口作废</b> · 灰字近10 = 漏 8–13 期（lift 1.10，无显著优势，已降级为仅记录位置）· 虚化 = 4/2 过热（0.34×，避）· 观 = 1/0 淡出（10.78%，lift 1.31，仅小额）· 样本少 = 4/0、5/0（29 / 7 次，方向对但不可据此下注）· 点砖块 = 联动上方「生肖」筛选
                 </p>
 
                 <!-- 回抽号码明细（绿底 = 已在票内） -->
@@ -5602,7 +5619,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     <span class="text-xs font-black tracking-widest text-emerald-200">平推 · DEFENSE</span>
                     <span class="rounded border border-emerald-400/40 bg-emerald-500/10 px-1.5 py-0.5 text-[12px] font-bold text-emerald-300">合计 ¥{{ defenseStake }} × {{ defensePicks.length }} 注</span>
                     <span v-if="isHalfStake" class="rounded border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-[12px] font-black text-amber-300">半注</span>
-                    <span v-if="heavyAddTotal" class="ml-auto rounded border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-[12px] font-bold text-amber-300">⚡ 重炮 +¥{{ heavyAddTotal }}</span>
+                    <span v-if="heavyAddTotalAll" class="ml-auto rounded border border-amber-400/40 bg-amber-500/10 px-1.5 py-0.5 text-[12px] font-bold text-amber-300">⚡ 重炮 +¥{{ heavyAddTotalAll }}</span>
                   </div>
                   <div class="grid gap-2 sm:grid-cols-2">
                     <div
@@ -5668,12 +5685,13 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                     <span class="text-sm">🎯</span>
                     <span class="text-[12px] font-black tracking-wider text-amber-200">重炮加注卡</span>
                     <span class="rounded bg-amber-500/20 px-1.5 py-0.5 text-[12px] font-black text-amber-300">+¥{{ heavyAddTotal }}</span>
+                    <span v-if="heavyAllPicks.length > 1" class="text-[11px] text-slate-500">共 {{ heavyAllPicks.length }} 注 · 只列最大</span>
                   </div>
                   <GlassButton size="sm" variant="ghost" class="!h-7 !text-[12px]" @click="copyHeavyTicket">
                     {{ copied && copiedSource === 'heavy' ? '已复制 ✓' : '复制' }}
                   </GlassButton>
                 </div>
-                <div class="grid gap-2 sm:grid-cols-2">
+                <div class="grid gap-2">
                   <div v-for="pick in heavyTicketPicks" :key="pick.number" class="pick-card pick-card-amber relative overflow-hidden rounded-xl border border-amber-400/40 bg-gradient-to-br from-amber-500/10 via-slate-900/50 to-amber-600/[0.05] p-2.5 shadow-[0_0_15px_rgba(251,191,36,0.15)]">
                     <div class="pointer-events-none absolute -right-3 -top-3 h-12 w-12 rounded-full bg-amber-400/20 blur-xl" />
                     <div class="relative flex items-center gap-2">
