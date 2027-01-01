@@ -18,6 +18,7 @@ import {
 } from '~/composables/useApi'
 import { normalizeDraws, periodText, scopeLabel, zodiacText } from '~/composables/useDraws'
 import { STATS_SAMPLE_LIMIT_OPTIONS } from '~/composables/useStats'
+import { displayPeriodText } from '~/utils/periodDisplay'
 import { omissionPeriods, omissionZone } from '~/utils/specialOmission'
 import { buildTicketCheck } from '~/utils/ticketCheck'
 import {
@@ -1707,8 +1708,8 @@ const latestSampleNumber = computed(
 
 /** 本池最新一期期号 + 开奖日（开奖大球下方展示，明确是哪一期） */
 const latestPeriodLabel = computed(() => {
-  const period = normalizeDraws(rawDraws.value)[0]?.period
-  return period === null || period === undefined ? '' : `第 ${period} 期`
+  const latest = normalizeDraws(rawDraws.value)[0]
+  return latest ? periodText(latest) : ''
 })
 const latestDateLabel = computed(
   () => normalizeDraws(rawDraws.value)[0]?.draw_date ?? '',
@@ -4608,7 +4609,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   class="flex flex-wrap items-center justify-center gap-2 sm:justify-start"
                 >
                   <StatChip tone="emerald" size="sm" dot>
-                    模拟买入 · 第{{ result.adopted_round.period }}期 · 模拟成本
+                    模拟买入 · {{ displayPeriodText(result.adopted_round.period, latestDateLabel) }} · 模拟成本
                     {{ result.adopted_round.cost }}元 · 赔率 {{ result.adopted_round.odds }}
                   </StatChip>
                   <p class="w-full text-[12px] leading-relaxed text-slate-500 sm:w-auto">

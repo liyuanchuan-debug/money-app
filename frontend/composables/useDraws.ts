@@ -12,6 +12,8 @@
  * 任何统计展示都必须带上 scopeLabel(n)，禁止升格成越界口径。
  * ========================================================================== */
 
+import { displayPeriodText } from '~/utils/periodDisplay'
+
 export interface NormalizedDraw {
   id: number | null
   /** YYYY-MM-DD；拿不到时为空串 */
@@ -122,9 +124,9 @@ export function scopeLabel(sampleSize: number): string {
   return `本池已导入 ${size} 期数据内`
 }
 
-/** 期号展示：第 269 期；拿不到期号时退化成日期或占位符 */
+/** 期号展示：第 269 期；跨年重置的年份显示为「2027 第 1 期」（见 utils/periodDisplay） */
 export function periodText(draw: NormalizedDraw | null | undefined): string {
   if (!draw) return '—'
-  if (draw.period !== null) return `第 ${draw.period} 期`
+  if (draw.period !== null) return displayPeriodText(draw.period, draw.draw_date)
   return draw.draw_date || '—'
 }
