@@ -648,10 +648,16 @@ def generate_recommendation(
     # ========== 同尾降权（回测用）：同尾连开 6.9%，低于随机 10% ==========
     tail_avoid = int(latest_number) % 10 if tail_filter else None
 
-    # ========== 避热肖（回测用）：近10期最热生肖下期命中仅3.0%（期望8.4%） ==========
+    # ========== 避热肖（回测用）：仅「近10期出现 ≥3 次且唯一最热」才降权 ==========
+    # 237 期回测：最热肖整体命中 7.17%（期望 8.49%，lift 0.84，z −0.73，不显著）；
+    # 拆开看只有出现 ≥3 次时才是 1.47%（68 期，lift 0.17，z −2.11）；
+    # 出现 ≤2 次时反而是 9.64%（166 期，lift 1.14），高于随机，不该降权。
+    # 并列最热（多个肖次数相同）不降权 —— 没有真正的「最热」。
+    HOT_ZODIAC_MIN_COUNT = 3
     avoid_numbers: set[int] | None = None
     hot_zodiac_label = ""
     hot_zodiac_numbers: list[int] = []
+    _hot_zodiac_count = 0
     if hot_zodiac_filter and zodiac_map:
         recent10 = ([int(latest_number)] + _pn)[:10]
         counts: dict[str, int] = {}
@@ -660,11 +666,15 @@ def generate_recommendation(
             if label:
                 counts[label] = counts.get(label, 0) + 1
         if counts:
-            hot_zodiac_label = max(counts.items(), key=lambda kv: kv[1])[0]
-            hot_zodiac_numbers = sorted(
-                int(num) for num, label in zodiac_map.items() if label == hot_zodiac_label
-            )
-            avoid_numbers = set(hot_zodiac_numbers)
+            top_count = max(counts.values())
+            leaders = [label for label, count in counts.items() if count == top_count]
+            if top_count >= HOT_ZODIAC_MIN_COUNT and len(leaders) == 1:
+                hot_zodiac_label = leaders[0]
+                _hot_zodiac_count = top_count
+                hot_zodiac_numbers = sorted(
+                    int(num) for num, label in zodiac_map.items() if label == hot_zodiac_label
+                )
+                avoid_numbers = set(hot_zodiac_numbers)
 
     # ========== 动态冷区：近 30 期最冷的 13 连号窗（不触发时为 None） ==========
     cold_span = _cold_band(
@@ -1006,11 +1016,12 @@ def generate_recommendation(
         "trend_flag": trend_flag,
         "trend_cap": trend_cap,
         "trend_note": trend_note,
-        # 避热肖（近10期最热生肖降权）
+        # 避热肖（仅近10期出现 ≥3 次且唯一最热时才降权）
         "hot_zodiac_label": hot_zodiac_label,
         "hot_zodiac_numbers": hot_zodiac_numbers,
         "hot_zodiac_note": (
-            f"近10期最热生肖 {hot_zodiac_label} 下期开出概率仅 3.0%（随机 8.4%），"
+            f"近10期最热生肖 {hot_zodiac_label} 已开出 {_hot_zodiac_count} 次，"
+            f"该条件下期开出仅 1.5%（随机 8.5%，237 期实测），"
             f"已降权：{'、'.join(f'{n:02d}' for n in hot_zodiac_numbers)}"
             if hot_zodiac_label else ""
         ),
