@@ -61,7 +61,7 @@ type PatternMode = '8' | '12' | '16' | '24'
 const patternMode = ref<PatternMode>('8')
 const patternOptions: Array<{ value: PatternMode; label: string }> = [
   { value: '8', label: '8码 · 狙击' },
-  { value: '12', label: '12码 · 散弹' },
+  { value: '12', label: '12码 · 引擎+补4' },
   { value: '16', label: '16码 · 大网' },
   { value: '24', label: '24码 · 复式' },
 ]

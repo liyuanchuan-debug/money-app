@@ -551,6 +551,9 @@ def generate_recommendation(
     prev_number_opening_omit: int | None = None,
     # 上期之后各期开前 omit（最新在前，给 P2 极寒连杀用）
     prev_opening_omits: list[int] | None = None,
+    # 12 码模式的补码候选（调用方按滚动学习模型打分给出，已按分数降序）；
+    # 只在 mode == 12 生效：先按 8 码选号，再按此顺序补齐到 12 码
+    boost_numbers: list[int] | None = None,
     # 连升三期趋势软约束开关（回测对比用，默认开启）
     trend_filter: bool = True,
     # 同尾降权开关（默认开启）
@@ -699,6 +702,59 @@ def generate_recommendation(
         except Exception:
             pass
 
+    # ========== 12 码模式：引擎 8 码 + 模型补 4 码 ==========
+    # 216 期走步回测：原生 12 码 30.09%、补码版 29.17%（噪声内相同，属换一组号码，
+    # 不承诺提高命中率）。补码候选由调用方按「只用过去数据」的模型打分给出；
+    # 这里只做去重与禁区过滤，铁律照旧：21–69 天死水号不因补码而破例。
+    boosted_numbers: list[int] = []
+    if mode == 12 and boost_numbers:
+        # 先跑一遍完整 8 码流程（含后处理），拿到与页面完全一致的 8 码票面，再补 4 码；
+        # 这样 12 码的前 8 个号一定等于 8 码票面，不会出现"两套引擎"的错位。
+        base_numbers: list[int] = []
+        try:
+            base = generate_recommendation(
+                latest_number=latest_number,
+                missing_days=missing_days,
+                zodiac_map=zodiac_map,
+                pattern_mode="8码模式",
+                previous_numbers=previous_numbers,
+                recent_specials=recent_specials,
+                target_period=target_period,
+                latest_gap=latest_gap,
+                tail_heat=tail_heat,
+                strategy=strategy,
+                previous_missing_days=previous_missing_days,
+                prev_number_opening_omit=prev_number_opening_omit,
+                prev_opening_omits=prev_opening_omits,
+                trend_filter=trend_filter,
+                tail_filter=tail_filter,
+                hot_zodiac_filter=hot_zodiac_filter,
+            )
+            base_numbers = [
+                int(p["number"]) for p in base["picks"] if p.get("role") != "after_add"
+            ][:8]
+        except (RuleEngineError, ValueError):
+            base_numbers = []
+        picked = list(dict.fromkeys(base_numbers or [int(n) for n in selection["final_codes"]]))
+        banned_lo, banned_hi = strat.banned_range
+        picked_set = set(picked)
+        for candidate in boost_numbers:
+            number = int(candidate)
+            if number in picked_set or not (1 <= number <= 49):
+                continue
+            if banned_lo <= days.get(number, 9999) <= banned_hi:
+                continue
+            picked_set.add(number)
+            boosted_numbers.append(number)
+            if len(picked_set) >= 12:
+                break
+        if len(picked_set) == 12:
+            selection = dict(selection)
+            selection["final_codes"] = picked + boosted_numbers
+        else:
+            # 补不满（禁区过滤掉太多候选）时回退原生 12 码，保证永远有合法票面
+            boosted_numbers = []
+
     # quota 展示用当前 strategy 的
     active_quota, warm_quota, extreme_quota = strat.quotas[mode]
     actual_quota = (
@@ -748,9 +804,13 @@ def generate_recommendation(
         return 3
 
     picks = []
+    boosted_set = set(boosted_numbers)
     for number in selection["final_codes"]:
         heavy = heavy_by_number.get(number)
-        reason = _make_reason(number, selection, days, latest_number, tail_heat)
+        if number in boosted_set:
+            reason = "模型补码：滚动学习打分（只用开奖前可见数据）靠前，补齐第 9–12 码"
+        else:
+            reason = _make_reason(number, selection, days, latest_number, tail_heat)
         if heavy:
             reason = f"{reason}·{heavy['label']}：{heavy['reason']}"
         base_stake = _base_stake(number)

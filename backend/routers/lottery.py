@@ -877,6 +877,27 @@ async def post_recommend(
                     break
             prev_opening_omits.append(_omit)
     
+    # --- 12 码模式：引擎 8 码 + 模型补 4 码（替换原生散弹选号）---
+    # 216 期走步：原生 12 码 30.09%、补码版 29.17%（噪声内相同，换一组号码）。
+    _boost_numbers: list[int] | None = None
+    if _requested_pattern == "12码模式" and draws:
+        try:
+            from services import model_boost
+
+            _boost_numbers = model_boost.candidates(
+                [
+                    {
+                        "period": int(d["period"]),
+                        "special_number": int(d["special_number"]),
+                        "draw_date": str(d["draw_date"])[:10],
+                    }
+                    for d in draws
+                ],
+                need=49,
+            ) or None
+        except Exception:
+            _boost_numbers = None
+
     try:
         ai_result = generate_recommendation(
             latest_number=int(latest),
@@ -908,6 +929,7 @@ async def post_recommend(
             ),
             pattern_mode=_requested_pattern,
             strategy=_requested_strategy,
+            boost_numbers=_boost_numbers,
             prev_number_opening_omit=prev_number_opening_omit,
             prev_opening_omits=prev_opening_omits,
         )
