@@ -2040,6 +2040,84 @@ function shortWindowChipClass(item: { tier: ShortWindowTier }): string {
   return 'border-sky-400/40 bg-sky-500/10 text-sky-200'
 }
 
+/**
+ * 避坑提示：三条已证实的**负向**规则，只用近 10 期与上期数据检查当前票面是否踩中。
+ *
+ * 三条的历史命中率都低于随机基线（样本 250–257 期）：
+ *   近10最热2肖 10.51% vs 16.33%（z −2.52）
+ *   近10最热8码 12.00% vs 16.33%（z −1.85）
+ *   上期同尾      7.20% vs 10.03%（z −1.49）
+ * 只做提示，不剔除号码、不改金额、不影响倍数。
+ */
+const pitfallRows = computed(() => {
+  const draws = normalizeDraws(rawDraws.value)
+  const last10 = draws.slice(0, 10)
+  const picks = selectionTicketPicks.value
+  const tickets = new Set(picks.map(pick => pick.number))
+  const labelOf = heatZodiacLabelByNumber.value
+
+  // 1) 近10期最热 2 肖（按出现次数，同次数按名称排序保持稳定）
+  const zodiacCount = new Map<string, number>()
+  for (const draw of last10) {
+    const label = labelOf.get(draw.special_number)
+    if (label) zodiacCount.set(label, (zodiacCount.get(label) ?? 0) + 1)
+  }
+  const hotZodiacs = [...zodiacCount.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 2)
+    .map(([label, count]) => ({ label, count }))
+  const hotZodiacSet = new Set(hotZodiacs.map(item => item.label))
+  const zodiacNumbers = Array.from({ length: 49 }, (_, index) => index + 1)
+    .filter(number => hotZodiacSet.has(labelOf.get(number) ?? ''))
+
+  // 2) 近10期最热 8 码
+  const numberCount = new Map<number, number>()
+  for (const draw of last10) {
+    numberCount.set(draw.special_number, (numberCount.get(draw.special_number) ?? 0) + 1)
+  }
+  const hotNumbers = [...numberCount.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+    .slice(0, 8)
+    .map(([number, count]) => ({ number, count }))
+
+  // 3) 上期同尾
+  const prev = draws[0]
+  const prevTail = prev ? prev.special_number % 10 : null
+  const tailNumbers = prevTail == null
+    ? []
+    : picks.filter(pick => pick.number % 10 === prevTail).map(pick => pick.number)
+
+  return {
+    zodiac: { hotZodiacs, numbers: zodiacNumbers, hit: zodiacNumbers.filter(n => tickets.has(n)) },
+    hotNumber: { list: hotNumbers, hit: hotNumbers.filter(item => tickets.has(item.number)).map(item => item.number) },
+    tail: { prevNumber: prev?.special_number ?? null, tail: prevTail, hit: tailNumbers },
+  }
+})
+const pitfallCount = computed(() =>
+  pitfallRows.value.zodiac.hit.length
+  + pitfallRows.value.hotNumber.hit.length
+  + pitfallRows.value.tail.hit.length,
+)
+/** 负向标注用：近10期最热 2 肖（生肖雷达砖块角标） */
+const pitfallHotZodiacSet = computed(
+  () => new Set(pitfallRows.value.zodiac.hotZodiacs.map(item => item.label)),
+)
+/** 负向标注用：票内踩中负向规则的号码（去重，用于票面/砖塔角标） */
+const pitfallTicketNumbers = computed(() => {
+  const picks = selectionTicketPicks.value
+  const hot8 = new Set(pitfallRows.value.hotNumber.list.map(item => item.number))
+  const zodiacSet = new Set(pitfallRows.value.zodiac.numbers)
+  const tail = pitfallRows.value.tail.tail
+  const out = new Set<number>()
+  for (const pick of picks) {
+    const number = pick.number
+    if (hot8.has(number) || zodiacSet.has(number) || (tail != null && number % 10 === tail)) {
+      out.add(number)
+    }
+  }
+  return out
+})
+
 /** 重炮单与当前勾选共用一份号码和最终金额，取消勾选后不会残留加注。 */
 const currentHeavyCopyText = computed(() => {
   if (!selectionTicketPicks.value.length) return ''
@@ -4190,7 +4268,7 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                       v-for="item in row"
                       :key="item.label"
                       type="button"
-                      class="w-[76px] rounded border-b-[3px] px-1 py-1 text-center transition-colors"
+                      class="relative w-[76px] rounded border-b-[3px] px-1 py-1 text-center transition-colors"
                       :class="[
                         ZODIAC_STATE_STYLE[item.state],
                         zodiacFilter === item.label
@@ -4228,11 +4306,17 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                         <span v-else-if="nearGapBand(item) === 'near30'" class="ml-0.5 text-violet-300/80">近30</span>
                         <span v-else-if="nearGapBand(item) === 'near10'" class="ml-0.5 text-slate-500">近10</span>
                       </div>
+                      <!-- 角标：近10期最热 2 肖（历史 10.51% vs 随机 16.33%，z −2.52） -->
+                      <span
+                        v-if="pitfallHotZodiacSet.has(item.label)"
+                        class="absolute -right-1.5 -top-1.5 rounded-full bg-amber-400 px-1 py-[1px] text-[9px] font-black leading-none text-black shadow"
+                        title="近10期最热2肖：历史 10.51% vs 随机 16.33%（z −2.52），追它低于随机线，仅提示"
+                      >热2</span>
                     </button>
                   </div>
                 </div>
                 <p class="mt-1 text-center text-[11px] leading-snug text-slate-500">
-                  金圈 = 重炮生肖（次期再现 24/168 = 14.3%，基准 8.5%，只作关注）· <b class="text-amber-300">顶部粗琥珀线+回补 = 漏 21–23 期 · 生肖回补窗口（主信号：296 期单肖 21/115 = 18.3%，基准 8.2%，约 2.2 倍，z +3.9，置换 p≈0.02；约 62% 的期无信号，只提示不加注）</b>· 顶部紫线+近30 = 漏 26–35 期（lift 1.47，z +1.63，样本少，仅观察）· <b class="text-slate-300">灰字已错过 = 漏 ≥24，说明它已整段穿过 21–23 没开，本窗口作废</b> · 灰字近10 = 漏 8–13 期（lift 1.10，无显著优势，已降级为仅记录位置）· 虚化 = 4/2 过热（0.34×，避）· 观 = 1/0 淡出（10.78%，lift 1.31，仅小额）· 样本少 = 4/0、5/0（29 / 7 次，方向对但不可据此下注）· 点砖块 = 联动上方「生肖」筛选
+                  金圈 = 重炮生肖（次期再现 24/168 = 14.3%，基准 8.5%，只作关注）· <b class="text-amber-300">右上角「热2」= 近10期最热 2 肖（10.51% vs 随机 16.33%，z −2.52，负向，仅提示）</b>· <b class="text-amber-300">顶部粗琥珀线+回补 = 漏 21–23 期 · 生肖回补窗口（主信号：296 期单肖 21/115 = 18.3%，基准 8.2%，约 2.2 倍，z +3.9，置换 p≈0.02；约 62% 的期无信号，只提示不加注）</b>· 顶部紫线+近30 = 漏 26–35 期（lift 1.47，z +1.63，样本少，仅观察）· <b class="text-slate-300">灰字已错过 = 漏 ≥24，说明它已整段穿过 21–23 没开，本窗口作废</b> · 灰字近10 = 漏 8–13 期（lift 1.10，无显著优势，已降级为仅记录位置）· 虚化 = 4/2 过热（0.34×，避）· 观 = 1/0 淡出（10.78%，lift 1.31，仅小额）· 样本少 = 4/0、5/0（29 / 7 次，方向对但不可据此下注）· 点砖块 = 联动上方「生肖」筛选
                 </p>
 
                 <!-- 回抽号码明细（绿底 = 已在票内） -->
@@ -4303,16 +4387,22 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                   <div
                     v-for="item in row"
                     :key="item.number"
-                    class="flex w-[25px] flex-col items-center rounded border px-0 py-[1px] leading-tight sm:w-[30px]"
+                    class="relative flex w-[25px] flex-col items-center rounded border px-0 py-[1px] leading-tight sm:w-[30px]"
                     :class="[
                       shortWindowChipClass(item),
                       item.inTicket ? 'ring-2 ring-white/85' : '',
                       level === 0 ? 'shadow-[0_0_10px_rgba(251,113,133,0.45)]' : '',
                     ]"
-                    :title="`${pad(item.number)}：近10期 ${item.ten} 次 · 近30期 ${item.thirty} 次 · ${SHORT_WINDOW_TIER_LABEL[item.tier]}号（${SHORT_WINDOW_TIER_NOTE[item.tier]}）${item.inTicket ? ' · 在当前票内' : ''}`"
+                    :title="`${pad(item.number)}：近10期 ${item.ten} 次 · 近30期 ${item.thirty} 次 · ${SHORT_WINDOW_TIER_LABEL[item.tier]}号（${SHORT_WINDOW_TIER_NOTE[item.tier]}）${item.inTicket ? ' · 在当前票内' : ''}${pitfallTicketNumbers.has(item.number) ? ' · 踩中负向规则（近10最热8码 / 最热2肖 / 上期同尾），历史命中低于随机，仅提示' : ''}`"
                   >
                     <span class="num text-[11px] font-black">{{ pad(item.number) }}</span>
                     <span class="text-[9px] font-bold leading-none opacity-85">{{ item.zodiac || '—' }}</span>
+                    <!-- 角标：票内且踩中负向规则（只提示，不剔号） -->
+                    <span
+                      v-if="pitfallTicketNumbers.has(item.number)"
+                      class="absolute -right-1 -top-1 flex h-[11px] w-[11px] items-center justify-center rounded-full bg-amber-400 text-[8px] font-black leading-none text-black shadow"
+                      title="踩中负向规则：历史命中低于随机"
+                    >!</span>
                   </div>
                 </div>
               </div>
@@ -4323,6 +4413,66 @@ useHead({ title: '两极猎庄 · 四叶沙盘' })
                 颜色只描述<b class="text-slate-300">近期活跃度</b>，不是命中率预测，也别据此加注。
                 每块小字 = <b class="text-slate-300">该号所属生肖</b>（悬停可看近10/近30期次数），白圈 = 在当前票内。
                 口径 = 只用开奖前可见的 10 / 30 期滚动窗口，不参与选号。
+              </p>
+            </div>
+
+            <!-- === 避坑提示（三条已证实的负向规则）：只读标注，不剔除号码、不改金额 === -->
+            <div
+              v-if="pitfallRows.zodiac.hotZodiacs.length"
+              class="relative overflow-hidden rounded-xl border-2 border-amber-400/25 bg-gradient-to-br from-amber-400/[0.07] via-white/[0.02] to-transparent px-3.5 py-3"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[14px] font-black tracking-widest text-amber-200">避坑提示 · 负向规则</span>
+                <span
+                  class="num rounded px-1.5 py-0.5 text-[12px] font-bold"
+                  :class="pitfallCount > 0 ? 'bg-rose-500/20 text-rose-200' : 'bg-white/5 text-slate-400'"
+                >
+                  票内踩中 {{ pitfallCount }} 个号
+                </span>
+                <span class="text-[11px] text-slate-500">历史命中率均低于随机，只做提示</span>
+              </div>
+              <div class="mt-1.5 space-y-1">
+                <!-- 1) 近10期最热2肖 -->
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded border border-white/10 bg-black/20 px-2 py-1.5 text-[12px]">
+                  <span class="font-bold text-slate-200">近10期最热 2 肖</span>
+                  <span class="num rounded bg-white/5 px-1.5 py-0.5 text-[11px] text-slate-300">
+                    {{ pitfallRows.zodiac.hotZodiacs.map(item => `${item.label}${item.count}次`).join(' · ') }}
+                  </span>
+                  <span class="num text-[11px] text-slate-500">10.51% vs 随机 16.33%（z −2.52）</span>
+                  <span v-if="pitfallRows.zodiac.hit.length" class="num font-bold text-rose-300">
+                    票内踩中 {{ pitfallRows.zodiac.hit.map(n => pad(n)).join(' ') }}
+                  </span>
+                  <span v-else class="text-[11px] text-emerald-400/80">票内未踩中</span>
+                </div>
+                <!-- 2) 近10期最热8码 -->
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded border border-white/10 bg-black/20 px-2 py-1.5 text-[12px]">
+                  <span class="font-bold text-slate-200">近10期最热 8 码</span>
+                  <span class="num rounded bg-white/5 px-1.5 py-0.5 text-[11px] text-slate-300">
+                    {{ pitfallRows.hotNumber.list.map(item => pad(item.number)).join(' ') }}
+                  </span>
+                  <span class="num text-[11px] text-slate-500">12.00% vs 随机 16.33%（z −1.85）</span>
+                  <span v-if="pitfallRows.hotNumber.hit.length" class="num font-bold text-rose-300">
+                    票内踩中 {{ pitfallRows.hotNumber.hit.map(n => pad(n)).join(' ') }}
+                  </span>
+                  <span v-else class="text-[11px] text-emerald-400/80">票内未踩中</span>
+                </div>
+                <!-- 3) 上期同尾 -->
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded border border-white/10 bg-black/20 px-2 py-1.5 text-[12px]">
+                  <span class="font-bold text-slate-200">上期同尾</span>
+                  <span class="num rounded bg-white/5 px-1.5 py-0.5 text-[11px] text-slate-300">
+                    上期 {{ pad(pitfallRows.tail.prevNumber ?? 0) }} · 尾 {{ pitfallRows.tail.tail ?? '—' }}
+                  </span>
+                  <span class="num text-[11px] text-slate-500">7.20% vs 随机 10.03%（z −1.49）</span>
+                  <span v-if="pitfallRows.tail.hit.length" class="num font-bold text-rose-300">
+                    票内踩中 {{ pitfallRows.tail.hit.map(n => pad(n)).join(' ') }}
+                  </span>
+                  <span v-else class="text-[11px] text-emerald-400/80">票内未踩中</span>
+                </div>
+              </div>
+              <p class="mt-1 text-[11px] leading-snug text-slate-500">
+                三条规则都是<b class="text-amber-300">负向</b>的（追它们的历史命中率低于随机线），
+                所以「票内踩中」时给个提醒，不是让你剔号——剔号在数据上没有收益，只会减少覆盖。
+                口径 = 近 10 期 / 上期开奖，样本 250–257 期，均未通过多重比较校正，仅供参考。
               </p>
             </div>
 
